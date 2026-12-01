@@ -6148,23 +6148,15 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                               : `<span class="text-amber-300">Excluded from %</span>`
                           }
                         </div>
-                        <div class="text-[10px] font-bold uppercase tracking-wide ${
+                        ${
                           sec.totalAmountSource === 'PM_OVERRIDE'
-                            ? 'text-amber-300'
+                            ? `<div class="text-[10px] font-bold uppercase tracking-wide text-amber-300">✎ PM Override</div>`
                             : sec.totalAmountSource === 'GENERAL_SUMMARY'
-                              ? 'text-emerald-400'
-                              : 'text-slate-500'
-                        }">
-                          ${
-                            sec.totalAmountSource === 'PM_OVERRIDE'
-                              ? '✎ PM Override'
-                              : sec.totalAmountSource === 'GENERAL_SUMMARY'
-                                ? Math.abs(sec.sectionVarianceFromGs) < 1
-                                  ? '✅ Matches BQ General Summary'
-                                  : `⚠ BQ Sum — parsed items vary ${formatJMD(sec.sectionVarianceFromGs)}`
-                                : 'No General Summary line for this heading'
-                          }
-                        </div>
+                              ? Math.abs(sec.sectionVarianceFromGs) < 1
+                                ? `<div class="text-[10px] font-bold uppercase tracking-wide text-emerald-400">✅ Matches BQ General Summary</div>`
+                                : `<div class="text-[10px] font-bold uppercase tracking-wide text-amber-300">⚠ BQ Sum — parsed items vary ${formatJMD(sec.sectionVarianceFromGs)}</div>`
+                              : ''
+                        }
                         ${
                           !isPureShadow
                             ? `<div class="text-[11px] font-mono-num font-bold text-white/90">Weighted completion: <span class="text-cyan-300">${contributionPct.toFixed(2)}%</span> (${sec.sectionVerifiedPct.toFixed(2)}% of this section's ${sec.sectionWeightPct.toFixed(2)}% weight)</div>`
