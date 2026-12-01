@@ -6263,27 +6263,15 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                             <span class="text-xs font-mono-num font-black text-white">
                               Section Total: ${formatJMD(sec.totalAmount)}
                             </span>
-                            <span class="px-2 py-0.5 rounded text-[10px] font-mono-num font-black ${
+                            ${
                               sec.totalAmountSource === 'PM_OVERRIDE'
-                                ? 'bg-amber-900/60 border border-amber-300/60 text-amber-100'
+                                ? `<span class="px-2 py-0.5 rounded text-[10px] font-mono-num font-black bg-amber-900/60 border border-amber-300/60 text-amber-100">✎ PM Override</span>`
                                 : sec.totalAmountSource === 'GENERAL_SUMMARY'
-                                  ? 'bg-emerald-900/60 border border-emerald-300/60 text-emerald-100'
-                                  : 'bg-slate-900/60 border border-slate-500/50 text-slate-300'
-                            }" title="${
-                              sec.totalAmountSource === 'GENERAL_SUMMARY' && Math.abs(sec.sectionVarianceFromGs) >= 1
-                                ? `Parsed items currently total ${formatJMD(sec.parsedTotalAmount)} — variance ${formatJMD(sec.sectionVarianceFromGs)} from the BQ's General Summary figure`
-                                : ''
-                            }">
-                              ${
-                                sec.totalAmountSource === 'PM_OVERRIDE'
-                                  ? '✎ PM Override'
-                                  : sec.totalAmountSource === 'GENERAL_SUMMARY'
-                                    ? Math.abs(sec.sectionVarianceFromGs) < 1
-                                      ? '🔒 BQ General Summary'
-                                      : '⚠ BQ Sum (parse differs)'
-                                    : 'No GS Line'
-                              }
-                            </span>
+                                  ? Math.abs(sec.sectionVarianceFromGs) < 1
+                                    ? `<span class="px-2 py-0.5 rounded text-[10px] font-mono-num font-black bg-emerald-900/60 border border-emerald-300/60 text-emerald-100">🔒 BQ General Summary</span>`
+                                    : `<span class="px-2 py-0.5 rounded text-[10px] font-mono-num font-black bg-amber-900/60 border border-amber-300/60 text-amber-100" title="Parsed items currently total ${formatJMD(sec.parsedTotalAmount)} — variance ${formatJMD(sec.sectionVarianceFromGs)} from the BQ's General Summary figure">⚠ BQ Sum (parse differs)</span>`
+                                  : ''
+                            }
                             <button type="button" data-rename-section="${escapeHTML(sec.sectionName)}" class="px-2 py-1 rounded bg-slate-950/70 hover:bg-slate-900 border border-white/30 text-[10px] font-bold text-amber-200 cursor-pointer">
                               ✎ Rename Heading
                             </button>
