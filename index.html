@@ -3720,8 +3720,14 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
       // Pass 3: Reconciles each section against its General Summary stated sum,
       //         stripping duplicate element/collection rollup rows to the cent.
       // =========================================================================
+      // Every numbered/lettered prefix below requires a real identifier after it (`+`, not `*`) —
+      // "BLOCK A", "PHASE 2", "BUILDING #3" all match, but a bare occurrence of the word at the
+      // start of an ordinary sentence ("Phase of their programmed time...", a wrapped description
+      // line) does not. With `*` (zero-or-more) these would have matched on the word alone, since
+      // both quantifiers can match empty — silently turning random prose into a brand-new top-level
+      // section in any file with no General Summary to validate against.
       const MAJOR_HEADING_REGEX =
-        /^(bill(\s+no\.?)?\s*[0-9a-z]*|building\s*[0-9a-z]*|bldg\.?\s*[0-9a-z]*|block\s*[0-9a-z]*|phase\s*[0-9a-z]*|wing\s*[0-9a-z]*|tower\s*[0-9a-z]*|zone\s*[0-9a-z]*|section\s*[0-9a-z]+|part\s*[0-9a-z]+|preliminaries|provisional\s+sums?|contingenc(y|ies)|external\s+works|site\s+works|main\s+house|guard\s+house|pump\s+house|annex|warehouse|substation)\b/i;
+        /^(bill(\s+no\.?)?\s*[0-9a-z]+|building\s*[0-9a-z]+|bldg\.?\s*[0-9a-z]+|block\s*[0-9a-z]+|phase\s*[0-9a-z]+|wing\s*[0-9a-z]+|tower\s*[0-9a-z]+|zone\s*[0-9a-z]+|section\s*[0-9a-z]+|part\s*[0-9a-z]+|preliminaries|provisional\s+sums?|contingenc(y|ies)|external\s+works|site\s+works|main\s+house|guard\s+house|pump\s+house|annex|warehouse|substation)\b/i;
 
       const GENERAL_SUMMARY_TITLE_REGEX =
         /\b(general\s+summary|gen\.?\s*summary|main\s+summary|grand\s+summary|tender\s+summary|contract\s+summary|bq\s+summary|boq\s+summary|summary\s+of\s+bills|summary\s+of\s+tender|form\s+of\s+tender|recapitulation)\b/i;
@@ -3928,6 +3934,32 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         return s.replace(/\b(?:[A-Za-z]\s+){2,}[A-Za-z]\b/g, (m) => m.replace(/\s+/g, ''));
       }
 
+      // Many BQ workbooks open with a contractor's own letterhead block above the actual bill —
+      // company address, "Tel #:", "Fax #:", "Quote #:", a parish/site reference — sitting in the
+      // same column positions as real heading/item rows. None of that is priced work, but a bare
+      // address line ("178 Main Street | Quote #: SCCL 12012025-A1") has no numbers and reads like
+      // any other unmatched heading, so with no General Summary to validate against it gets promoted
+      // as a brand-new top-level section; and a loose reference number sitting next to a place name
+      // right under it ("Gutters, St Elizabeth | 46034") reads like a priced item. Only matters while
+      // scanning the very top of a sheet, before any real heading or item has been seen.
+      function isLetterheadNoiseText(text) {
+        const t = String(text || '').trim();
+        if (!t) return false;
+        return (
+          /\btel\s*#?\s*:?\s*[\d(]/i.test(t) ||
+          /\bfax\s*#?\s*:?\s*[\d(]/i.test(t) ||
+          /\bquote\s*#?\s*:/i.test(t) ||
+          /\b(email|e-mail)\s*:/i.test(t) ||
+          /\bwebsite\s*:/i.test(t) ||
+          /^\d{1,5}\s+[a-z][a-z.\s]*\b(street|st\.|avenue|ave\.|road|rd\.|lane|ln\.|drive|dr\.|way|boulevard|blvd\.)\b/i.test(t) ||
+          // "<Place>, St. Elizabeth" / "<Place>, Kingston" etc. — a Jamaican parish name trailing a
+          // comma, the classic shape of a site/mailing address line on a letterhead.
+          /,\s*(st\.?\s*)?(elizabeth|james|ann|mary|catherine|thomas|andrew|clarendon|manchester|trelawny|portland|westmoreland|hanover|kingston)\s*$/i.test(
+            t
+          )
+        );
+      }
+
       function isSummaryFooterText(text) {
         const clean = collapseSpacedLetters(String(text || '').trim());
         if (!clean) return false;
@@ -4066,7 +4098,13 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           return { type: 'SUB', label: combined };
         }
 
-        const isExplicitMajor = nonEmpty.some((part) => MAJOR_HEADING_REGEX.test(part));
+        // A real heading label ("Block A", "Phase 2", "Preliminaries") is always a short phrase, not
+        // a sentence — and MAJOR_HEADING_REGEX's word-plus-identifier alternatives (e.g. "phase\s*
+        // [0-9a-z]+") are satisfied by any ordinary word right after "phase"/"block"/etc, not only a
+        // genuine letter/number suffix ("Phase of the works..." matches on "of" alone). A length cap
+        // keeps a wrapped description sentence that happens to start with one of these words from
+        // being mistaken for a new top-level section.
+        const isExplicitMajor = combined.length <= 40 && nonEmpty.some((part) => MAJOR_HEADING_REGEX.test(part));
         return {
           type: isExplicitMajor ? 'MAJOR' : 'SUB',
           label: combined
@@ -4621,13 +4659,26 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         // When a file has no General Summary (noCanonicalGroundTruth), top-level sections are
         // inferred purely from heading text as the parser goes — which means the SAME heading
         // appearing twice with a trivial textual difference ("PRELIMINARIES (Cont'd)" on one page,
-        // "PRELIMINARIES ( Cont'd)" a few pages later, just a stray space before the apostrophe)
-        // would otherwise become two separate section buckets instead of being recognized as the
-        // same heading continuing. Tracks every newly-promoted heading's normalized key -> the
-        // exact label text first used for it, so a later near-duplicate heading reuses that same
-        // label instead of fragmenting the section list.
+        // "PRELIMINARIES ( Cont'd)" a few pages later, just a stray space before the apostrophe, or
+        // a bare "Preliminaries" banner on a different sheet of the same file entirely) would
+        // otherwise become separate section buckets instead of being recognized as the same bill
+        // continuing. Strips a trailing "(Cont'd)"/"(continued)" marker before keying, so all of
+        // these collapse into one canonical "Preliminaries" section rather than fragmenting into
+        // several page-numbered tabs — a multi-page Preliminaries bill is one section, not one tab
+        // per page. Deliberately an EXACT normalized-key match only, no substring/fuzzy fallback: a
+        // looser match would just as happily merge genuinely distinct sections that share a common
+        // prefix ("Block D" vs "Block D Extension (Combined)"), which is the opposite of what's
+        // wanted here.
+        function stripContdSuffix(label) {
+          const cleaned = String(label || '')
+            .replace(/[\s([-]*cont'?d\.?[)\]]*\s*$/i, '')
+            .replace(/[\s([-]*continued[)\]]*\s*$/i, '')
+            .trim();
+          return cleaned || label;
+        }
         const seenMajorHeadingKeys = new Map();
-        function dedupeMajorHeadingLabel(label) {
+        function dedupeMajorHeadingLabel(rawLabel) {
+          const label = stripContdSuffix(rawLabel);
           const key = String(label || '').toLowerCase().replace(/[^a-z0-9]/g, '');
           if (!key) return label;
           if (seenMajorHeadingKeys.has(key)) return seenMajorHeadingKeys.get(key);
@@ -4666,6 +4717,9 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           // This lets the parser infer the major-heading structure of a file it has never seen,
           // instead of only recognizing a fixed set of hardcoded labels.
           let freshSinceBoundary = true;
+          // True until the first real heading or priced item is seen in THIS sheet — the window
+          // during which a letterhead block (company address, phone/quote numbers) can appear.
+          let stillInSheetLetterhead = true;
 
           sheet.rows.forEach((cells) => {
             if (!Array.isArray(cells) || cells.every((c) => !c)) return;
@@ -4673,6 +4727,13 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             const rowText = cells.map((c) => String(c ?? '').trim()).filter(Boolean).join(' ');
             if (isSummaryFooterText(rowText)) {
               freshSinceBoundary = true;
+              skippedRollupRows += 1;
+              return;
+            }
+            if (
+              stillInSheetLetterhead &&
+              cells.some((c) => isLetterheadNoiseText(String(c ?? '').trim()))
+            ) {
               skippedRollupRows += 1;
               return;
             }
@@ -4685,6 +4746,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
 
             const heading = classifyHeadingRow(cells, canonicalSectionLabels);
             if (heading) {
+              stillInSheetLetterhead = false;
               const isTrade = TRADE_HEADING_REGEX.test(heading.label);
               // The structural "fresh since boundary" promotion only kicks in when this file gives
               // us no other way to know the top-level sections (no General Summary / canonical bill
@@ -4772,6 +4834,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             );
 
             if (item) {
+              stillInSheetLetterhead = false;
               item.areaHeading = activeAreaHeading || '';
               extracted.push(item);
               recentItemsInSection.push(item);
