@@ -6088,10 +6088,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             <!-- Native Major Headings Breakdown & True Physical Pool Weight Matrix -->
             <div class="prom-card p-3.5 flex flex-col gap-2.5">
               <div class="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-slate-800">
-                <div>
-                  <h2 class="text-xs font-black uppercase tracking-wider text-white">Bill of Quantities</h2>
-                  <p class="text-[11px] text-slate-400">Click a Major Heading card (or its tab above) to open that heading\'s line items. Each section weight % is calculated strictly against the True Physical Pool (${formatJMD(c.physicalPoolTotal)}).</p>
-                </div>
+                <h2 class="text-xs font-black uppercase tracking-wider text-white">Bill of Quantities</h2>
                 ${
                   state.sectionFilter !== 'ALL'
                     ? `<button type="button" data-quick-section-filter="${escapeHTML(state.sectionFilter)}" class="px-2.5 py-1 rounded bg-cyan-500/20 border border-cyan-400/50 text-[11px] font-bold text-cyan-300 cursor-pointer">
@@ -6101,10 +6098,17 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 }
               </div>
 
-              <div class="prom-subcard p-2.5 flex flex-wrap items-center justify-between gap-2 border border-emerald-400/40 bg-emerald-500/10">
-                <span class="text-[11px] font-black uppercase tracking-wider text-emerald-300">Combined Physical Progress — All Sections</span>
-                <span class="font-mono-num text-sm font-black text-white">${(Number(c.truePhysicalProgressPct) || 0).toFixed(2)}% <span class="text-[10px] font-bold text-slate-400 uppercase">of 100% total works</span></span>
-              </div>
+              ${(() => {
+                const pct = Math.max(0, Math.min(100, Number(c.truePhysicalProgressPct) || 0));
+                return `
+              <div class="prom-subcard p-2.5 flex items-center gap-3 border border-emerald-400/40 bg-emerald-500/10">
+                <span class="text-[11px] font-black uppercase tracking-wider text-emerald-300 whitespace-nowrap">Physical Progress</span>
+                <div class="flex-1 h-3 rounded-full bg-slate-900/70 border border-emerald-900/50 overflow-hidden">
+                  <div class="h-full rounded-full bg-gradient-to-r from-emerald-500 to-emerald-300" style="width:${pct}%"></div>
+                </div>
+                <span class="font-mono-num text-sm font-black text-white whitespace-nowrap">${pct.toFixed(2)}%</span>
+              </div>`;
+              })()}
 
               <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                 ${sections
