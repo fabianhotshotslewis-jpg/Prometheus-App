@@ -3916,8 +3916,20 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         return prev[n];
       }
 
+      // Many older Jamaican/Caribbean BQs render a banner heading with every letter spaced out for
+      // emphasis — "C O L L E C T I O N", "G E N E R A L   S U M M A R Y" — which defeats a plain
+      // word-boundary regex since there is no single contiguous "COLLECTION" token anywhere in the
+      // string. Collapses any run of 3+ single-character "words" back into one solid word so the
+      // existing heading/footer detectors can recognize it. Ordinary text essentially never contains
+      // three consecutive one-letter words, so this is safe to apply unconditionally.
+      function collapseSpacedLetters(text) {
+        const s = String(text || '');
+        if (!/(?:\b[A-Za-z]\s+){2}[A-Za-z]\b/.test(s)) return s;
+        return s.replace(/\b(?:[A-Za-z]\s+){2,}[A-Za-z]\b/g, (m) => m.replace(/\s+/g, ''));
+      }
+
       function isSummaryFooterText(text) {
-        const clean = String(text || '').trim();
+        const clean = collapseSpacedLetters(String(text || '').trim());
         if (!clean) return false;
         return (
           SUMMARY_FOOTER_REGEX.test(clean) ||
@@ -4022,10 +4034,13 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         if (combined.length < 3 || isSummaryFooterText(combined)) return null;
         if (/^(item|code|description|unit|qty|quantity|rate|amount)$/i.test(nonEmpty[0])) return null;
 
-        if (nonEmpty.some((part) => GENERAL_SUMMARY_SHEET_REGEX.test(part) || GENERAL_SUMMARY_TITLE_REGEX.test(part))) {
+        // Letter-spaced banner style ("C O L L E C T I O N") — normalize before testing against the
+        // GS/collection regexes, which expect a solid word.
+        const nonEmptyNorm = nonEmpty.map(collapseSpacedLetters);
+        if (nonEmptyNorm.some((part) => GENERAL_SUMMARY_SHEET_REGEX.test(part) || GENERAL_SUMMARY_TITLE_REGEX.test(part))) {
           return { type: 'GENERAL_SUMMARY', label: combined };
         }
-        if (nonEmpty.some((part) => SUB_SUMMARY_BLOCK_REGEX.test(part))) {
+        if (nonEmptyNorm.some((part) => SUB_SUMMARY_BLOCK_REGEX.test(part))) {
           return { type: 'COLLECTION', label: combined };
         }
 
@@ -4603,6 +4618,23 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         const isOrdinalGsPattern = canonicalSectionLabels.length > 0 && ordinalGsLabelCount / canonicalSectionLabels.length >= 0.5;
         let ordinalSectionIndex = 0;
 
+        // When a file has no General Summary (noCanonicalGroundTruth), top-level sections are
+        // inferred purely from heading text as the parser goes — which means the SAME heading
+        // appearing twice with a trivial textual difference ("PRELIMINARIES (Cont'd)" on one page,
+        // "PRELIMINARIES ( Cont'd)" a few pages later, just a stray space before the apostrophe)
+        // would otherwise become two separate section buckets instead of being recognized as the
+        // same heading continuing. Tracks every newly-promoted heading's normalized key -> the
+        // exact label text first used for it, so a later near-duplicate heading reuses that same
+        // label instead of fragmenting the section list.
+        const seenMajorHeadingKeys = new Map();
+        function dedupeMajorHeadingLabel(label) {
+          const key = String(label || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+          if (!key) return label;
+          if (seenMajorHeadingKeys.has(key)) return seenMajorHeadingKeys.get(key);
+          seenMajorHeadingKeys.set(key, label);
+          return label;
+        }
+
         // PASS 2: Parse measured items strictly into canonical General Summary sections
         let extracted = [];
         tradeSheets.forEach((sheet) => {
@@ -4694,7 +4726,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               if (promoteToMajor) {
                 activeMajorHeading = ordinalBoundaryHit
                   ? canonicalSectionLabels[ordinalSectionIndex] || heading.label
-                  : heading.label;
+                  : dedupeMajorHeadingLabel(heading.label);
                 // Keep the ordinal counter in sync even when THIS promotion resolved by a direct
                 // text match rather than the ordinal fallback (e.g. the first section, "PRELIMINARY
                 // ITEMS", usually still matches its "From Sheet No. 1 - PRELIMINARY ITEMS" canonical
