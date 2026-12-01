@@ -3547,6 +3547,29 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         renderApp();
       }
 
+      // Every render replaces the whole screen's HTML, which silently steals keyboard focus
+      // away from whatever input the person was just typing/stepping in. For number fields
+      // people adjust rapidly (arrow keys/spinner, repeated edits), that focus loss is what
+      // makes it feel like the field "won't let me type" or "jumps around" — the keystroke
+      // after the first one lands on nothing. Call this right after a render that was
+      // triggered by editing a specific input, to put the cursor straight back where it was.
+      function refocusInputByAttr(attrName, idValue) {
+        if (!idValue) return;
+        const els = document.querySelectorAll(`[${attrName}]`);
+        for (const el of els) {
+          if (el.getAttribute(attrName) === String(idValue)) {
+            el.focus();
+            try {
+              const len = String(el.value).length;
+              el.setSelectionRange(len, len);
+            } catch (err) {
+              /* some input types don't support text selection ranges — focusing alone is enough */
+            }
+            break;
+          }
+        }
+      }
+
       function lockAdminMode(silent = false) {
         state.security.adminUnlockedUntil = 0;
         if (!silent) {
@@ -5411,6 +5434,20 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
         `;
       }
 
+      // Distinct, high-contrast colors cycled across Major Heading sections so they're
+      // easy to tell apart at a glance. Each entry: solid header background + bold text pairing
+      // (header/badge/text all carry enough contrast against white or near-white text).
+      const SECTION_HEADER_COLORS = [
+        { header: 'bg-emerald-600', border: 'border-l-emerald-400', badge: 'bg-emerald-900/60 border border-emerald-300/60 text-emerald-100' },
+        { header: 'bg-sky-600', border: 'border-l-sky-400', badge: 'bg-sky-900/60 border border-sky-300/60 text-sky-100' },
+        { header: 'bg-violet-600', border: 'border-l-violet-400', badge: 'bg-violet-900/60 border border-violet-300/60 text-violet-100' },
+        { header: 'bg-rose-600', border: 'border-l-rose-400', badge: 'bg-rose-900/60 border border-rose-300/60 text-rose-100' },
+        { header: 'bg-cyan-600', border: 'border-l-cyan-400', badge: 'bg-cyan-900/60 border border-cyan-300/60 text-cyan-100' },
+        { header: 'bg-fuchsia-600', border: 'border-l-fuchsia-400', badge: 'bg-fuchsia-900/60 border border-fuchsia-300/60 text-fuchsia-100' },
+        { header: 'bg-indigo-600', border: 'border-l-indigo-400', badge: 'bg-indigo-900/60 border border-indigo-300/60 text-indigo-100' },
+        { header: 'bg-orange-600', border: 'border-l-orange-400', badge: 'bg-orange-900/60 border border-orange-300/60 text-orange-100' }
+      ];
+
       function renderBqBaselineTab(project) {
         const c = project.computed;
         const query = state.searchQuery.trim().toLowerCase();
@@ -5530,14 +5567,21 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
                 }
               </div>
 
+              <div class="prom-subcard p-2.5 flex flex-wrap items-center justify-between gap-2 border border-emerald-400/40 bg-emerald-500/10">
+                <span class="text-[11px] font-black uppercase tracking-wider text-emerald-300">Combined Physical Progress — All Sections</span>
+                <span class="font-mono-num text-sm font-black text-white">${(Number(c.truePhysicalProgressPct) || 0).toFixed(2)}% <span class="text-[10px] font-bold text-slate-400 uppercase">of 100% total works</span></span>
+              </div>
+
               <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                 ${sections
-                  .map((sec) => {
+                  .map((sec, secIdx) => {
                     const isPureShadow = sec.physicalAmount <= 0 && sec.shadowAmount > 0;
                     const isSelected = state.sectionFilter === sec.sectionName;
+                    const contributionPct = isPureShadow ? 0 : (sec.sectionWeightPct * sec.sectionVerifiedPct) / 100;
+                    const hc = SECTION_HEADER_COLORS[secIdx % SECTION_HEADER_COLORS.length];
                     return `
                       <div data-quick-section-filter="${escapeHTML(sec.sectionName)}" class="prom-subcard p-2.5 flex flex-col gap-1 border-l-4 cursor-pointer transition ${
-                        isPureShadow ? 'border-l-amber-400' : 'border-l-emerald-400'
+                        isPureShadow ? 'border-l-amber-400' : hc.border
                       } ${isSelected ? 'ring-1 ring-cyan-400 bg-slate-900' : 'hover:bg-slate-900/70'}">
                         <div class="flex items-center justify-between gap-2">
                           <span class="text-xs font-black text-white truncate">${escapeHTML(sec.sectionName)}</span>
@@ -5555,6 +5599,11 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
                               : `<span class="text-amber-300">Excluded from %</span>`
                           }
                         </div>
+                        ${
+                          !isPureShadow
+                            ? `<div class="text-[11px] font-mono-num font-bold text-white/90">Weighted completion: <span class="text-cyan-300">${contributionPct.toFixed(2)}%</span> (${sec.sectionVerifiedPct.toFixed(2)}% of this section's ${sec.sectionWeightPct.toFixed(2)}% weight)</div>`
+                            : ''
+                        }
                       </div>
                     `;
                   })
@@ -5617,18 +5666,21 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
                 : filteredSections
                     .map((sec) => {
                       const isShadowSec = sec.physicalAmount <= 0 && sec.shadowAmount > 0;
+                      const secIdx = sections.findIndex((s) => s.sectionName === sec.sectionName);
+                      const hc = SECTION_HEADER_COLORS[(secIdx < 0 ? 0 : secIdx) % SECTION_HEADER_COLORS.length];
+                      const contributionPct = isShadowSec ? 0 : (sec.sectionWeightPct * sec.sectionVerifiedPct) / 100;
                       let lastSubHeading = '';
                       return `
                       <div class="prom-card overflow-hidden border-t-2 ${
                         isShadowSec ? 'border-t-amber-400' : 'border-t-emerald-400'
                       }">
-                        <div class="bg-slate-950/90 px-4 py-2.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                        <div class="${isShadowSec ? 'bg-amber-950/70' : hc.header} px-4 py-3 border-b border-black/20 flex flex-wrap items-center justify-between gap-2">
                           <div class="flex flex-wrap items-center gap-2">
-                            <span class="text-sm font-black text-white">${escapeHTML(sec.sectionName)}</span>
+                            <span class="text-base font-black uppercase tracking-wide text-white drop-shadow">${escapeHTML(sec.sectionName)}</span>
                             <span class="px-2 py-0.5 rounded text-[10px] font-mono-num font-black ${
                               isShadowSec
-                                ? 'bg-amber-500/20 border border-amber-400/50 text-amber-300'
-                                : 'bg-cyan-500/15 border border-cyan-400/50 text-cyan-300'
+                                ? 'bg-amber-900/60 border border-amber-300/60 text-amber-100'
+                                : hc.badge
                             }">
                               ${
                                 isShadowSec
@@ -5638,8 +5690,11 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
                             </span>
                             ${
                               !isShadowSec
-                                ? `<span class="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-[10px] font-mono-num font-bold text-emerald-300">
+                                ? `<span class="px-2 py-0.5 rounded bg-black/30 border border-white/40 text-[10px] font-mono-num font-black text-white">
                                     Section Progress: ${sec.sectionVerifiedPct.toFixed(2)}%
+                                  </span>
+                                  <span class="px-2 py-0.5 rounded bg-white/90 border border-white text-[10px] font-mono-num font-black text-slate-900">
+                                    Weighted Completion: ${contributionPct.toFixed(2)}% (${sec.sectionVerifiedPct.toFixed(2)}% of ${sec.sectionWeightPct.toFixed(2)}% weight)
                                   </span>`
                                 : ''
                             }
@@ -5649,10 +5704,10 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
                             <span class="text-xs font-mono-num font-black text-white">
                               Section Total: ${formatJMD(sec.totalAmount)}
                             </span>
-                            <button type="button" data-rename-section="${escapeHTML(sec.sectionName)}" class="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] font-bold text-amber-300 cursor-pointer">
+                            <button type="button" data-rename-section="${escapeHTML(sec.sectionName)}" class="px-2 py-1 rounded bg-slate-950/70 hover:bg-slate-900 border border-white/30 text-[10px] font-bold text-amber-200 cursor-pointer">
                               ✎ Rename Heading
                             </button>
-                            <button type="button" data-delete-section="${escapeHTML(sec.sectionName)}" class="px-2 py-1 rounded bg-slate-900 hover:bg-rose-950 border border-slate-700 hover:border-rose-500/50 text-[10px] font-bold text-rose-300 cursor-pointer">
+                            <button type="button" data-delete-section="${escapeHTML(sec.sectionName)}" class="px-2 py-1 rounded bg-slate-950/70 hover:bg-rose-950 border border-white/30 hover:border-rose-400/60 text-[10px] font-bold text-rose-200 cursor-pointer">
                               🗑️ Delete
                             </button>
                           </div>
@@ -5889,6 +5944,12 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
       function renderSecuritySettingsTab() {
         return `
           <div class="prom-card max-w-xl p-5 flex flex-col gap-4">
+            <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
+              <h1 class="text-sm font-black uppercase tracking-wider text-white">🔑 Security / PIN Settings</h1>
+              <button type="button" id="closeSecuritySettingsBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer">
+                ✕ Close
+              </button>
+            </div>
             <div class="pb-3 border-b border-slate-800">
               <div class="flex items-baseline justify-between gap-2">
                 <h2 class="text-sm font-black uppercase tracking-wider text-white">Cloud Sync</h2>
@@ -9645,6 +9706,11 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
           renderApp();
         });
 
+        document.getElementById('closeSecuritySettingsBtn')?.addEventListener('click', () => {
+          state.activeTab = 'home';
+          renderApp();
+        });
+
         document.getElementById('lockSessionLogoutBtn')?.addEventListener('click', () => {
           state.security.isAuthenticated = false;
           state.security.adminUnlockedUntil = 0;
@@ -9921,6 +9987,7 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
             recalculateTwoPoolMetrics(project);
             persistState();
             notify(`Updated [${item.itemCode}] PM Verified Progress to ${val}%`);
+            refocusInputByAttr('data-pm-progress-input', item.id);
           });
         });
 
@@ -11351,6 +11418,7 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
             project.activeClaim.status = 'DRAFT_FOR_REVIEW';
             persistState();
             renderApp();
+            refocusInputByAttr('data-m2-pm-pct', bqId);
           });
         });
 
