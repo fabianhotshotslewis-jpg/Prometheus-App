@@ -6098,7 +6098,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                             <span class="px-2 py-0.5 rounded text-[10px] font-mono-num font-black ${
                               isShadowSec
                                 ? 'bg-amber-900/60 border border-amber-300/60 text-amber-100'
-                                : hc.badge
+                                : 'bg-yellow-300 border-2 border-yellow-600 text-slate-950'
                             }">
                               ${
                                 isShadowSec
@@ -6108,10 +6108,10 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                             </span>
                             ${
                               !isShadowSec
-                                ? `<span class="px-2 py-0.5 rounded bg-black/30 border border-white/40 text-[10px] font-mono-num font-black text-white">
+                                ? `<span class="px-2 py-0.5 rounded bg-yellow-300 border-2 border-yellow-600 text-[10px] font-mono-num font-black text-slate-950">
                                     Section Progress: ${sec.sectionVerifiedPct.toFixed(2)}%
                                   </span>
-                                  <span class="px-2 py-0.5 rounded bg-white/90 border border-white text-[10px] font-mono-num font-black text-slate-900">
+                                  <span class="px-2 py-0.5 rounded bg-yellow-300 border-2 border-yellow-600 text-[10px] font-mono-num font-black text-slate-950">
                                     Weighted Completion: ${contributionPct.toFixed(2)}% (${sec.sectionVerifiedPct.toFixed(2)}% of ${sec.sectionWeightPct.toFixed(2)}% weight)
                                   </span>`
                                 : ''
@@ -6218,10 +6218,12 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                                       <td class="py-2 px-2 text-center text-slate-400">${escapeHTML(item.unit)}</td>
                                       <td class="py-2 px-2 text-right font-mono-num text-slate-200">${formatNumber2(item.rate)}</td>
                                       <td class="py-2 px-2 text-right font-mono-num font-bold text-white">${formatNumber2(item.amount)}</td>
-                                      <td class="py-2 px-2 text-right font-mono-num ${
-                                        isShadow ? 'text-slate-500' : 'text-cyan-300 font-bold'
-                                      }">
-                                        ${isShadow ? '0.00%' : `${item.weightPct.toFixed(2)}%`}
+                                      <td class="py-2 px-2 text-right font-mono-num">
+                                        ${
+                                          isShadow
+                                            ? '<span class="text-slate-500">0.00%</span>'
+                                            : `<span class="px-1.5 py-0.5 rounded bg-yellow-300 border border-yellow-600 text-slate-950 font-black">${item.weightPct.toFixed(2)}%</span>`
+                                        }
                                       </td>
                                       <td class="py-2 px-2 text-center whitespace-nowrap">
                                         ${
