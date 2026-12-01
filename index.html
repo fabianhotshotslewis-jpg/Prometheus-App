@@ -9606,9 +9606,11 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
           state.deleteProjectConfirm = null;
           state.activeTab = 'home';
           persistState({ skipCloud: true });
-          // Push to the cloud immediately and WAIT for it, so leaving the page right after
-          // deleting can never re-pull a copy that still has the project in it.
-          await cloudPush(true);
+          // Push to the cloud immediately and wait for it, so leaving the page right after
+          // deleting can never re-pull a copy that still has the project in it. Capped with a
+          // timeout so a slow/stuck connection can never leave the Delete button frozen forever —
+          // the cloud push keeps running in the background even if we stop waiting on it here.
+          await Promise.race([cloudPush(true), new Promise((resolve) => setTimeout(resolve, 6000))]);
           notify(`🗑 "${deletedName}" permanently deleted`);
         });
         document.querySelectorAll('[data-delete-project]').forEach((el) => {
