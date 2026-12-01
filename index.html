@@ -3666,13 +3666,6 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
       const SUMMARY_FOOTER_REGEX =
         /^(total|sub-?total|subtotal|carried\s+to|to\s+collection|to\s+summary|to\s+general\s+summary|amount\s+carried|brought\s+forward|carried\s+forward|c\/f|b\/f|page\s+total|page\s*\d+|pg\.?\s*\d+|summary\s+total|element\s+total|bill\s+total|section\s+total|add\s+gct|general\s+consumption\s+tax|contractor'?s\s+levy|less\s+discount)\b/i;
 
-      // Known construction TRADE / work-category heading labels (as opposed to an AREA/room/floor
-      // label like "Ground Floor", "First Floor", "Tuck Shop", "Outdoor Kitchen"). A sub-heading row
-      // that doesn't match any of these is treated as a new Area grouping instead of a trade grouping —
-      // see the Area vs Trade split in the BQ parser (PASS 2).
-      const TRADE_HEADING_REGEX =
-        /\b(demolition|formwork|concrete|masonry|reinforc(e|ement)|mild\s+steel|roof\s*(frame|covering|conversion|finish)?s?|ceiling|drywall|partition|carpentry|gutter(ing)?|fixtures?(\s+and\s+fittings)?|fittings|windows?\s+and\s+doors?|doors?\s+and\s+windows?|finish(es|ing)?|paint(ing)?|plumbing|electrical|flooring|tiling|waterproofing|glazing|steel\s*work|structural\s+steel|additional\s+works?|site\s+establishment|site\s+setup|substructure|superstructure|foundations?|external\s+works?|internal\s+finish(es)?|insulation|cladding|render(ing)?|screed|excavation|earthworks?|landscap\w*|fenc(e|ing)|security\s+gate|mechanical|hvac|sanitary|drainage|utilit(y|ies)|photovoltaic|solar|medical\s+gas|infection\s+control|contingency\s+reserve|statutory\s+compliance|hardware|ironmongery|balustrade|staircase|stairs?|handrail|louvre|skylight|soffit|fascia|plaster(ing)?|joinery)\b/i;
-
       const KNOWN_BQ_UNITS = new Set([
         'm', 'm2', 'm3', 'm²', 'm³', 'lin.m', 'lin m', 'lm', 'mm', 'cm', 'km',
         'nr', 'no', 'no.', 'nos', 'item', 'sum', 'ls', 'l.s.', 'l.s', 'lump sum',
@@ -4278,10 +4271,6 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             matchCanonicalSection(cleanSheet, canonicalSectionLabels) ||
             (!/^sheet\d+$/i.test(cleanSheet) && cleanSheet ? cleanSheet : canonicalSectionLabels[0] || 'Preliminaries');
           let activeSubHeading = '';
-          // The Area/location grouping a Major Heading can be split into (e.g. "Ground Floor"
-          // vs "First Floor", or "Tuck Shop" vs "Outdoor Kitchen") — distinct from the Trade
-          // grouping (Demolition, Windows and Doors, etc.) that repeats inside each area.
-          let activeAreaHeading = '';
           let inCollectionBlock = false;
           let colLayout = null;
           let recentItemsInSection = [];
@@ -4304,20 +4293,10 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               if (heading.type === 'MAJOR') {
                 activeMajorHeading = heading.label;
                 activeSubHeading = '';
-                activeAreaHeading = '';
                 inCollectionBlock = false;
                 recentItemsInSection = [];
               } else if (!inCollectionBlock) {
-                // A recognized trade/work-category label (Demolition, Roof Frame, etc.) is a
-                // Trade heading nested inside whatever Area is currently active. Anything else
-                // (Ground Floor, First Floor, Tuck Shop, Outdoor Kitchen, ...) is a new Area —
-                // starting a fresh Trade grouping underneath it.
-                if (TRADE_HEADING_REGEX.test(heading.label)) {
-                  activeSubHeading = heading.label;
-                } else {
-                  activeAreaHeading = heading.label;
-                  activeSubHeading = '';
-                }
+                activeSubHeading = heading.label;
               }
               return;
             }
@@ -4338,7 +4317,6 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             );
 
             if (item) {
-              item.areaHeading = activeAreaHeading || '';
               extracted.push(item);
               recentItemsInSection.push(item);
             } else {
@@ -5692,7 +5670,6 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
                       const hc = SECTION_HEADER_COLORS[(secIdx < 0 ? 0 : secIdx) % SECTION_HEADER_COLORS.length];
                       const contributionPct = isShadowSec ? 0 : (sec.sectionWeightPct * sec.sectionVerifiedPct) / 100;
                       let lastSubHeading = '';
-                      let lastAreaLabel = '';
                       return `
                       <div class="prom-card overflow-hidden border-t-2 ${
                         isShadowSec ? 'border-t-amber-400' : 'border-t-emerald-400'
@@ -5756,22 +5733,6 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
                               ${sec.matchingItems
                                 .map((item) => {
                                   const isShadow = item.poolType === 'SHADOW';
-                                  const areaHeaderRow =
-                                    item.areaHeading && item.areaHeading !== lastAreaLabel
-                                      ? `<tr class="${hc.header}">
-                                          <td colspan="10" class="py-2 px-3 text-[12px] font-black uppercase tracking-wider text-white drop-shadow">
-                                            ◆ Area: ${escapeHTML(item.areaHeading)}
-                                          </td>
-                                        </tr>`
-                                      : '';
-                                  if (item.areaHeading !== lastAreaLabel) {
-                                    lastAreaLabel = item.areaHeading;
-                                    // A new Area resets which Trade sub-heading divider has most
-                                    // recently been shown, so the first trade under the new area
-                                    // always gets its own divider rather than being silently
-                                    // merged into the last trade shown under the previous area.
-                                    lastSubHeading = '';
-                                  }
                                   const subHeaderRow =
                                     item.subHeading && item.subHeading !== lastSubHeading
                                       ? `<tr class="bg-slate-900/60">
@@ -5790,7 +5751,6 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
                                         : 'bg-emerald-500/15 border border-emerald-400/40 text-emerald-300';
 
                                   return `
-                                    ${areaHeaderRow}
                                     ${subHeaderRow}
                                     <tr class="hover:bg-slate-800/35">
                                       <td class="py-2 px-3 font-mono-num font-bold text-emerald-300 whitespace-nowrap">${escapeHTML(item.itemCode)}</td>
