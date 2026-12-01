@@ -4055,6 +4055,32 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
        * Trade/Element sub-headings (even ALL-CAPS like "PERFORMANCE BOND") stay
        * grouped as SUB-HEADINGS inside their parent General Summary section.
        */
+      // Many BQs (especially Preliminaries / General Conditions bills) wrap a single sentence
+      // across many consecutive rows, each with just one text cell and no numbers — the exact
+      // row shape a real short heading also has. A genuine heading ("Preliminaries", "Block A",
+      // "Supervision of Works") is a short label; a wrapped sentence fragment reads like prose:
+      // it starts low on the page mid-sentence (lowercase continuation), or — once it's long
+      // enough to judge — it leans on ordinary connective words ("shall", "the", "of", "will")
+      // rather than being a bare noun phrase. Either signal is enough to flag it as prose, not
+      // a heading, so it gets skipped instead of overwriting whatever section is actually active.
+      function looksLikeProseContinuation(text) {
+        const t = String(text || '').trim();
+        if (!t) return false;
+        // A fragment with an unmatched closing parenthesis (e.g. "...150mm from the ground.)")
+        // is almost always the tail of a sentence that opened its "(" on an earlier wrapped row —
+        // a real heading's parens are always balanced within the one row.
+        const openParens = (t.match(/\(/g) || []).length;
+        const closeParens = (t.match(/\)/g) || []).length;
+        if (closeParens > openParens) return true;
+        const startsLower = /^[a-z]/.test(t);
+        const words = t.replace(/[.,:;()]/g, '').split(/\s+/).filter(Boolean);
+        if (words.length < 5) return startsLower;
+        const FUNCTION_WORDS = new Set(['the','a','an','and','or','but','of','to','in','on','at','for','with','is','are','was','were','will','shall','should','would','must','has','have','had','that','this','which','who','be','as','by','from','not','any','all','such','into','upon','under','over','if','then','than','so','no','nor','may','can','could']);
+        const functionCount = words.filter((w) => FUNCTION_WORDS.has(w.toLowerCase())).length;
+        const ratio = functionCount / words.length;
+        return startsLower || ratio >= 0.4;
+      }
+
       function classifyHeadingRow(cells, canonicalSections) {
         const nonEmpty = cells.map((c) => String(c ?? '').trim()).filter(Boolean);
         if (nonEmpty.length === 0 || nonEmpty.length > 2) return null;
@@ -4065,6 +4091,9 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         const combined = nonEmpty.join(' — ');
         if (combined.length < 3 || isSummaryFooterText(combined)) return null;
         if (/^(item|code|description|unit|qty|quantity|rate|amount)$/i.test(nonEmpty[0])) return null;
+        // A wrapped prose sentence (common in Preliminaries) is not a heading at all — skip it
+        // so it neither becomes a spurious Area divider nor overwrites the real active area.
+        if (nonEmpty.every((part) => looksLikeProseContinuation(part))) return null;
 
         // Letter-spaced banner style ("C O L L E C T I O N") — normalize before testing against the
         // GS/collection regexes, which expect a solid word.
