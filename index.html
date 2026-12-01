@@ -5997,35 +5997,15 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         const c = project.computed;
         const query = state.searchQuery.trim().toLowerCase();
         const sections = c.sections || [];
-        const gsBenchmarks = Array.isArray(project.generalSummaryBenchmark)
-          ? project.generalSummaryBenchmark
-          : [];
-
-        const reconciliationRows = gsBenchmarks.map((gs) => {
-          if (gs.isGrandTotal) {
-            const variance = Math.round((c.originalContractSum - gs.statedAmount) * 100) / 100;
-            return {
-              sectionLabel: `${gs.sectionLabel} (Total Contract Value)`,
-              statedAmount: gs.statedAmount,
-              parsedAmount: c.originalContractSum,
-              variance
-            };
-          }
-          const gsKey = gs.sectionLabel.toLowerCase().replace(/[^a-z0-9]/g, '');
-          const matchedSec = sections.find((s) => {
-            const sKey = s.sectionName.toLowerCase().replace(/[^a-z0-9]/g, '');
-            return sKey === gsKey || sKey.includes(gsKey) || gsKey.includes(sKey);
-          });
-          const parsedAmt = matchedSec ? matchedSec.parsedTotalAmount : 0;
-          const variance = Math.round((parsedAmt - gs.statedAmount) * 100) / 100;
-          return {
-            sectionLabel: gs.sectionLabel,
-            statedAmount: gs.statedAmount,
-            matchedSectionName: matchedSec ? matchedSec.sectionName : 'Unmatched',
-            parsedAmount: parsedAmt,
-            variance
-          };
-        });
+        // The Overview grid (progress bar + per-section cards) has been removed — Bill of
+        // Quantities now always lands on a specific heading's line items instead of an "ALL"
+        // summary screen. 'ALL' is kept internally as the "no heading chosen yet" sentinel
+        // value (several reset points still set it after an import/delete/etc.), so it's
+        // translated to the first real section here, at the single point everything below
+        // reads state.sectionFilter from.
+        if (state.sectionFilter === 'ALL' && sections.length > 0) {
+          state.sectionFilter = sections[0].sectionName;
+        }
 
         const filteredSections = sections
           .filter((sec) => state.sectionFilter === 'ALL' || sec.sectionName === state.sectionFilter)
@@ -6085,7 +6065,6 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
 
             <!-- Major Heading tabs (each heading's line items live in its own tab) -->
             <div class="flex flex-wrap items-center gap-1.5 -mb-1" role="tablist" aria-label="Bill of Quantities major headings">
-              <button type="button" role="tab" aria-selected="${state.sectionFilter === 'ALL'}" data-bq-heading-tab="ALL" class="px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${state.sectionFilter === 'ALL' ? 'bg-cyan-400 text-slate-950' : 'bg-slate-900 text-slate-300 hover:bg-slate-800 border border-slate-700'}">Overview</button>
               ${sections
                 .map((sec) => {
                   const on = state.sectionFilter === sec.sectionName;
@@ -6095,129 +6074,9 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 .join('')}
             </div>
 
-            ${state.sectionFilter !== 'ALL' ? '' : `
-            <!-- Native Major Headings Breakdown & True Physical Pool Weight Matrix -->
-            <div class="prom-card p-3.5 flex flex-col gap-2.5">
-              <div class="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-slate-800">
-                <h2 class="text-xs font-black uppercase tracking-wider text-white">Bill of Quantities</h2>
-                ${
-                  state.sectionFilter !== 'ALL'
-                    ? `<button type="button" data-quick-section-filter="${escapeHTML(state.sectionFilter)}" class="px-2.5 py-1 rounded bg-cyan-500/20 border border-cyan-400/50 text-[11px] font-bold text-cyan-300 cursor-pointer">
-                        Showing: ${escapeHTML(state.sectionFilter)} (Click to Show All)
-                      </button>`
-                    : ''
-                }
-              </div>
-
-              ${(() => {
-                const pct = Math.max(0, Math.min(100, Number(c.truePhysicalProgressPct) || 0));
-                return `
-              <div class="prom-subcard p-2.5 flex items-center gap-3 border border-emerald-400/40 bg-emerald-500/10">
-                <span class="text-[11px] font-black uppercase tracking-wider text-emerald-300 whitespace-nowrap">Physical Progress</span>
-                <div class="flex-1 h-3 rounded-full bg-slate-900/70 border border-emerald-900/50 overflow-hidden">
-                  <div class="h-full rounded-full bg-gradient-to-r from-emerald-500 to-emerald-300" style="width:${pct}%"></div>
-                </div>
-                <span class="font-mono-num text-sm font-black text-white whitespace-nowrap">${pct.toFixed(2)}%</span>
-              </div>`;
-              })()}
-
-              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                ${sections
-                  .map((sec, secIdx) => {
-                    const isPureShadow = sec.physicalAmount <= 0 && sec.shadowAmount > 0;
-                    const isSelected = state.sectionFilter === sec.sectionName;
-                    const contributionPct = isPureShadow ? 0 : (sec.sectionWeightPct * sec.sectionVerifiedPct) / 100;
-                    const hc = SECTION_HEADER_COLORS[secIdx % SECTION_HEADER_COLORS.length];
-                    return `
-                      <div data-quick-section-filter="${escapeHTML(sec.sectionName)}" class="prom-subcard p-2.5 flex flex-col gap-1 border-l-4 cursor-pointer transition ${
-                        isPureShadow ? 'border-l-amber-400' : hc.border
-                      } ${isSelected ? 'ring-1 ring-cyan-400 bg-slate-900' : 'hover:bg-slate-900/70'}">
-                        <div class="flex items-center justify-between gap-2">
-                          <span class="text-xs font-black text-white truncate">${escapeHTML(sec.sectionName)}</span>
-                          <span class="font-mono-num text-[11px] font-black whitespace-nowrap ${
-                            isPureShadow ? 'text-amber-300' : 'text-cyan-300'
-                          }">
-                            ${isPureShadow ? '0.00% (SHADOW)' : `${sec.sectionWeightPct.toFixed(2)}% Pool Wt`}
-                          </span>
-                        </div>
-                        <div class="flex items-center justify-between text-[11px] font-mono-num text-slate-300">
-                          <span>Heading Sum: <strong>${formatJMD(sec.totalAmount)}</strong></span>
-                          ${
-                            !isPureShadow
-                              ? `<span class="text-emerald-300">Progress: <strong>${sec.sectionVerifiedPct.toFixed(1)}%</strong></span>`
-                              : `<span class="text-amber-300">Excluded from %</span>`
-                          }
-                        </div>
-                        ${
-                          sec.totalAmountSource === 'PM_OVERRIDE'
-                            ? `<div class="text-[10px] font-bold uppercase tracking-wide text-amber-300">✎ PM Override</div>`
-                            : sec.totalAmountSource === 'GENERAL_SUMMARY'
-                              ? Math.abs(sec.sectionVarianceFromGs) < 1
-                                ? `<div class="text-[10px] font-bold uppercase tracking-wide text-emerald-400">✅ Matches BQ General Summary</div>`
-                                : `<div class="text-[10px] font-bold uppercase tracking-wide text-amber-300">⚠ BQ Sum — parsed items vary ${formatJMD(sec.sectionVarianceFromGs)}</div>`
-                              : ''
-                        }
-                        ${
-                          !isPureShadow
-                            ? `<div class="text-[11px] font-mono-num font-bold text-white/90">Weighted completion: <span class="text-cyan-300">${contributionPct.toFixed(2)}%</span> (${sec.sectionVerifiedPct.toFixed(2)}% of this section's ${sec.sectionWeightPct.toFixed(2)}% weight)</div>`
-                            : ''
-                        }
-                      </div>
-                    `;
-                  })
-                  .join('')}
-              </div>
-
-              ${
-                reconciliationRows.length > 0
-                  ? `
-                <div class="mt-1 pt-2.5 border-t border-slate-800/80 flex flex-col gap-1.5">
-                  <div class="text-[11px] font-black uppercase tracking-wider text-emerald-300">
-                    General Summary vs. Parsed Major Headings Reconciliation
-                  </div>
-                  <div class="overflow-x-auto">
-                    <table class="w-full text-left border-collapse text-[11px] font-mono-num">
-                      <thead>
-                        <tr class="text-[10px] uppercase text-slate-400 border-b border-slate-800">
-                          <th class="py-1 px-2">General Summary Line</th>
-                          <th class="py-1 px-2 text-right">General Summary Stated</th>
-                          <th class="py-1 px-2 text-right">Parsed Section Total</th>
-                          <th class="py-1 px-2 text-right">Variance</th>
-                        </tr>
-                      </thead>
-                      <tbody class="divide-y divide-slate-800/60">
-                        ${reconciliationRows
-                          .map(
-                            (r) => `
-                          <tr>
-                            <td class="py-1 px-2 text-slate-200 font-sans font-semibold">${escapeHTML(r.sectionLabel)}</td>
-                            <td class="py-1 px-2 text-right text-slate-300">${formatJMD(r.statedAmount)}</td>
-                            <td class="py-1 px-2 text-right text-white font-bold">${formatJMD(r.parsedAmount)}</td>
-                            <td class="py-1 px-2 text-right font-bold ${
-                              Math.abs(r.variance) < 1 ? 'text-emerald-400' : 'text-rose-400'
-                            }">
-                              ${Math.abs(r.variance) < 1 ? '✅ EXACT MATCH' : formatJMD(r.variance)}
-                            </td>
-                          </tr>
-                        `
-                          )
-                          .join('')}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              `
-                  : ''
-              }
-            </div>
-
-            `}
-
             <!-- Separated Major Heading Schedule Tables -->
             ${
-              state.sectionFilter === 'ALL' && !query && state.poolFilter === 'ALL' && sections.length > 0
-                ? `<div class="prom-card p-5 text-center text-xs text-slate-400">Pick a Major Heading tab above to see its line items. Search or the pool filter will list matching items from every heading here.</div>`
-                : filteredSections.length === 0
+              filteredSections.length === 0
                 ? `<div class="prom-card p-8 text-center text-xs text-slate-400">
                     No BQ items match the active filter or no BQ has been uploaded yet. Click <strong>Upload BQ (.xlsx / .csv / .pdf)</strong> to ingest a Bill of Quantities.
                   </div>`
