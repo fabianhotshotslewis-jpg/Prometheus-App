@@ -4748,6 +4748,17 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             if (heading) {
               stillInSheetLetterhead = false;
               const isTrade = TRADE_HEADING_REGEX.test(heading.label);
+              // A bare trade label ("External Works", "Electrical", "Roofing") is short — just the
+              // category name itself — and right after a boundary it's still safest read as a nested
+              // category inside the section that's about to start, not a new section on its own. But
+              // a long, compound heading that merely CONTAINS a trade word ("Hurricane MELISSA-
+              // EXTERNAL WORKS (CHAINLINK FENCE, WALLS, CRICKET PITCH AND POLE LINES)") is a
+              // project-specific section name first and incidentally mentions a trade second — and
+              // this file's own "Total - Sheet N" subtotal right before it already closed out the
+              // prior section, so refusing to promote it here would instead glue its items onto
+              // whatever section happened to be active before the boundary. Only a short, nearly-bare
+              // trade label is excluded from the boundary promotion below.
+              const isBareTrade = isTrade && heading.label.length <= 40;
               // The structural "fresh since boundary" promotion only kicks in when this file gives
               // us no other way to know the top-level sections (no General Summary / canonical bill
               // list was found for it). When canonical sections DO exist, a heading that doesn't
@@ -4775,10 +4786,10 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               // generic "From Sheet No. N" boilerplate — there is real canonical ground truth, it
               // just can't be matched by wording, only by the order sections appear in.
               const ordinalBoundaryHit =
-                isOrdinalGsPattern && freshSinceBoundary && heading.type === 'SUB' && !isTrade;
+                isOrdinalGsPattern && freshSinceBoundary && heading.type === 'SUB' && !isBareTrade;
               const promoteToMajor =
                 (heading.type === 'MAJOR' && !wouldStealFromSeededSheet) ||
-                (noCanonicalGroundTruth && freshSinceBoundary && heading.type === 'SUB' && !isTrade) ||
+                (noCanonicalGroundTruth && freshSinceBoundary && heading.type === 'SUB' && !isBareTrade) ||
                 ordinalBoundaryHit;
               if (heading.type === 'COLLECTION') {
                 inCollectionBlock = true;
