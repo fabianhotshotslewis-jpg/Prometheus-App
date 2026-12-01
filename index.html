@@ -8,6 +8,7 @@
     <script src="https://cdn.tailwindcss.com/3.4.17"></script>
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -490,6 +491,23 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
        * - Every native BQ major heading's order, subtotal, weight % of True Physical Pool,
        *   and verified physical progress %
        */
+      // Finds the General Summary benchmark line (if any) whose label corresponds to a given
+      // parsed Major Heading / section name, using the same loose substring match already used
+      // for the on-screen GS reconciliation table. Grand-total / sub-total / GCT-or-tax rows are
+      // never matched here — only genuine per-heading GS lines.
+      function matchGsSectionAmount(sectionName, benchmarks) {
+        if (!Array.isArray(benchmarks) || benchmarks.length === 0) return null;
+        const secKey = String(sectionName || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (!secKey) return null;
+        for (const gs of benchmarks) {
+          if (!gs || gs.isGrandTotal || gs.isSubTotal || gs.isGctOrTax) continue;
+          const gsKey = String(gs.sectionLabel || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+          if (!gsKey) continue;
+          if (gsKey === secKey || gsKey.includes(secKey) || secKey.includes(gsKey)) return gs;
+        }
+        return null;
+      }
+
       function recalculateTwoPoolMetrics(project) {
         if (!project) return;
         const items = Array.isArray(project.bqItems) ? project.bqItems : [];
@@ -525,7 +543,19 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         provisionalSumsTotal = Math.round(provisionalSumsTotal * 100) / 100;
         contingencyTotal = Math.round(contingencyTotal * 100) / 100;
         const shadowBudgetTotal = Math.round((provisionalSumsTotal + contingencyTotal) * 100) / 100;
-        const originalContractSum = Math.round((rawPhysicalTotal + shadowBudgetTotal) * 100) / 100;
+        const parsedItemsTotal = Math.round((rawPhysicalTotal + shadowBudgetTotal) * 100) / 100;
+        // The Original Contract Sum is the legally binding figure recorded on the BQ's own
+        // General Summary / Form of Tender page. Once that figure has been struck, it IS the
+        // contract — it must never silently drift because a parsing pass happened to miss,
+        // duplicate, or misgroup a handful of line items downstream. So whenever a General
+        // Summary total was found for this project, it is always the authoritative contract
+        // value shown everywhere (dashboards, VO/IPC calculations, reports). The sum of
+        // currently-parsed items is kept only as `parsedItemsTotal`, used below to compute a
+        // variance the PM can see and investigate — never to override the contract figure
+        // itself. Only when no General Summary exists at all (e.g. a BQ with no dedicated
+        // summary page) does the parsed-items total stand in, as the best available figure.
+        const gsContractSumPreview = Number(project.generalSummaryContractSum) || 0;
+        const originalContractSum = gsContractSumPreview > 0 ? gsContractSumPreview : parsedItemsTotal;
         // True Physical Pool = Total Contract Value minus Provisional Sums and Contingencies
         const physicalPoolTotal = Math.max(
           0,
@@ -628,17 +658,50 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           sec.earnedValue = Math.round(sec.earnedValue * 100) / 100;
           sec.sectionWeightPct = physicalPoolTotal > 0 ? (sec.physicalAmount / physicalPoolTotal) * 100 : 0;
           sec.sectionVerifiedPct = sec.physicalAmount > 0 ? (sec.earnedValue / sec.physicalAmount) * 100 : 0;
+
+          // Section headline total is anchored the same way the overall contract sum is: the
+          // figure stated on the BQ's own General Summary for this heading is the one that counts
+          // (IPC certification, dashboards, exports all read sec.totalAmount) — it must never drift
+          // just because the live parse happened to group, miss, or duplicate line items. The real
+          // parsed sum is kept separately as parsedTotalAmount purely so the PM can see and
+          // investigate any variance. Only an explicit PM override (Admin PIN) can move the
+          // headline figure away from the General Summary's stated amount.
+          sec.parsedTotalAmount = sec.totalAmount;
+          const gsMatch = matchGsSectionAmount(secName, project.generalSummaryBenchmark);
+          sec.generalSummaryStatedAmount = gsMatch ? Math.round((Number(gsMatch.statedAmount) || 0) * 100) / 100 : 0;
+          const overrideVal =
+            project.sectionTotalOverrides && typeof project.sectionTotalOverrides[secName] === 'number'
+              ? project.sectionTotalOverrides[secName]
+              : null;
+          if (overrideVal !== null) {
+            sec.totalAmount = Math.round(overrideVal * 100) / 100;
+            sec.totalAmountSource = 'PM_OVERRIDE';
+          } else if (sec.generalSummaryStatedAmount > 0) {
+            sec.totalAmount = sec.generalSummaryStatedAmount;
+            sec.totalAmountSource = 'GENERAL_SUMMARY';
+          } else {
+            sec.totalAmountSource = 'PARSED';
+          }
+          sec.sectionVarianceFromGs =
+            sec.generalSummaryStatedAmount > 0
+              ? Math.round((sec.parsedTotalAmount - sec.generalSummaryStatedAmount) * 100) / 100
+              : 0;
           return sec;
         });
 
-        const gsContractSum = Number(project.generalSummaryContractSum) || 0;
-        const gsVariance = gsContractSum > 0 ? Math.round((originalContractSum - gsContractSum) * 100) / 100 : 0;
+        const gsContractSum = gsContractSumPreview;
+        // Variance = what the currently-parsed line items add up to, minus the actual signed
+        // contract sum. Never used to move the contract figure — it exists so a PM reviewing an
+        // imported BQ can see at a glance whether the parse fully reconciles with the bill they
+        // signed, and go investigate (missing/duplicated/misgrouped items) if it doesn't.
+        const gsVariance = gsContractSum > 0 ? Math.round((parsedItemsTotal - gsContractSum) * 100) / 100 : 0;
 
         project.computed = {
           physicalPoolTotal,
           provisionalSumsTotal,
           contingencyTotal,
           shadowBudgetTotal,
+          parsedItemsTotal,
           originalContractSum,
           generalSummaryContractSum: gsContractSum,
           generalSummaryVariance: gsVariance,
@@ -1115,6 +1178,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         adminModal: null,
         editItemModal: null,
         renameSectionModal: null,
+        overrideSectionTotalModal: null,
         newProjectModal: false,
         deleteProjectConfirm: null,
         deletedProjectIds: Array.isArray(savedSnapshot?.deletedProjectIds) ? savedSnapshot.deletedProjectIds : [],
@@ -2263,7 +2327,12 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             // Fallback below
           }
         } else if (ext === 'pdf') {
-          const pdfLines = await extractPdfTextLines(file);
+          const pdfLines = await extractPdfTextLines(file, (p) =>
+            notify(`🔎 Scanned PDF detected — reading page ${p.page} of ${p.totalPages} with OCR…`)
+          );
+          if (pdfLines.ocrPageCount > 0) {
+            notify(`⚠️ "${file.name}" was a scanned PDF — read via OCR. Please double-check the figures.`);
+          }
           pdfLines.forEach((cells) => rows.push({ sheetName: 'PDF_CLAIM', cells }));
         }
 
@@ -3666,6 +3735,13 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
       const SUMMARY_FOOTER_REGEX =
         /^(total|sub-?total|subtotal|carried\s+to|to\s+collection|to\s+summary|to\s+general\s+summary|amount\s+carried|brought\s+forward|carried\s+forward|c\/f|b\/f|page\s+total|page\s*\d+|pg\.?\s*\d+|summary\s+total|element\s+total|bill\s+total|section\s+total|add\s+gct|general\s+consumption\s+tax|contractor'?s\s+levy|less\s+discount)\b/i;
 
+      // Known construction TRADE / work-category heading labels (as opposed to an AREA/room/floor
+      // label like "Ground Floor", "First Floor", "Tuck Shop", "Outdoor Kitchen"). A sub-heading row
+      // that doesn't match any of these is treated as a new Area grouping instead of a trade grouping —
+      // see the Area vs Trade split in the BQ parser (PASS 2).
+      const TRADE_HEADING_REGEX =
+        /\b(demolition|formwork|concrete|masonry|reinforc(e|ement)|mild\s+steel|roof\s*(frame|covering|conversion|finish)?s?|ceiling|drywall|partition|carpentry|gutter(ing)?|fixtures?(\s+and\s+fittings)?|fittings|windows?\s+and\s+doors?|doors?\s+and\s+windows?|finish(es|ing)?|paint(ing)?|plumbing|electrical|flooring|tiling|waterproofing|glazing|steel\s*work|structural\s+steel|additional\s+works?|site\s+establishment|site\s+setup|substructure|superstructure|foundations?|external\s+works?|internal\s+finish(es)?|insulation|cladding|render(ing)?|screed|excavation|earthworks?|landscap\w*|fenc(e|ing)|security\s+gate|mechanical|hvac|sanitary|drainage|utilit(y|ies)|photovoltaic|solar|medical\s+gas|infection\s+control|contingency\s+reserve|statutory\s+compliance|hardware|ironmongery|balustrade|staircase|stairs?|handrail|louvre|skylight|soffit|fascia|plaster(ing)?|joinery)\b/i;
+
       const KNOWN_BQ_UNITS = new Set([
         'm', 'm2', 'm3', 'm²', 'm³', 'lin.m', 'lin m', 'lm', 'mm', 'cm', 'km',
         'nr', 'no', 'no.', 'nos', 'item', 'sum', 'ls', 'l.s.', 'l.s', 'lump sum',
@@ -3707,7 +3783,20 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           return cleanRaw;
         }
 
-        const cat = classifyBqCategory(cleanRaw, cleanRaw);
+        // Only let a Provisional Sums / Contingency match short-circuit heading classification
+        // when the candidate text actually LOOKS like a section banner ("PROVISIONAL SUMS",
+        // "Contingency"), not when it's a long narrative sentence that merely mentions a PC Sum
+        // or provisional allowance as part of describing how a real measured item's rate was
+        // built up (e.g. "...PC SUM of $745.00 per sq.ft for tiles laid and bedded on..."). A
+        // wrapped multi-line item description like that, if wrongly promoted to a top-level
+        // "Provisional Sums" section, would hijack every real item after it — across unrelated
+        // trades and areas — until the next heading happens to overwrite it.
+        const looksLikeHeadingLabel =
+          cleanRaw.length <= 60 &&
+          cleanRaw.split(/\s+/).filter(Boolean).length <= 7 &&
+          !/\$\s*\d/.test(cleanRaw) &&
+          !/\bper\b/i.test(cleanRaw);
+        const cat = looksLikeHeadingLabel ? classifyBqCategory(cleanRaw, cleanRaw) : null;
         if (cat === 'PROVISIONAL_SUM') return 'Provisional Sums';
         if (cat === 'CONTINGENCY') return 'Contingency';
 
@@ -3737,7 +3826,94 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           }
         }
 
+        // 4. Typo-tolerant fallback (e.g. sheet tab "Colluden Buildind Works" vs General
+        // Summary's "Building Works" — a single transposed/dropped letter in a word-for-word
+        // sheet-tab rename shouldn't orphan 90+ real line items into their own bucket).
+        // Compares word-by-word so an extra site/company name prefix on the sheet tab doesn't
+        // defeat the match, and only trusts a near-miss when the words are close relative to
+        // their own length (never a blanket small edit-distance across the whole string).
+        if (rawKey.length >= 4) {
+          let bestCanon = null;
+          let bestScore = Infinity;
+          for (const canon of canonicalSections) {
+            const cKey = normalizeSectionKey(canon);
+            if (cKey.length < 4) continue;
+            const cWords = String(canon)
+              .toLowerCase()
+              .split(/[^a-z0-9]+/)
+              .filter((w) => w.length >= 4);
+            const rWords = cleanRaw
+              .toLowerCase()
+              .split(/[^a-z0-9]+/)
+              .filter((w) => w.length >= 4);
+            if (cWords.length === 0 || rWords.length === 0) continue;
+            // Every significant word in the (shorter) canonical label must have a close match
+            // among the raw heading's words, within an edit-distance tolerance scaled to length.
+            const allMatch = cWords.every((cw) =>
+              rWords.some((rw) => {
+                const dist = levenshteinDistance(cw, rw);
+                const tolerance = cw.length <= 6 ? 1 : 2;
+                return dist <= tolerance;
+              })
+            );
+            if (allMatch) {
+              const dist = levenshteinDistance(rawKey, cKey);
+              if (dist < bestScore) {
+                bestScore = dist;
+                bestCanon = canon;
+              }
+            }
+          }
+          if (bestCanon) return bestCanon;
+        }
+
+        // 5. Whole-key fuzzy fallback: catches the case the word-by-word tier above misses —
+        // the SAME words present but tokenized differently between the two labels (e.g. sheet tab
+        // "Tuck Shop and Canteen" vs General Summary's "TUCKSHOP & CANTEEN" — "Tuckshop" is one
+        // word in the canonical label but two in the sheet name, so no single raw word is ever
+        // close enough to "tuckshop" alone). Comparing the fully concatenated, space-stripped keys
+        // absorbs that, while a tolerance scaled to the shorter key's length (not a fixed count)
+        // keeps this from matching two genuinely different, similarly-short section names.
+        if (rawKey.length >= 6) {
+          let bestCanon = null;
+          let bestScore = Infinity;
+          for (const canon of canonicalSections) {
+            const cKey = normalizeSectionKey(canon);
+            if (cKey.length < 6) continue;
+            const shorter = Math.min(rawKey.length, cKey.length);
+            const tolerance = Math.max(2, Math.round(shorter * 0.25));
+            const dist = levenshteinDistance(rawKey, cKey);
+            if (dist <= tolerance && dist < bestScore) {
+              bestScore = dist;
+              bestCanon = canon;
+            }
+          }
+          if (bestCanon) return bestCanon;
+        }
+
         return null;
+      }
+
+      /** Classic edit-distance (insert/delete/substitute) between two short strings. */
+      function levenshteinDistance(a, b) {
+        a = String(a || '');
+        b = String(b || '');
+        const m = a.length;
+        const n = b.length;
+        if (m === 0) return n;
+        if (n === 0) return m;
+        let prev = new Array(n + 1);
+        let curr = new Array(n + 1);
+        for (let j = 0; j <= n; j++) prev[j] = j;
+        for (let i = 1; i <= m; i++) {
+          curr[0] = i;
+          for (let j = 1; j <= n; j++) {
+            const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+            curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+          }
+          [prev, curr] = [curr, prev];
+        }
+        return prev[n];
       }
 
       function isSummaryFooterText(text) {
@@ -3746,6 +3922,13 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         return (
           SUMMARY_FOOTER_REGEX.test(clean) ||
           /carried\s+to\s+(general\s+)?summary/i.test(clean) ||
+          // "<Section Name> — To General Summary: GS — <amount>" is the common 3-cell footer
+          // layout at the end of a bill section (section name first, then the carry-forward
+          // phrase, then the amount) — "to general summary" without the word "carried" must be
+          // caught too, or this per-section subtotal gets mistaken for the OPENING banner of the
+          // actual General Summary block, silently swallowing every real item in the rest of the
+          // sheet as bogus summary rows.
+          /\bto\s+general\s+summary\b/i.test(clean) ||
           /carried\s+to\s+collection/i.test(clean) ||
           /carried\s+forward/i.test(clean) ||
           /brought\s+forward/i.test(clean) ||
@@ -3850,7 +4033,19 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           for (const part of nonEmpty) {
             const matchedCanon = matchCanonicalSection(part, canonicalSections);
             if (matchedCanon) {
-              return { type: 'MAJOR', label: matchedCanon };
+              // A row that matches a canonical section EXACTLY, or that looks like an explicit
+              // bill/building/phase label, is trustworthy enough to switch the active top-level
+              // section mid-sheet. A row that only matched via the looser substring/fuzzy tiers
+              // (e.g. "CLASSROOM BLOCK B" loosely resembling the canonical "CLASSROOM BLOCK" from
+              // a DIFFERENT sheet/building) is not — within one sheet that already resolved to its
+              // own canonical section from its own name, that kind of heading is almost always an
+              // internal area/sub-heading, not a genuine switch to a sibling building's section,
+              // and letting it steal items away from the sheet's real section misfiles them under
+              // the wrong top-level bucket entirely.
+              const normalizedPart = normalizeSectionKey(part);
+              const isExactMatch = normalizedPart && normalizedPart === normalizeSectionKey(matchedCanon);
+              const highConfidence = isExactMatch || MAJOR_HEADING_REGEX.test(part);
+              return { type: 'MAJOR', label: matchedCanon, highConfidence };
             }
           }
           return { type: 'SUB', label: combined };
@@ -3901,8 +4096,21 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
 
         if (statedAmount <= 0) return null;
 
+        // Many General Summary rows repeat the same figure in two columns (e.g. a running
+        // "section total" column AND a "carried forward" column holding the identical number) —
+        // every cell matching the chosen amount, not just the one at amountIdx, must be excluded
+        // from the label, or the duplicate figure gets glued onto the section name itself (e.g.
+        // "TUCKSHOP & CANTEEN — 52669450"), which then fails to canonically match the same
+        // section's heading elsewhere in the file and splits it into two separate buckets.
         const labelParts = cells
-          .filter((val, idx) => idx !== amountIdx && String(val ?? '').trim().length > 1)
+          .filter((val, idx) => {
+            if (idx === amountIdx) return false;
+            const trimmed = String(val ?? '').trim();
+            if (trimmed.length <= 1) return false;
+            const v = parseNumericToken(val);
+            if (!isNaN(v) && Math.abs(v - statedAmount) < 0.5) return false;
+            return true;
+          })
           .map((val) => String(val).trim())
           .filter((val) => !/^(bill|no\.?)?\s*[0-9a-z]{1,3}$/i.test(val) || val.length > 4)
           .filter((val) => !/^(page|pg\.?)\s*\d+$/i.test(val));
@@ -3920,7 +4128,15 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           (/\b(total\s+contract\s+(sum|value)|contract\s+sum|grand\s+total|total\s+carried\s+to\s+form\s+of\s+tender|total\s+tender\s+sum|total\s+for\s+works|total\s+amount)\b/i.test(
             sectionLabel
           ) ||
-            /^total$/i.test(sectionLabel.trim()));
+            /^total$/i.test(sectionLabel.trim()) ||
+            // A "GENERAL SUMMARY" row (the banner/title line re-stated with its own total amount
+            // next to it — sometimes with trailing text glued on, e.g. "GENERAL SUMMARY — TOTAL
+            // $ — 195,652,400" — rather than a dedicated "Grand Total" line below the list) IS the
+            // grand total of the whole summary — never a section of its own. Left unclassified, it
+            // would double-count: once as a "section" (or, worse, as a synthesized placeholder
+            // "section" with no real items behind it) and again inside the contract-sum total of
+            // all real sections. Matched as a prefix since trailing recap text is common.
+            /^general\s+summary\b/i.test(sectionLabel.trim()));
 
         if (!isGrandTotal && !isSubTotal && !isGctOrTax && isSummaryFooterText(sectionLabel)) return null;
 
@@ -4116,14 +4332,26 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         };
       }
 
-      async function extractPdfTextLines(file) {
+      /**
+       * Extracts rows of text tokens from a PDF, one array of left-to-right tokens per visual
+       * row, the same shape parseNormalizedSheets expects from an .xlsx sheet's rows. Most BQ
+       * PDFs carry a real embedded text layer (typed/exported documents) and are read directly
+       * from it. A page with NO extractable text at all is a scanned image — a stamped, signed
+       * paper BQ run through a scanner — and is instead rendered to a canvas and read with
+       * in-browser OCR (Tesseract.js), so a scanned bill isn't silently treated as empty.
+       * `onProgress({page, totalPages})` is called once per page that needs OCR, since it is
+       * far slower than native text extraction and the caller should let the person know.
+       */
+      async function extractPdfTextLines(file, onProgress) {
         if (typeof pdfjsLib === 'undefined') return [];
+        let ocrWorker = null;
         try {
           pdfjsLib.GlobalWorkerOptions.workerSrc =
             'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
           const arrayBuffer = await file.arrayBuffer();
           const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
           const allLines = [];
+          allLines.ocrPageCount = 0;
 
           for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
             const page = await pdf.getPage(pageNum);
@@ -4138,18 +4366,58 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               lineBuckets.get(yKey).push({ x: item.transform?.[4] || 0, str });
             });
 
-            const sortedYs = Array.from(lineBuckets.keys()).sort((a, b) => b - a);
-            sortedYs.forEach((y) => {
-              const rowTokens = lineBuckets
-                .get(y)
-                .sort((a, b) => a.x - b.x)
-                .map((t) => t.str);
-              allLines.push(rowTokens);
+            if (lineBuckets.size > 0) {
+              const sortedYs = Array.from(lineBuckets.keys()).sort((a, b) => b - a);
+              sortedYs.forEach((y) => {
+                const rowTokens = lineBuckets
+                  .get(y)
+                  .sort((a, b) => a.x - b.x)
+                  .map((t) => t.str);
+                allLines.push(rowTokens);
+              });
+              continue;
+            }
+
+            // No embedded text on this page at all — it's a scanned image. Fall back to OCR.
+            if (typeof Tesseract === 'undefined') continue;
+            allLines.ocrPageCount += 1;
+            if (onProgress) {
+              try {
+                onProgress({ page: pageNum, totalPages: pdf.numPages });
+              } catch (e) {
+                // Progress reporting must never abort the extraction itself.
+              }
+            }
+            if (!ocrWorker) ocrWorker = await Tesseract.createWorker('eng');
+
+            // Render at a higher resolution than the PDF's own default scale — OCR accuracy on
+            // a table of small printed numbers depends heavily on pixel density.
+            const viewport = page.getViewport({ scale: 2.5 });
+            const canvas = document.createElement('canvas');
+            canvas.width = viewport.width;
+            canvas.height = viewport.height;
+            const ctx = canvas.getContext('2d');
+            await page.render({ canvasContext: ctx, viewport }).promise;
+
+            const { data } = await ocrWorker.recognize(canvas);
+            (data.lines || []).forEach((line) => {
+              const rowTokens = (line.words || [])
+                .map((w) => String(w.text || '').trim())
+                .filter(Boolean);
+              if (rowTokens.length > 0) allLines.push(rowTokens);
             });
           }
           return allLines;
         } catch (err) {
           return [];
+        } finally {
+          if (ocrWorker) {
+            try {
+              await ocrWorker.terminate();
+            } catch (e) {
+              // Ignore — the worker is being discarded either way.
+            }
+          }
         }
       }
 
@@ -4160,6 +4428,17 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         const generalSummaryBenchmark = [];
         const tradeSheets = [];
         let skippedRollupRows = 0;
+
+        // Some bills also carry a per-building "mini general summary" recap near the end of their
+        // own trade sheet (e.g. "CANTEEN & TUCKSHOP GENERAL SUMMARY", restating that one building's
+        // component breakdown) in ADDITION to the file's real, dedicated General Summary sheet. Once
+        // a dedicated General Summary sheet has been found anywhere in the file, that recap is pure
+        // duplication — scanning it too would double-count that building's value and, since its
+        // component rows often share wording with that building's real trade headings, start
+        // stealing the building's own items into bogus extra sections. So the inline-GS scan inside
+        // ordinary sheets only runs when the file has no dedicated General Summary sheet to begin
+        // with (the single-sheet/PDF-style BQ case it was built for).
+        const hasDedicatedGsSheet = sheets.some((sheet) => isGeneralSummarySheet(sheet));
 
         // PASS 1: Extract the General Summary sheet/block FIRST
         sheets.forEach((sheet) => {
@@ -4177,8 +4456,13 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
 
           if (
             SUB_SUMMARY_BLOCK_REGEX.test(cleanSheet) ||
-            /^(index|contents|table\s+of\s+contents|notes|instructions|cover)$/i.test(cleanSheet)
+            /^(index|contents|table\s+of\s+contents|notes|instructions|cover|take[\s_-]?off|take[\s_-]?offs|workings?|working\s+papers?|calc(ulations?)?|measurements?|abstract|dimensions?|draft|backup|scratch|workpad)$/i.test(
+              cleanSheet
+            )
           ) {
+            // Working-papers tabs (take-off sheets, calculation scratchpads, measurement sheets) are
+            // never part of the priced Bill itself — they're the QS's backup math behind it — so they
+            // must never be treated as a Major Heading of their own.
             skippedRollupRows += sheet.rows.length;
             return;
           }
@@ -4191,7 +4475,18 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             const nonEmpty = cells.map((c) => String(c ?? '').trim()).filter(Boolean);
             if (nonEmpty.length === 0) return;
             const joined = nonEmpty.join(' ');
-            if (nonEmpty.length <= 3 && GENERAL_SUMMARY_TITLE_REGEX.test(joined)) {
+            // A row mentioning "General Summary" opens an inline summary block only when it's an
+            // actual section-opening banner (just the words "GENERAL SUMMARY", nothing else). A row
+            // like "Substructure Carried to General Summary" or "Carried to General Summary on page
+            // GS/1" is the OPPOSITE — a per-section subtotal footer closing out a trade heading's
+            // items — and must never be mistaken for the start of the summary block, or every real
+            // line item after it gets silently swallowed as a bogus "general summary" entry.
+            if (
+              !hasDedicatedGsSheet &&
+              nonEmpty.length <= 3 &&
+              GENERAL_SUMMARY_TITLE_REGEX.test(joined) &&
+              !isSummaryFooterText(joined)
+            ) {
               insideInlineGs = true;
               inlineGsAmtCol = -1;
               return;
@@ -4214,6 +4509,37 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           tradeSheets.push({ name: cleanSheet, rows: filteredTradeRows });
         });
 
+        // Some General Summary sheets list a bill's internal components (Demolition, Substructure,
+        // the main works, Retaining Wall, External Works, ...) as individual rows, immediately
+        // followed by a rolled-up total line for that same bill equal to their sum — rather than
+        // one row per top-level bill. Left as-is, those component rows would each become their own
+        // "canonical section" AND get summed again inside the rollup line right after them,
+        // double-counting that bill's value in the contract sum and splintering its items away
+        // from their real section during PASS 2. Detect and drop any short run of immediately
+        // preceding lines whose total exactly matches the line that follows them (the same check
+        // already used for in-sheet running subtotals), keeping only the rolled-up total.
+        const dropAsRolledUpComponent = new Array(generalSummaryBenchmark.length).fill(false);
+        generalSummaryBenchmark.forEach((gs, idx) => {
+          if (gs.isGrandTotal || gs.isSubTotal || gs.isGctOrTax) return;
+          for (let span = 2; span <= 6 && span <= idx; span++) {
+            let runSum = 0;
+            let allPlain = true;
+            for (let k = idx - span; k < idx; k++) {
+              const prior = generalSummaryBenchmark[k];
+              if (!prior || prior.isGrandTotal || prior.isSubTotal || prior.isGctOrTax || dropAsRolledUpComponent[k]) {
+                allPlain = false;
+                break;
+              }
+              runSum += prior.statedAmount;
+            }
+            if (allPlain && runSum > 0 && Math.abs(runSum - gs.statedAmount) < 1) {
+              for (let k = idx - span; k < idx; k++) dropAsRolledUpComponent[k] = true;
+              break;
+            }
+          }
+        });
+        const dedupedGeneralSummaryBenchmark = generalSummaryBenchmark.filter((_, idx) => !dropAsRolledUpComponent[idx]);
+
         // Build canonical top-level section list & authoritative contract sum from General Summary
         const canonicalSectionLabels = [];
         const canonicalTargetMap = new Map();
@@ -4222,7 +4548,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         let explicitGctAmount = 0;
         let sumOfSectionLines = 0;
 
-        generalSummaryBenchmark.forEach((gs) => {
+        dedupedGeneralSummaryBenchmark.forEach((gs) => {
           if (gs.isGrandTotal) {
             if (gs.statedAmount > explicitGrandTotal) explicitGrandTotal = gs.statedAmount;
             return;
@@ -4263,20 +4589,61 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               ? sumOfSectionLines
               : explicitGrandTotal;
 
+        // Some General Summaries are written as a claims-style recap — "From Sheet No. 1",
+        // "From Sheet No. 2", ... — that references the BQ's own internal sheet numbering instead
+        // of naming each section. There is no text to canonically match those against: the detail
+        // sections further up the same sheet are headed by their real names ("TEACHERS COTTAGE",
+        // "BLOCK A", ...), which share no wording with "Sheet No. N" at all. The only thing that
+        // still ties them together is ORDER — the Nth top-level section encountered in the body is
+        // "Sheet No. N". When most of the canonical labels fit this generic pattern, fall back to
+        // assigning each boundary-detected section the canonical label at its ordinal position,
+        // the same way `freshSinceBoundary` infers structure for a file with no General Summary at
+        // all — except here the section's real name is swapped for its General-Summary-stated one.
+        const ordinalGsLabelCount = canonicalSectionLabels.filter((l) => /^from\s+sheet\s*(no\.?)?\s*\d+/i.test(l)).length;
+        const isOrdinalGsPattern = canonicalSectionLabels.length > 0 && ordinalGsLabelCount / canonicalSectionLabels.length >= 0.5;
+        let ordinalSectionIndex = 0;
+
         // PASS 2: Parse measured items strictly into canonical General Summary sections
         let extracted = [];
         tradeSheets.forEach((sheet) => {
           const cleanSheet = sheet.name;
+          // When the sheet's own tab name itself resolves to a canonical General Summary section,
+          // that is a strong, file-level signal of which section this whole sheet belongs to —
+          // stronger than any one heading row found later inside it. Remembered separately so a
+          // later, only-loosely-matched heading row can't steal the sheet's items into a sibling
+          // building/section's bucket (see the `highConfidence` guard below).
+          const sheetSeededMajor = matchCanonicalSection(cleanSheet, canonicalSectionLabels);
           let activeMajorHeading =
-            matchCanonicalSection(cleanSheet, canonicalSectionLabels) ||
+            sheetSeededMajor ||
             (!/^sheet\d+$/i.test(cleanSheet) && cleanSheet ? cleanSheet : canonicalSectionLabels[0] || 'Preliminaries');
           let activeSubHeading = '';
+          // The Area/location grouping a Major Heading can be split into (e.g. "Ground Floor"
+          // vs "First Floor", or "Tuck Shop" vs "Outdoor Kitchen") — distinct from the Trade
+          // grouping (Demolition, Windows and Doors, etc.) that repeats inside each area.
+          let activeAreaHeading = '';
           let inCollectionBlock = false;
           let colLayout = null;
           let recentItemsInSection = [];
+          // True at the very start of a sheet and immediately after any subtotal/footer line
+          // ("Total - Sheet 2", "Total Carried to Collection", "Carried to Summary", etc.), until
+          // the next heading or item row consumes it. Every BQ convention — no matter which
+          // company wrote it — subtotals each top-level Bill/Building/Section before starting the
+          // next one, so the first heading-style row seen right after such a boundary is almost
+          // always a brand-new top-level section, even when its wording matches no canonical label
+          // and no explicit "BILL/BUILDING #" pattern (e.g. "Hurricane MELISSA-Damaged Block A").
+          // This lets the parser infer the major-heading structure of a file it has never seen,
+          // instead of only recognizing a fixed set of hardcoded labels.
+          let freshSinceBoundary = true;
 
           sheet.rows.forEach((cells) => {
             if (!Array.isArray(cells) || cells.every((c) => !c)) return;
+
+            const rowText = cells.map((c) => String(c ?? '').trim()).filter(Boolean).join(' ');
+            if (isSummaryFooterText(rowText)) {
+              freshSinceBoundary = true;
+              skippedRollupRows += 1;
+              return;
+            }
 
             const detectedHeader = detectColumnLayout(cells);
             if (detectedHeader) {
@@ -4286,18 +4653,74 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
 
             const heading = classifyHeadingRow(cells, canonicalSectionLabels);
             if (heading) {
+              const isTrade = TRADE_HEADING_REGEX.test(heading.label);
+              // The structural "fresh since boundary" promotion only kicks in when this file gives
+              // us no other way to know the top-level sections (no General Summary / canonical bill
+              // list was found for it). When canonical sections DO exist, a heading that doesn't
+              // match one of them is reliably a nested Area/Trade heading, not a new top-level
+              // section — e.g. a repeated page-break banner line ("BILL NO.4: BUILDING #3 and #4
+              // (INDOOR and OUTDOOR KITCHEN)") would otherwise be mistaken for a brand-new building.
+              const noCanonicalGroundTruth = !Array.isArray(canonicalSectionLabels) || canonicalSectionLabels.length === 0;
+              // A MAJOR classification that only loosely matched (substring/fuzzy tiers, not an
+              // exact label or explicit "Bill/Building No." marker) must not override a sheet that
+              // already has its own, independently-seeded canonical section — that's almost always
+              // an internal sub-heading coincidentally resembling a DIFFERENT top-level section's
+              // name (e.g. "CLASSROOM BLOCK B" inside the "2 Classrooms" sheet loosely resembling
+              // the sibling "CLASSROOM BLOCK" sheet's own section), not a genuine new section.
+              // Only meaningful when real canonical sections exist — with no General Summary at
+              // all, `sheetSeededMajor` is just an echo of the raw sheet name (not a validated
+              // section), so there is nothing genuine to protect and this guard must stay off, or
+              // it would block every legitimate explicit heading in a no-GS file.
+              const wouldStealFromSeededSheet =
+                !noCanonicalGroundTruth &&
+                heading.type === 'MAJOR' &&
+                !heading.highConfidence &&
+                sheetSeededMajor &&
+                heading.label !== sheetSeededMajor;
+              // Same structural signal as the no-GS case above, but for a GS whose own labels are
+              // generic "From Sheet No. N" boilerplate — there is real canonical ground truth, it
+              // just can't be matched by wording, only by the order sections appear in.
+              const ordinalBoundaryHit =
+                isOrdinalGsPattern && freshSinceBoundary && heading.type === 'SUB' && !isTrade;
+              const promoteToMajor =
+                (heading.type === 'MAJOR' && !wouldStealFromSeededSheet) ||
+                (noCanonicalGroundTruth && freshSinceBoundary && heading.type === 'SUB' && !isTrade) ||
+                ordinalBoundaryHit;
               if (heading.type === 'COLLECTION') {
                 inCollectionBlock = true;
+                freshSinceBoundary = false;
                 return;
               }
-              if (heading.type === 'MAJOR') {
-                activeMajorHeading = heading.label;
+              if (promoteToMajor) {
+                activeMajorHeading = ordinalBoundaryHit
+                  ? canonicalSectionLabels[ordinalSectionIndex] || heading.label
+                  : heading.label;
+                // Keep the ordinal counter in sync even when THIS promotion resolved by a direct
+                // text match rather than the ordinal fallback (e.g. the first section, "PRELIMINARY
+                // ITEMS", usually still matches its "From Sheet No. 1 - PRELIMINARY ITEMS" canonical
+                // label by wording) — otherwise the next ordinal-only section would be assigned the
+                // same index again instead of advancing past it.
+                if (isOrdinalGsPattern) {
+                  const resolvedIdx = canonicalSectionLabels.indexOf(activeMajorHeading);
+                  ordinalSectionIndex = resolvedIdx >= 0 ? resolvedIdx + 1 : ordinalSectionIndex + 1;
+                }
                 activeSubHeading = '';
+                activeAreaHeading = '';
                 inCollectionBlock = false;
                 recentItemsInSection = [];
               } else if (!inCollectionBlock) {
-                activeSubHeading = heading.label;
+                // A recognized trade/work-category label (Demolition, Roof Frame, etc.) is a
+                // Trade heading nested inside whatever Area is currently active. Anything else
+                // (Ground Floor, First Floor, Tuck Shop, Outdoor Kitchen, ...) is a new Area —
+                // starting a fresh Trade grouping underneath it.
+                if (isTrade) {
+                  activeSubHeading = heading.label;
+                } else {
+                  activeAreaHeading = heading.label;
+                  activeSubHeading = '';
+                }
               }
+              freshSinceBoundary = false;
               return;
             }
 
@@ -4317,8 +4740,10 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             );
 
             if (item) {
+              item.areaHeading = activeAreaHeading || '';
               extracted.push(item);
               recentItemsInSection.push(item);
+              freshSinceBoundary = false;
             } else {
               skippedRollupRows += 1;
             }
@@ -4415,6 +4840,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
       async function parseBqFile(file) {
         const ext = (file.name.split('.').pop() || '').toLowerCase();
         const sheets = [];
+        let ocrPageCount = 0;
 
         if ((ext === 'xlsx' || ext === 'xls' || ext === 'csv') && typeof XLSX !== 'undefined') {
           try {
@@ -4432,7 +4858,10 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             // Fallback below
           }
         } else if (ext === 'pdf') {
-          const pdfTokenRows = await extractPdfTextLines(file);
+          const pdfTokenRows = await extractPdfTextLines(file, (p) =>
+            notify(`🔎 Scanned PDF detected — reading page ${p.page} of ${p.totalPages} with OCR…`)
+          );
+          ocrPageCount = pdfTokenRows.ocrPageCount || 0;
           if (pdfTokenRows.length > 0) {
             sheets.push({ name: 'PDF_BQ', rows: pdfTokenRows });
           }
@@ -4452,7 +4881,9 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           sheets.push({ name: 'TEXT_BQ', rows });
         }
 
-        return parseNormalizedSheets(sheets);
+        const parsed = parseNormalizedSheets(sheets);
+        parsed.ocrPageCount = ocrPageCount;
+        return parsed;
       }
 
       // =========================================================================
@@ -4784,11 +5215,12 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
           </g>`;
       }
 
-      // Static PROMETHEUS logo mark (armoured knight + two swords in a ring) for headers and the sign-in card
-      let __plgCount = 0;
+const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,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";
+
+      // PROMETHEUS logo mark — the user's supplied knight crest artwork, embedded inline so the
+      // single-file app never depends on an external image host.
       function prometheusLogoMark(px) {
-        const k = `plg${++__plgCount}`;
-        return `<svg width="${px}" height="${px}" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="PROMETHEUS logo: armoured knight with two swords" style="flex:none;overflow:visible">${knightEmblemSvgInner(k, false)}</svg>`;
+        return `<img src="${PROMETHEUS_LOGO_DATA_URI}" width="${px}" height="${px}" alt="PROMETHEUS logo" style="flex:none;border-radius:6px;object-fit:cover;box-shadow:0 0 0 1px rgba(255,255,255,0.08)" />`;
       }
 
       function renderAccessGateScreen() {
@@ -4939,26 +5371,13 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
               </div>
 
               <div class="flex flex-wrap items-center gap-2">
-                ${
-                  unlocked
-                    ? `
-                  <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400 text-amber-200 text-xs font-mono-num font-bold">
-                    <span>🔓 ADMIN UNLOCKED (<span id="adminCountdownTimer">${remainingSeconds}s</span>)</span>
-                    <button type="button" id="relockAdminBtn" class="ml-1 px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-black uppercase cursor-pointer">Lock</button>
-                  </div>
-                `
-                    : `
-                  <div class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 text-xs font-semibold">
-                    🛡️ Standard PM Session (Structural Edits PIN-Gated)
-                  </div>
-                `
-                }
-
-                <button type="button" id="openPinSettingsBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer">
-                  🔑 Security / PIN
-                </button>
-                <button type="button" id="lockSessionLogoutBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-rose-950 border border-slate-700 hover:border-rose-500/50 text-xs font-bold text-slate-300 hover:text-rose-300 cursor-pointer">
-                  🚪 Log out
+                <button type="button" id="openSettingsPanelBtn" title="Settings" class="relative px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-sm cursor-pointer">
+                  ⚙️
+                  ${
+                    unlocked
+                      ? `<span class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-slate-950" title="Admin unlocked"></span>`
+                      : ''
+                  }
                 </button>
               </div>
             </div>
@@ -5383,8 +5802,8 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
         const c = project.computed;
         const hasGs = c.generalSummaryContractSum > 0;
         const exactMatch = hasGs && Math.abs(c.generalSummaryVariance) < 1;
-        return `
-          <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        const collapsed = !!state.financialSummaryCollapsed;
+        const cardsHtml = `
             <div class="prom-card p-3.5 border-l-4 border-l-cyan-400">
               <div class="flex items-center justify-between gap-1">
                 <span class="text-[10px] font-bold uppercase tracking-wider text-cyan-400">Total Contract Value</span>
@@ -5398,7 +5817,13 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
               </div>
               <div class="text-base sm:text-lg font-mono-num font-black text-white mt-1">${formatJMD(c.originalContractSum)}</div>
               <div class="text-[11px] text-slate-400 mt-0.5">
-                ${hasGs ? `General Summary: ${formatJMD(c.generalSummaryContractSum)}` : 'Physical Pool + Prov. Sums + Contingency'}
+                ${
+                  hasGs
+                    ? exactMatch
+                      ? 'Matches General Summary — the signed contract figure'
+                      : `⚠ Parsed line items total ${formatJMD(c.parsedItemsTotal)} — review before relying on section breakdowns`
+                    : 'Physical Pool + Prov. Sums + Contingency'
+                }
               </div>
             </div>
 
@@ -5430,6 +5855,20 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
                 <div class="h-full bg-emerald-400" style="width: ${Math.min(100, c.truePhysicalProgressPct)}%;"></div>
               </div>
             </div>
+        `;
+        return `
+          <section class="prom-card p-0 overflow-hidden">
+            <button type="button" id="toggleFinancialSummaryBtn" class="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 cursor-pointer hover:bg-slate-900/60 transition text-left">
+              <span class="text-[11px] font-black uppercase tracking-wider text-slate-300">
+                📊 Financial Summary${collapsed ? ` — ${formatJMD(c.originalContractSum)} Contract Value` : ''}
+              </span>
+              <span class="text-[11px] font-bold text-cyan-300 whitespace-nowrap">${collapsed ? '▸ Expand' : '▾ Collapse'}</span>
+            </button>
+            ${
+              collapsed
+                ? ''
+                : `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 px-3.5 pb-3.5">${cardsHtml}</div>`
+            }
           </section>
         `;
       }
@@ -5471,7 +5910,7 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
             const sKey = s.sectionName.toLowerCase().replace(/[^a-z0-9]/g, '');
             return sKey === gsKey || sKey.includes(gsKey) || gsKey.includes(sKey);
           });
-          const parsedAmt = matchedSec ? matchedSec.totalAmount : 0;
+          const parsedAmt = matchedSec ? matchedSec.parsedTotalAmount : 0;
           const variance = Math.round((parsedAmt - gs.statedAmount) * 100) / 100;
           return {
             sectionLabel: gs.sectionLabel,
@@ -5599,6 +6038,23 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
                               : `<span class="text-amber-300">Excluded from %</span>`
                           }
                         </div>
+                        <div class="text-[10px] font-bold uppercase tracking-wide ${
+                          sec.totalAmountSource === 'PM_OVERRIDE'
+                            ? 'text-amber-300'
+                            : sec.totalAmountSource === 'GENERAL_SUMMARY'
+                              ? 'text-emerald-400'
+                              : 'text-slate-500'
+                        }">
+                          ${
+                            sec.totalAmountSource === 'PM_OVERRIDE'
+                              ? '✎ PM Override'
+                              : sec.totalAmountSource === 'GENERAL_SUMMARY'
+                                ? Math.abs(sec.sectionVarianceFromGs) < 1
+                                  ? '✅ Matches BQ General Summary'
+                                  : `⚠ BQ Sum — parsed items vary ${formatJMD(sec.sectionVarianceFromGs)}`
+                                : 'No General Summary line for this heading'
+                          }
+                        </div>
                         ${
                           !isPureShadow
                             ? `<div class="text-[11px] font-mono-num font-bold text-white/90">Weighted completion: <span class="text-cyan-300">${contributionPct.toFixed(2)}%</span> (${sec.sectionVerifiedPct.toFixed(2)}% of this section's ${sec.sectionWeightPct.toFixed(2)}% weight)</div>`
@@ -5670,6 +6126,7 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
                       const hc = SECTION_HEADER_COLORS[(secIdx < 0 ? 0 : secIdx) % SECTION_HEADER_COLORS.length];
                       const contributionPct = isShadowSec ? 0 : (sec.sectionWeightPct * sec.sectionVerifiedPct) / 100;
                       let lastSubHeading = '';
+                      let lastAreaLabel = '';
                       return `
                       <div class="prom-card overflow-hidden border-t-2 ${
                         isShadowSec ? 'border-t-amber-400' : 'border-t-emerald-400'
@@ -5704,9 +6161,40 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
                             <span class="text-xs font-mono-num font-black text-white">
                               Section Total: ${formatJMD(sec.totalAmount)}
                             </span>
+                            <span class="px-2 py-0.5 rounded text-[10px] font-mono-num font-black ${
+                              sec.totalAmountSource === 'PM_OVERRIDE'
+                                ? 'bg-amber-900/60 border border-amber-300/60 text-amber-100'
+                                : sec.totalAmountSource === 'GENERAL_SUMMARY'
+                                  ? 'bg-emerald-900/60 border border-emerald-300/60 text-emerald-100'
+                                  : 'bg-slate-900/60 border border-slate-500/50 text-slate-300'
+                            }" title="${
+                              sec.totalAmountSource === 'GENERAL_SUMMARY' && Math.abs(sec.sectionVarianceFromGs) >= 1
+                                ? `Parsed items currently total ${formatJMD(sec.parsedTotalAmount)} — variance ${formatJMD(sec.sectionVarianceFromGs)} from the BQ's General Summary figure`
+                                : ''
+                            }">
+                              ${
+                                sec.totalAmountSource === 'PM_OVERRIDE'
+                                  ? '✎ PM Override'
+                                  : sec.totalAmountSource === 'GENERAL_SUMMARY'
+                                    ? Math.abs(sec.sectionVarianceFromGs) < 1
+                                      ? '🔒 BQ General Summary'
+                                      : '⚠ BQ Sum (parse differs)'
+                                    : 'No GS Line'
+                              }
+                            </span>
                             <button type="button" data-rename-section="${escapeHTML(sec.sectionName)}" class="px-2 py-1 rounded bg-slate-950/70 hover:bg-slate-900 border border-white/30 text-[10px] font-bold text-amber-200 cursor-pointer">
                               ✎ Rename Heading
                             </button>
+                            <button type="button" data-override-section-total="${escapeHTML(sec.sectionName)}" class="px-2 py-1 rounded bg-slate-950/70 hover:bg-slate-900 border border-white/30 text-[10px] font-bold text-cyan-200 cursor-pointer">
+                              🔐 Override Total (PM)
+                            </button>
+                            ${
+                              sec.totalAmountSource === 'PM_OVERRIDE'
+                                ? `<button type="button" data-reset-section-total="${escapeHTML(sec.sectionName)}" class="px-2 py-1 rounded bg-slate-950/70 hover:bg-slate-900 border border-white/30 text-[10px] font-bold text-slate-300 cursor-pointer">
+                                    ↺ Reset to BQ Sum
+                                  </button>`
+                                : ''
+                            }
                             <button type="button" data-delete-section="${escapeHTML(sec.sectionName)}" class="px-2 py-1 rounded bg-slate-950/70 hover:bg-rose-950 border border-white/30 hover:border-rose-400/60 text-[10px] font-bold text-rose-200 cursor-pointer">
                               🗑️ Delete
                             </button>
@@ -5733,6 +6221,22 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
                               ${sec.matchingItems
                                 .map((item) => {
                                   const isShadow = item.poolType === 'SHADOW';
+                                  const areaHeaderRow =
+                                    item.areaHeading && item.areaHeading !== lastAreaLabel
+                                      ? `<tr class="${hc.header}">
+                                          <td colspan="10" class="py-2 px-3 text-[12px] font-black uppercase tracking-wider text-white drop-shadow">
+                                            ◆ Area: ${escapeHTML(item.areaHeading)}
+                                          </td>
+                                        </tr>`
+                                      : '';
+                                  if (item.areaHeading !== lastAreaLabel) {
+                                    lastAreaLabel = item.areaHeading;
+                                    // A new Area resets which Trade sub-heading divider has most
+                                    // recently been shown, so the first trade under the new area
+                                    // always gets its own divider rather than being silently
+                                    // merged into the last trade shown under the previous area.
+                                    lastSubHeading = '';
+                                  }
                                   const subHeaderRow =
                                     item.subHeading && item.subHeading !== lastSubHeading
                                       ? `<tr class="bg-slate-900/60">
@@ -5751,6 +6255,7 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
                                         : 'bg-emerald-500/15 border border-emerald-400/40 text-emerald-300';
 
                                   return `
+                                    ${areaHeaderRow}
                                     ${subHeaderRow}
                                     <tr class="hover:bg-slate-800/35">
                                       <td class="py-2 px-3 font-mono-num font-bold text-emerald-300 whitespace-nowrap">${escapeHTML(item.itemCode)}</td>
@@ -5936,6 +6441,48 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
                     .join('')}
                 </tbody>
               </table>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderSettingsPanelModal(project) {
+        if (!state.settingsPanelOpen) return '';
+        const unlocked = isAdminEditUnlocked();
+        const remainingSeconds = unlocked
+          ? Math.max(0, Math.ceil((state.security.adminUnlockedUntil - Date.now()) / 1000))
+          : 0;
+        return `
+          <div class="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+            <div class="prom-card max-w-sm w-full p-5 flex flex-col gap-3">
+              <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                <span class="text-xs font-black uppercase text-white">⚙️ Settings</span>
+                <button type="button" id="closeSettingsPanelBtn" class="text-slate-400 hover:text-white text-sm font-bold cursor-pointer">✕</button>
+              </div>
+
+              <div class="flex flex-col gap-2">
+                ${
+                  unlocked
+                    ? `
+                  <div class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-amber-500/20 border border-amber-400 text-amber-200 text-xs font-mono-num font-bold">
+                    <span>🔓 ADMIN UNLOCKED (<span id="adminCountdownTimer">${remainingSeconds}s</span>)</span>
+                    <button type="button" id="relockAdminBtn" class="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-black uppercase cursor-pointer">Lock</button>
+                  </div>
+                `
+                    : `
+                  <div class="px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 text-xs font-semibold">
+                    🛡️ Standard PM Session (Structural Edits PIN-Gated)
+                  </div>
+                `
+                }
+
+                <button type="button" id="openPinSettingsBtn" class="px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer text-left">
+                  🔑 Security / PIN
+                </button>
+                <button type="button" id="lockSessionLogoutBtn" class="px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-rose-950 border border-slate-700 hover:border-rose-500/50 text-xs font-bold text-slate-300 hover:text-rose-300 cursor-pointer text-left">
+                  🚪 Log out
+                </button>
+              </div>
             </div>
           </div>
         `;
@@ -7549,6 +8096,49 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
                 <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
                   <button type="button" id="closeRenameSectionModalBtn2" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 font-bold cursor-pointer">Cancel</button>
                   <button type="submit" class="px-4 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black uppercase cursor-pointer">Rename Heading</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderOverrideSectionTotalModal() {
+        const secName = state.overrideSectionTotalModal;
+        if (!secName) return '';
+        const project = getCurrentProject();
+        const sec = (project?.computed?.sections || []).find((s) => s.sectionName === secName);
+        if (!sec) return '';
+        return `
+          <div class="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+            <div class="prom-card max-w-md w-full p-5 border-cyan-400/60 flex flex-col gap-3">
+              <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                <span class="text-xs font-black uppercase text-cyan-300">🔐 Override Section Total (Admin PIN)</span>
+                <button type="button" id="closeOverrideSectionTotalModalBtn" class="text-slate-400 hover:text-white text-sm font-bold cursor-pointer">✕</button>
+              </div>
+              <div class="text-[11px] text-slate-400 leading-relaxed">
+                The section total is normally locked to the figure stated on the BQ's own General Summary for
+                <strong class="text-white">${escapeHTML(secName)}</strong> and cannot drift because of how line items get parsed or grouped.
+                Only the PM may override it here — e.g. to correct a genuine General Summary transcription error. Every override is audit-logged.
+              </div>
+              <form id="overrideSectionTotalForm" class="flex flex-col gap-3 text-xs">
+                <div class="grid grid-cols-2 gap-2">
+                  <div class="prom-subcard p-2">
+                    <div class="text-[10px] font-bold uppercase text-slate-400 mb-0.5">BQ General Summary Figure</div>
+                    <div class="font-mono-num font-black text-white">${sec.generalSummaryStatedAmount > 0 ? formatJMD(sec.generalSummaryStatedAmount) : 'None found'}</div>
+                  </div>
+                  <div class="prom-subcard p-2">
+                    <div class="text-[10px] font-bold uppercase text-slate-400 mb-0.5">Currently Parsed Items Sum</div>
+                    <div class="font-mono-num font-black text-white">${formatJMD(sec.parsedTotalAmount)}</div>
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-[10px] font-bold uppercase text-cyan-300 mb-1">New Official Section Total (JMD)</label>
+                  <input type="number" step="0.01" min="0" id="overrideSectionTotalInput" value="${sec.totalAmount}" required class="w-full bg-slate-950 border border-cyan-500/50 rounded-lg px-2.5 py-1.5 text-white font-mono-num" />
+                </div>
+                <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+                  <button type="button" id="closeOverrideSectionTotalModalBtn2" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 font-bold cursor-pointer">Cancel</button>
+                  <button type="submit" class="px-4 py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black uppercase cursor-pointer">Save & Authorize (PIN)</button>
                 </div>
               </form>
             </div>
@@ -9310,7 +9900,7 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
           <div class="psp-grid"></div>
           <div class="psp-glow"></div>
           <div class="psp-logo" id="pspLogo" aria-hidden="true">
-            <svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">${knightEmblemSvgInner('psk', true)}</svg>
+            <img src="${PROMETHEUS_LOGO_DATA_URI}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:12px;" />
           </div>
           <div class="psp-word" aria-label="PROMETHEUS">${letters}</div>
           <div class="psp-tag">Construction Control Platform</div>
@@ -9502,8 +10092,10 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
               : ''
           }
           ${renderAdminPinModal()}
+          ${renderSettingsPanelModal(project)}
           ${renderEditItemModal(project)}
           ${renderRenameSectionModal()}
+          ${renderOverrideSectionTotalModal()}
           ${renderNewProjectModal()}
           ${renderDeleteProjectModal()}
           ${renderVoCreateModal(project)}
@@ -9702,6 +10294,7 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
         document.getElementById('relockAdminBtn')?.addEventListener('click', () => lockAdminMode(false));
 
         document.getElementById('openPinSettingsBtn')?.addEventListener('click', () => {
+          state.settingsPanelOpen = false;
           state.activeTab = 'security_settings';
           renderApp();
         });
@@ -9712,9 +10305,28 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
         });
 
         document.getElementById('lockSessionLogoutBtn')?.addEventListener('click', () => {
+          state.settingsPanelOpen = false;
           state.security.isAuthenticated = false;
           state.security.adminUnlockedUntil = 0;
           state.activeTab = 'home';
+          renderApp();
+        });
+
+        // Settings panel (gear icon) — houses session status, Security/PIN access and Log out,
+        // moved out of the always-visible header bar per user request.
+        document.getElementById('openSettingsPanelBtn')?.addEventListener('click', () => {
+          state.settingsPanelOpen = true;
+          renderApp();
+        });
+        document.getElementById('closeSettingsPanelBtn')?.addEventListener('click', () => {
+          state.settingsPanelOpen = false;
+          renderApp();
+        });
+
+        // Collapsible Financial Summary cards (Total Contract Value, True Physical Pool, etc.)
+        document.getElementById('toggleFinancialSummaryBtn')?.addEventListener('click', () => {
+          state.financialSummaryCollapsed = !state.financialSummaryCollapsed;
+          persistState();
           renderApp();
         });
 
@@ -9843,7 +10455,10 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
             state.revisionSummary = null;
             recalculateTwoPoolMetrics(project);
             persistState();
-            notify(`📥 Imported ${parsedRows.length} BQ items from "${file.name}"`);
+            notify(
+              `📥 Imported ${parsedRows.length} BQ items from "${file.name}"` +
+                (parsed.ocrPageCount > 0 ? ` — scanned PDF read via OCR, please verify figures` : '')
+            );
           };
 
           if (project.baselineLocked) {
@@ -9945,7 +10560,10 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
               });
               lockAdminMode(true);
               persistState();
-              notify(`✅ Applied Revision (${preservedCount} unchanged items preserved)`);
+              notify(
+                `✅ Applied Revision (${preservedCount} unchanged items preserved)` +
+                  (parsed.ocrPageCount > 0 ? ` — scanned PDF read via OCR, please verify figures` : '')
+              );
             }
           });
         });
@@ -10144,6 +10762,10 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
               (project.bqItems || []).forEach((it) => {
                 if (it.billSection === oldName) it.billSection = newName;
               });
+              if (project.sectionTotalOverrides && Object.prototype.hasOwnProperty.call(project.sectionTotalOverrides, oldName)) {
+                project.sectionTotalOverrides[newName] = project.sectionTotalOverrides[oldName];
+                delete project.sectionTotalOverrides[oldName];
+              }
               if (state.sectionFilter === oldName) state.sectionFilter = newName;
               recalculateTwoPoolMetrics(project);
               appendImmutableAuditEntry(project, {
@@ -10160,6 +10782,83 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
           });
         });
 
+        document.querySelectorAll('[data-override-section-total]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.overrideSectionTotalModal = btn.getAttribute('data-override-section-total');
+            renderApp();
+          });
+        });
+
+        const closeOverrideSectionTotalModal = () => {
+          state.overrideSectionTotalModal = null;
+          renderApp();
+        };
+        document.getElementById('closeOverrideSectionTotalModalBtn')?.addEventListener('click', closeOverrideSectionTotalModal);
+        document.getElementById('closeOverrideSectionTotalModalBtn2')?.addEventListener('click', closeOverrideSectionTotalModal);
+
+        document.getElementById('overrideSectionTotalForm')?.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const secName = state.overrideSectionTotalModal;
+          const newTotal = Number(document.getElementById('overrideSectionTotalInput')?.value);
+          if (!secName || isNaN(newTotal) || newTotal < 0) {
+            closeOverrideSectionTotalModal();
+            return;
+          }
+          const project = getCurrentProject();
+          const sec = (project.computed?.sections || []).find((s) => s.sectionName === secName);
+          const oldTotal = sec ? sec.totalAmount : 0;
+          state.overrideSectionTotalModal = null;
+          openAdminPinGate({
+            title: `Override Section Total "${secName}"`,
+            description: `Sets the official total for "${secName}" to ${formatJMD(newTotal)}, overriding the BQ General Summary figure until reset. This affects IPC certification and all reports for this heading.`,
+            defaultReason: `Overrode section total for "${secName}" from ${formatJMD(oldTotal)} to ${formatJMD(newTotal)}.`,
+            onAuthorized: async (reasonNote) => {
+              if (!project.sectionTotalOverrides) project.sectionTotalOverrides = {};
+              project.sectionTotalOverrides[secName] = newTotal;
+              recalculateTwoPoolMetrics(project);
+              appendImmutableAuditEntry(project, {
+                projectSection: secName,
+                fieldChanged: 'Section Total Overridden (PM)',
+                oldValue: formatJMD(oldTotal),
+                newValue: formatJMD(newTotal),
+                reasonNote
+              });
+              lockAdminMode(true);
+              persistState();
+              notify(`✅ Section Total for "${secName}" overridden to ${formatJMD(newTotal)}`);
+            }
+          });
+        });
+
+        document.querySelectorAll('[data-reset-section-total]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const secName = btn.getAttribute('data-reset-section-total');
+            const project = getCurrentProject();
+            const sec = (project.computed?.sections || []).find((s) => s.sectionName === secName);
+            const oldTotal = sec ? sec.totalAmount : 0;
+            openAdminPinGate({
+              title: `Reset Section Total "${secName}" to BQ Sum`,
+              description: `Removes the PM override and restores the section total to the figure stated on the BQ's General Summary (or the parsed items sum, if no General Summary line exists).`,
+              defaultReason: `Reset section total override for "${secName}".`,
+              onAuthorized: async (reasonNote) => {
+                if (project.sectionTotalOverrides) delete project.sectionTotalOverrides[secName];
+                recalculateTwoPoolMetrics(project);
+                const restored = (project.computed?.sections || []).find((s) => s.sectionName === secName);
+                appendImmutableAuditEntry(project, {
+                  projectSection: secName,
+                  fieldChanged: 'Section Total Override Reset',
+                  oldValue: formatJMD(oldTotal),
+                  newValue: formatJMD(restored ? restored.totalAmount : 0),
+                  reasonNote
+                });
+                lockAdminMode(true);
+                persistState();
+                notify(`✅ Section Total for "${secName}" reset to BQ figure`);
+              }
+            });
+          });
+        });
+
         document.querySelectorAll('[data-delete-section]').forEach((btn) => {
           btn.addEventListener('click', () => {
             const secName = btn.getAttribute('data-delete-section');
@@ -10171,6 +10870,7 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
               onAuthorized: async (reasonNote) => {
                 const beforeCount = (project.bqItems || []).length;
                 project.bqItems = (project.bqItems || []).filter((it) => it.billSection !== secName);
+                if (project.sectionTotalOverrides) delete project.sectionTotalOverrides[secName];
                 if (state.sectionFilter === secName) state.sectionFilter = 'ALL';
                 recalculateTwoPoolMetrics(project);
                 appendImmutableAuditEntry(project, {
