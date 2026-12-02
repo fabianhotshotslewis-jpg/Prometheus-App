@@ -721,7 +721,6 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
       function runForensicPreAudit(project) {
         const items = (project?.bqItems || []).filter((i) => !i.isOmitted);
         const findings = [];
-        const seenDescriptions = new Map();
         const seenCodes = new Map();
 
         items.forEach((item) => {
@@ -751,33 +750,29 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             });
           }
 
+          // Item codes alone legitimately repeat — lettered sub-item codes (A, B, C...)
+          // commonly reset at every sub-heading/element within a section, not just once
+          // per section — and descriptions alone can legitimately repeat too (the same
+          // door/pipe/fitting spec installed at several different locations). Neither on
+          // its own is a data error. The genuine anomaly is an accidental copy-paste row:
+          // the SAME code AND the SAME description both appearing twice within one
+          // section. Only that combination is flagged, scoped within the section.
+          const sectionKey = String(item.billSection || '').trim().toLowerCase();
           const codeKey = String(item.itemCode || '').trim().toLowerCase();
-          if (codeKey) {
-            if (seenCodes.has(codeKey)) {
-              findings.push({
-                severity: 'MEDIUM',
-                itemCode: item.itemCode,
-                category: 'Duplicate BQ Item Code',
-                description: item.description,
-                detail: `Item code [${item.itemCode}] already appeared in section "${seenCodes.get(codeKey)}".`
-              });
-            } else {
-              seenCodes.set(codeKey, item.billSection);
-            }
-          }
-
           const normalizedDesc = String(item.description || '').trim().toLowerCase();
-          if (normalizedDesc) {
-            if (seenDescriptions.has(normalizedDesc)) {
+
+          if (codeKey && normalizedDesc) {
+            const scopedKey = `${sectionKey}::${codeKey}::${normalizedDesc}`;
+            if (seenCodes.has(scopedKey)) {
               findings.push({
                 severity: 'MEDIUM',
                 itemCode: item.itemCode,
-                category: 'Duplicate Line Item Description',
+                category: 'Duplicate Line Item (Same Code & Description, Within Same Section)',
                 description: item.description,
-                detail: `Matches description already listed under Item [${seenDescriptions.get(normalizedDesc)}].`
+                detail: `Item code [${item.itemCode}] with this exact description already appears earlier within section "${item.billSection}" — check for an accidental duplicate row.`
               });
             } else {
-              seenDescriptions.set(normalizedDesc, item.itemCode);
+              seenCodes.set(scopedKey, item.billSection);
             }
           }
 
