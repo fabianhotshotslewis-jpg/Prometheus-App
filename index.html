@@ -50,6 +50,7 @@ body[data-module="m3"]{--accent:#f59e0b;--accent2:#fbbf24;--accent-ink:#1a1200;-
 body[data-module="m4"]{--accent:#0ea5e9;--accent2:#38bdf8;--accent-ink:#031521;--glow:14,165,233}
 body[data-module="m5"]{--accent:#f43f5e;--accent2:#fb7185;--accent-ink:#ffffff;--glow:244,63,94}
 body[data-module="m6"]{--accent:#14b8a6;--accent2:#2dd4bf;--accent-ink:#022c22;--glow:20,184,166}
+body[data-module="m7"]{--accent:#6366f1;--accent2:#818cf8;--accent-ink:#1e1b4b;--glow:99,102,241}
 html body{
   background-color:#0b1020;
   background-image:none;
@@ -70,6 +71,8 @@ html body [data-module1-tab="module2_claims"]{--tc:#8b5cf6}
 html body [data-module1-tab="module3_variations"]{--tc:#f59e0b}
 html body [data-module1-tab="module4_field_ops"]{--tc:#0ea5e9}
 html body [data-module1-tab="module5_executive"]{--tc:#f43f5e}
+html body [data-module1-tab="module6_qs_eng"]{--tc:#14b8a6}
+html body [data-module1-tab="module7_procurement"]{--tc:#6366f1}
 html body input:focus,html body select:focus,html body textarea:focus{outline:none;box-shadow:0 0 0 2px rgba(var(--glow),.50)}
 html body tbody tr:hover{background:rgba(var(--glow),.07)}
 #themeToggleBtn{position:fixed;right:14px;bottom:14px;z-index:70;padding:7px 13px;border-radius:999px;font:700 12px Inter,sans-serif;cursor:pointer;
@@ -162,6 +165,9 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
 #prometheusSplash.psp-role-qs{background:radial-gradient(ellipse at 50% 38%,#0e3a42 0%,#081f26 62%,#040f13 100%)}
 #prometheusSplash.psp-role-qs .psp-glow{background:radial-gradient(circle,rgba(34,211,238,.30) 0%,rgba(14,165,185,.12) 38%,transparent 68%)}
 #prometheusSplash.psp-role-qs .psp-grid{background-image:linear-gradient(rgba(94,234,212,.5) 1px,transparent 1px),linear-gradient(90deg,rgba(94,234,212,.5) 1px,transparent 1px)}
+#prometheusSplash.psp-role-procurement{background:radial-gradient(ellipse at 50% 38%,#26204f 0%,#14102e 62%,#08061a 100%)}
+#prometheusSplash.psp-role-procurement .psp-glow{background:radial-gradient(circle,rgba(129,140,248,.32) 0%,rgba(99,102,241,.12) 38%,transparent 68%)}
+#prometheusSplash.psp-role-procurement .psp-grid{background-image:linear-gradient(rgba(165,180,252,.5) 1px,transparent 1px),linear-gradient(90deg,rgba(165,180,252,.5) 1px,transparent 1px)}
 #prometheusSplash.psp-role-engineer{background:radial-gradient(ellipse at 50% 38%,#3a2d0e 0%,#261f08 62%,#120e03 100%)}
 #prometheusSplash.psp-role-engineer .psp-glow{background:radial-gradient(circle,rgba(251,191,36,.30) 0%,rgba(217,119,6,.12) 38%,transparent 68%)}
 #prometheusSplash.psp-role-engineer .psp-grid{background-image:linear-gradient(rgba(252,211,77,.5) 1px,transparent 1px),linear-gradient(90deg,rgba(252,211,77,.5) 1px,transparent 1px)}
@@ -1161,6 +1167,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           adminPinHash: savedSnapshot?.security?.adminPinHash || '',
           qsPasswordHash: savedSnapshot?.security?.qsPasswordHash || '',
           engineerPasswordHash: savedSnapshot?.security?.engineerPasswordHash || '',
+          procurementPasswordHash: savedSnapshot?.security?.procurementPasswordHash || '',
           currentRole: null,
           adminUnlockedUntil: 0
         },
@@ -1209,9 +1216,15 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           : [],
         m5ReportViewerId: null,
         module6SubTab: 'engineer_submissions',
+        module7SubTab: 'active',
+        m7QuoteModalId: null,
+        m7AdvanceModalId: null,
+        m6ReturnModalId: null,
         m6DrawingModal: false,
         m6ReconcileModalId: null,
         m6QueryModalId: null,
+        m6ReplyModalId: null,
+        m6ReferralModalId: null,
         toast: '',
         aiHistory: [
           {
@@ -3976,7 +3989,8 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
                 pmPasswordHash: state.security.pmPasswordHash,
                 adminPinHash: state.security.adminPinHash,
                 qsPasswordHash: state.security.qsPasswordHash,
-                engineerPasswordHash: state.security.engineerPasswordHash
+                engineerPasswordHash: state.security.engineerPasswordHash,
+                procurementPasswordHash: state.security.procurementPasswordHash
               },
               projects: state.projects,
               activeProjectId: state.activeProjectId,
@@ -5835,7 +5849,8 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                       ${[
                         { id: 'PM', label: 'Project Manager' },
                         { id: 'QS', label: 'Quantity Surveyor' },
-                        { id: 'ENGINEER', label: 'Site Engineer' }
+                        { id: 'ENGINEER', label: 'Site Engineer' },
+                        { id: 'PROCUREMENT', label: 'Procurement' }
                       ]
                         .map(
                           (r) => `<button type="button" data-access-gate-role="${r.id}" class="flex-1 px-2 py-1.5 rounded-lg text-[11px] font-black uppercase cursor-pointer transition ${
@@ -5849,10 +5864,15 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               ${
                 !isFirstRun && state.accessGateRole !== 'PM'
                   ? (() => {
-                      const roleKey = state.accessGateRole === 'QS' ? 'qsPasswordHash' : 'engineerPasswordHash';
-                      const roleLabel = state.accessGateRole === 'QS' ? 'Quantity Surveyor' : 'Site Engineer';
-                      const formId = state.accessGateRole === 'QS' ? 'qsLoginForm' : 'engineerLoginForm';
-                      const inputId = state.accessGateRole === 'QS' ? 'qsLoginPasswordInput' : 'engineerLoginPasswordInput';
+                      const GATE_CFG = {
+                        QS: { key: 'qsPasswordHash', label: 'Quantity Surveyor', form: 'qsLoginForm', input: 'qsLoginPasswordInput' },
+                        ENGINEER: { key: 'engineerPasswordHash', label: 'Site Engineer', form: 'engineerLoginForm', input: 'engineerLoginPasswordInput' },
+                        PROCUREMENT: { key: 'procurementPasswordHash', label: 'Procurement Officer', form: 'procurementLoginForm', input: 'procurementLoginPasswordInput' }
+                      }[state.accessGateRole];
+                      const roleKey = GATE_CFG.key;
+                      const roleLabel = GATE_CFG.label;
+                      const formId = GATE_CFG.form;
+                      const inputId = GATE_CFG.input;
                       if (!state.security[roleKey]) {
                         return `<div class="bg-amber-500/10 border border-amber-400/40 rounded-lg p-3 text-xs text-amber-200">
                           ${roleLabel} access hasn't been set up yet. Ask your Project Manager to set a ${roleLabel} access password under Settings → Security / PIN.
@@ -5988,7 +6008,9 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                           ? `<span class="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-[9px] font-mono-num font-black text-cyan-300 uppercase tracking-wider">👷 QS SESSION</span>`
                           : state.security.currentRole === 'ENGINEER'
                             ? `<span class="px-1.5 py-0.5 rounded bg-teal-500/20 border border-teal-400/50 text-[9px] font-mono-num font-black text-teal-300 uppercase tracking-wider">📐 ENGINEER SESSION</span>`
-                            : ''
+                            : state.security.currentRole === 'PROCUREMENT'
+                              ? `<span class="px-1.5 py-0.5 rounded bg-indigo-500/20 border border-indigo-400/50 text-[9px] font-mono-num font-black text-indigo-300 uppercase tracking-wider">🧾 PROCUREMENT SESSION</span>`
+                              : ''
                       }
                     </div>
                   </div>
@@ -6056,7 +6078,12 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   {
                     id: 'module6_qs_eng',
                     label: `Module 6: QS & Engineering (${computeModule6Summary(project).pendingCount} Pending)`,
-                    alert: computeModule6Summary(project).pendingCount > 0
+                    alert: computeModule6Summary(project).pendingCount > 0 || computeModule6Summary(project).referralCount > 0
+                  },
+                  {
+                    id: 'module7_procurement',
+                    label: `Module 7: Procurement (${computeModule7Summary(project).receivedCount} New)`,
+                    alert: computeModule7Summary(project).receivedCount > 0
                   }
                 ]
                   .filter((tab) => {
@@ -6067,6 +6094,9 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                     }
                     if (role === 'ENGINEER') {
                       return ['home', 'project_home', 'bq_baseline', 'module4_field_ops', 'module6_qs_eng'].includes(tab.id);
+                    }
+                    if (role === 'PROCUREMENT') {
+                      return ['home', 'project_home', 'bq_baseline', 'module7_procurement'].includes(tab.id);
                     }
                     return true;
                   })
@@ -6157,6 +6187,11 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           add('ATTENTION', `Behind programme: ${timePct.toFixed(0)}% of time used vs ${physicalPct.toFixed(0)}% physical progress`, 'module4_field_ops');
         if (financialPct - physicalPct > 10)
           add('ATTENTION', `Certified value (${financialPct.toFixed(0)}%) is ahead of physical progress (${physicalPct.toFixed(0)}%)`, 'module2_claims:ipc_workbook');
+        const m6Sum = computeModule6Summary(project);
+        if (m6Sum.flaggedCount > 0)
+          add('ATTENTION', `${m6Sum.flaggedCount} drawing(s) flagged by the Engineer/QS — waiting for your decision`, 'module6_qs_eng:pm_referrals');
+        if (m6Sum.readyCount > 0)
+          add('ATTENTION', `${m6Sum.readyCount} drawing(s) signed off by Engineer & QS — waiting for your sign-off to go to Procurement`, 'module6_qs_eng:pm_referrals');
         if (pendingVos.length > 0)
           add('INFO', `${pendingVos.length} variation(s) awaiting a decision (${formatJMD(pendingVoValue)})`, 'module3_variations');
         if (m4.pendingEotDays > 0)
@@ -6171,6 +6206,96 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       // =========================================================================
       // PORTFOLIO HOME: ONE SCREEN FOR EVERY RUNNING PROJECT
       // =========================================================================
+      // QS / Engineer landing pages. The PM Overview and Portfolio Home show claims, payments,
+      // retention and every other module — none of that belongs on a QS or Engineer start screen,
+      // and its tiles link to modules those roles can't open. These show only what that role works on.
+      function renderRoleProjectList() {
+        const role = state.security.currentRole;
+        const roleName = role === 'QS' ? 'Quantity Surveyor' : role === 'PROCUREMENT' ? 'Procurement Officer' : 'Project Engineer';
+        const landing = role === 'PROCUREMENT' ? 'module7_procurement' : 'module6_qs_eng';
+        return `
+          <div class="flex flex-col gap-4">
+            <div>
+              <div class="text-[10px] font-bold uppercase tracking-widest text-cyan-300">${roleName} Workspace</div>
+              <h2 class="text-xl font-black text-white">Your projects</h2>
+              <div class="text-xs text-slate-400">Pick a project to open your ${role === 'QS' ? 'drawing reconciliation queue' : role === 'PROCUREMENT' ? 'procurement packages' : 'drawing submissions'}.</div>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+              ${(state.projects || [])
+                .map((p) => {
+                  const m6 = computeModule6Summary(p);
+                  const todo = role === 'QS' ? m6.pendingCount : role === 'PROCUREMENT' ? computeModule7Summary(p).receivedCount : m6.queriedCount;
+                  return `<button type="button" data-open-project="${escapeHTML(p.id)}:${landing}" class="prom-card p-4 text-left cursor-pointer hover:-translate-y-0.5 transition">
+                    <div class="text-xs font-black text-white">${escapeHTML(p.name)}</div>
+                    <div class="text-[11px] text-slate-400">${escapeHTML(p.contractRef || '')}</div>
+                    <div class="mt-2 text-xs ${todo > 0 ? 'text-amber-300 font-bold' : 'text-slate-400'}">${
+                      role === 'QS' ? `${todo} drawing(s) waiting for your review` : role === 'PROCUREMENT' ? `${todo} new package(s) received from the PM` : `${todo} drawing(s) with a QS query to answer`
+                    }</div>
+                    <div class="mt-2 text-[10px] font-bold uppercase text-slate-400">Open →</div>
+                  </button>`;
+                })
+                .join('')}
+            </div>
+          </div>`;
+      }
+
+      function renderRoleHome(project) {
+        const role = state.security.currentRole;
+        const roleName = role === 'QS' ? 'Quantity Surveyor' : role === 'PROCUREMENT' ? 'Procurement Officer' : 'Project Engineer';
+        const m6 = computeModule6Summary(project);
+        const m7 = computeModule7Summary(project);
+        const tiles =
+          role === 'PROCUREMENT'
+            ? [
+                { id: 'module7_procurement', label: 'Procurement packages', sub: `${m7.receivedCount} new from the PM, ${m7.activeCount} in progress` },
+                { id: 'bq_baseline', label: 'Bill of Quantities', sub: 'Reference (view)' }
+              ]
+            : role === 'QS'
+            ? [
+                { id: 'module6_qs_eng', label: 'Drawing reconciliation queue', sub: `${m6.pendingCount} waiting for review` },
+                { id: 'bq_baseline', label: 'Bill of Quantities', sub: 'The BQ you reconcile against (view)' },
+                { id: 'module2_claims', label: 'Claims & IPC', sub: 'Valuations and certificates' },
+                { id: 'module3_variations', label: 'Variations', sub: 'Variation orders register' }
+              ]
+            : [
+                { id: 'module6_qs_eng', label: 'My drawing submissions', sub: `${m6.queriedCount} QS query(ies) to answer` },
+                { id: 'bq_baseline', label: 'Bill of Quantities', sub: 'Reference (view)' },
+                { id: 'module4_field_ops', label: 'Field Ops & Site Diary', sub: 'Site diary, snags, instructions' }
+              ];
+        return `
+          <div class="flex flex-col gap-4">
+            <div class="prom-card p-4">
+              <div class="text-[10px] font-bold uppercase tracking-widest text-cyan-300">${roleName} Workspace</div>
+              <h2 class="text-lg font-black text-white">${escapeHTML(project.name)}</h2>
+              <div class="text-xs text-slate-400">${escapeHTML(project.contractRef || '')}</div>
+            </div>
+            ${
+              role === 'PROCUREMENT'
+                ? `<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="prom-card p-3.5 border-l-4 border-l-indigo-400"><div class="text-[10px] font-bold uppercase text-indigo-300">New from PM</div><div class="text-xl font-mono-num font-black text-white mt-1">${m7.receivedCount}</div></div>
+                    <div class="prom-card p-3.5 border-l-4 border-l-amber-400"><div class="text-[10px] font-bold uppercase text-amber-300">In progress</div><div class="text-xl font-mono-num font-black text-white mt-1">${m7.activeCount}</div></div>
+                    <div class="prom-card p-3.5 border-l-4 border-l-emerald-400"><div class="text-[10px] font-bold uppercase text-emerald-300">Delivered</div><div class="text-xl font-mono-num font-black text-white mt-1">${m7.deliveredCount}</div></div>
+                  </div>`
+                : `<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div class="prom-card p-3.5 border-l-4 border-l-cyan-400"><div class="text-[10px] font-bold uppercase text-cyan-300">Pending QS review</div><div class="text-xl font-mono-num font-black text-white mt-1">${m6.pendingCount}</div></div>
+              <div class="prom-card p-3.5 border-l-4 border-l-amber-400"><div class="text-[10px] font-bold uppercase text-amber-300">Queried back to Engineer</div><div class="text-xl font-mono-num font-black text-white mt-1">${m6.queriedCount}</div></div>
+              <div class="prom-card p-3.5 border-l-4 border-l-emerald-400"><div class="text-[10px] font-bold uppercase text-emerald-300">Reconciled</div><div class="text-xl font-mono-num font-black text-white mt-1">${m6.reconciledCount}</div></div>
+            </div>`
+            }
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              ${tiles
+                .map(
+                  (t) => `<button type="button" data-home-goto="${t.id}" class="prom-card p-4 text-left cursor-pointer hover:-translate-y-0.5 transition">
+                    <div class="text-xs font-black uppercase text-white">${escapeHTML(t.label)}</div>
+                    <div class="text-[11px] text-slate-400 mt-1">${escapeHTML(t.sub)}</div>
+                    <div class="mt-2 text-[10px] font-bold uppercase text-slate-400">Open →</div>
+                  </button>`
+                )
+                .join('')}
+            </div>
+          </div>`;
+      }
+
       function renderPortfolioHome() {
         const projects = state.projects || [];
         const port = computeModule5Portfolio(projects, state.m5AgingThresholdDays);
@@ -7069,6 +7194,21 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               </div>
               <button type="submit" class="py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase cursor-pointer">
                 ${state.security.engineerPasswordHash ? 'Update' : 'Set'} Engineer Access Password
+              </button>
+            </form>
+
+            <form id="setProcurementPasswordForm" class="flex flex-col gap-3 pt-1">
+              <div class="text-[11px] font-bold uppercase text-indigo-300">Procurement Officer Access Password ${state.security.procurementPasswordHash ? '<span class="text-emerald-400">(currently set)</span>' : '<span class="text-slate-500">(not set up yet)</span>'}</div>
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-300 mb-1">New Procurement Access Password (min 4 chars)</label>
+                <input type="password" id="newProcurementPasswordInput" required minlength="4" class="w-full bg-slate-950 border border-indigo-500/50 rounded-lg px-3 py-2 text-sm text-white outline-none focus:border-indigo-400" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-300 mb-1">Confirm New Procurement Access Password</label>
+                <input type="password" id="newProcurementPasswordConfirmInput" required minlength="4" class="w-full bg-slate-950 border border-indigo-500/50 rounded-lg px-3 py-2 text-sm text-white outline-none focus:border-indigo-400" />
+              </div>
+              <button type="submit" class="py-2.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-slate-950 font-black text-xs uppercase cursor-pointer">
+                ${state.security.procurementPasswordHash ? 'Update' : 'Set'} Procurement Access Password
               </button>
             </form>
           </div>
@@ -10502,7 +10642,74 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         const pendingCount = subs.filter((d) => d.status === 'PENDING_QS_REVIEW').length;
         const queriedCount = subs.filter((d) => d.status === 'QUERIED').length;
         const reconciledCount = subs.filter((d) => d.status === 'RECONCILED').length;
-        return { subs, pendingCount, queriedCount, reconciledCount, totalCount: subs.length };
+        const readyCount = subs.filter((d) => getM6Gate(d).stage === 'READY_FOR_PM').length;
+        const flaggedCount = subs.filter((d) => getM6Gate(d).stage === 'FLAGGED').length;
+        // referralCount kept as the "needs PM action" total (ready for sign-off + flagged with issues).
+        return { subs, pendingCount, queriedCount, reconciledCount, readyCount, flaggedCount, referralCount: readyCount + flaggedCount, totalCount: subs.length };
+      }
+
+      // Where a drawing sits in the sign-off chain. Engineer and QS each either sign off or flag
+      // an issue (with a reason). Both signed off -> READY_FOR_PM. Either flags -> FLAGGED, which
+      // goes straight to the PM with the reasons, even if the other party hasn't reviewed yet.
+      // The PM then signs off (-> procurement) or returns it to the contractor.
+      // Older submissions with no Engineer sign-off recorded count as signed off by the Engineer.
+      function getM6Gate(sub) {
+        const flags = [];
+        if (sub.engineerSignoff === 'ISSUES') flags.push({ by: 'Engineer', reason: sub.engineerIssueReason || '(no reason given)' });
+        if (sub.status === 'RECONCILED' && sub.outcome === 'DIFFERS_FROM_BQ') flags.push({ by: 'QS', reason: sub.reconciledNote || '(no reason given)' });
+        let stage;
+        if (sub.pmDecision === 'SIGNED_OFF' || sub.pmDecision === 'OVERRIDDEN') stage = 'WITH_PROCUREMENT';
+        else if (sub.pmDecision === 'RETURNED') stage = 'RETURNED';
+        else if (flags.length) stage = 'FLAGGED';
+        else if (sub.status === 'RECONCILED') stage = 'READY_FOR_PM';
+        else stage = 'IN_REVIEW';
+        return { stage, flags };
+      }
+
+      function m6GateChip(sub) {
+        const g = getM6Gate(sub).stage;
+        const map = {
+          IN_REVIEW: ['bg-slate-700/40 border-slate-500/50 text-slate-300', '🔎 In review'],
+          READY_FOR_PM: ['bg-emerald-500/20 border-emerald-400/50 text-emerald-300', '✅ Signed off by Engineer & QS — with PM'],
+          FLAGGED: ['bg-rose-500/20 border-rose-400/50 text-rose-300', '🚩 Flagged to PM'],
+          WITH_PROCUREMENT: ['bg-indigo-500/20 border-indigo-400/50 text-indigo-300', '🧾 PM signed off — with Procurement'],
+          RETURNED: ['bg-amber-500/20 border-amber-400/50 text-amber-300', '↩ Returned to contractor']
+        }[g];
+        return `<span class="px-2 py-0.5 rounded border text-[10px] font-black ${map[0]}">${map[1]}</span>`;
+      }
+
+      // The BQ line a drawing submission is tagged to (by id first, then by section + code for
+      // older submissions). Read-only reference for the QS — never modified from Module 6.
+      function getM6LinkedBqItem(project, sub) {
+        const items = project.bqItems || [];
+        if (sub && sub.linkedBqItemId) {
+          const byId = items.find((i) => i.id === sub.linkedBqItemId);
+          if (byId) return byId;
+        }
+        if (sub && sub.linkedBqCode) {
+          const code = String(sub.linkedBqCode).trim().toLowerCase();
+          const sec = String(sub.linkedSection || '').trim().toLowerCase();
+          return (
+            items.find((i) => String(i.itemCode || '').trim().toLowerCase() === code && String(i.billSection || '').trim().toLowerCase() === sec) ||
+            items.find((i) => String(i.itemCode || '').trim().toLowerCase() === code) ||
+            null
+          );
+        }
+        return null;
+      }
+
+      // Read-only block showing the BQ line the QS is reconciling against.
+      function renderM6BqReference(project, sub) {
+        const bq = getM6LinkedBqItem(project, sub);
+        if (!bq) {
+          return `<div class="text-[11px] text-amber-300 bg-amber-950/20 border border-amber-500/30 rounded-lg p-2">No BQ item linked to this drawing — pick the BQ line you're reconciling against when you reconcile it.</div>`;
+        }
+        return `<div class="text-[11px] bg-slate-950/60 border border-slate-700 rounded-lg p-2.5">
+          <div class="text-[10px] font-black uppercase text-cyan-300 mb-1">BQ line being reconciled (read-only)</div>
+          <div class="text-white font-bold">${escapeHTML(bq.itemCode || '—')} — ${escapeHTML(bq.description || '')}</div>
+          <div class="text-slate-400">${escapeHTML(bq.billSection || '')}${bq.subHeading ? ` › ${escapeHTML(bq.subHeading)}` : ''}</div>
+          <div class="text-slate-300 mt-1">BQ quantity: <strong class="font-mono-num text-white">${escapeHTML(String(bq.contractQty ?? '—'))} ${escapeHTML(bq.unit || '')}</strong></div>
+        </div>`;
       }
 
       // Resizes/compresses an uploaded image client-side (max 1400px on the long edge,
@@ -10606,6 +10813,15 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         const m6 = computeModule6Summary(project);
         const sections = (project.computed?.sections || []).map((s) => s.sectionName);
 
+        // A QS login only has business reconciling drawings, never submitting them — and an
+        // Engineer login only has business submitting drawings, never reconciling them. Lock
+        // each role to its own single subtab so a QS can't wander into the Engineer's "Submit
+        // Drawing" button (or vice versa). The PM (full-access/legacy) role keeps both subtabs
+        // and the switcher, for oversight of the whole handoff.
+        const role = state.security.currentRole;
+        if (role === 'QS') state.module6SubTab = 'qs_reconciliation';
+        else if (role === 'ENGINEER') state.module6SubTab = 'engineer_submissions';
+
         const statusBadge = (status) => {
           if (status === 'RECONCILED') {
             return `<span class="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-[10px] font-black text-emerald-300">✅ RECONCILED</span>`;
@@ -10618,7 +10834,105 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
 
         let subPanelHtml = '';
 
-        if (state.module6SubTab === 'qs_reconciliation') {
+        if (state.module6SubTab === 'pm_referrals') {
+          const byStage = (st) => m6.subs.filter((d) => getM6Gate(d).stage === st);
+          const ready = byStage('READY_FOR_PM');
+          const flagged = byStage('FLAGGED');
+          const decided = m6.subs
+            .filter((d) => ['WITH_PROCUREMENT', 'RETURNED'].includes(getM6Gate(d).stage))
+            .sort((a, b) => String(b.pmDecidedAt || '').localeCompare(String(a.pmDecidedAt || '')));
+
+          const qtyBoxes = (d) => {
+            const bq = getM6LinkedBqItem(project, d);
+            return `<div class="grid grid-cols-2 gap-2 text-xs">
+              <div class="bg-slate-950/60 border border-slate-700 rounded-lg p-2"><div class="text-[10px] font-black uppercase text-slate-400">BQ quantity</div><div class="font-mono-num text-white font-bold">${escapeHTML(String(d.bqQtyAtReconcile ?? (bq ? bq.contractQty : '—')))} ${escapeHTML((bq && bq.unit) || d.reconciledUnit || '')}</div>${bq ? `<div class="text-[11px] text-slate-400">${escapeHTML(bq.itemCode || '')} — ${escapeHTML(bq.description || '')}</div>` : '<div class="text-[11px] text-slate-500">No BQ line linked</div>'}</div>
+              <div class="bg-slate-950/60 border border-cyan-500/40 rounded-lg p-2"><div class="text-[10px] font-black uppercase text-cyan-300">QS-measured from drawing</div><div class="font-mono-num text-white font-bold">${d.status === 'RECONCILED' ? `${escapeHTML(String(d.reconciledQty ?? '—'))} ${escapeHTML(d.reconciledUnit || '')}` : 'Not yet reconciled'}</div></div>
+            </div>`;
+          };
+          const head = (d) => `<div class="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <div class="font-bold text-white text-xs">${escapeHTML(d.drawingRef || '—')} — ${escapeHTML(d.title || '')}</div>
+                <div class="text-[11px] text-slate-400">Section: ${escapeHTML(d.linkedSection || '—')} | Engineer: ${escapeHTML(d.uploadedBy || '—')} | QS: ${escapeHTML(d.reconciledBy || (d.status === 'RECONCILED' ? '—' : 'pending'))}</div>
+              </div>
+              ${m6GateChip(d)}
+            </div>`;
+          const pdfLink = (d) => (d.pdfDataUrl ? `<a href="${d.pdfDataUrl}" download="${escapeHTML((d.drawingRef || 'drawing') + '.pdf')}" class="self-start px-2.5 py-1 rounded-lg bg-rose-500/20 border border-rose-400/50 text-rose-200 text-[10px] font-black uppercase">📄 Open drawing PDF</a>` : '');
+
+          subPanelHtml = `
+            <div class="prom-card p-4 flex flex-col gap-3">
+              <div class="pb-2 border-b border-slate-800">
+                <h3 class="text-sm font-black uppercase text-white">PM — Sign-off Queue</h3>
+                <p class="text-xs text-slate-400">Drawings signed off by <strong>both</strong> the Engineer and the QS wait here for your sign-off, which sends them to Procurement. If either of them flags a problem it arrives here automatically, with their reasons — you can return it to the contractor by email or, if you judge the flag shouldn't stop it, sign off anyway with a recorded reason. Nothing here changes the BQ.</p>
+              </div>
+
+              <div class="text-[11px] font-black uppercase text-emerald-300">Ready for your sign-off (${ready.length})</div>
+              ${
+                ready.length === 0
+                  ? `<p class="text-xs text-slate-500">Nothing waiting. Drawings appear here once the Engineer and the QS have both signed off.</p>`
+                  : ready
+                      .map(
+                        (d) => `<div class="prom-subcard p-3 flex flex-col gap-2 border-l-4 border-l-emerald-400">
+                          ${head(d)}
+                          ${qtyBoxes(d)}
+                          ${d.reconciledNote ? `<div class="text-xs text-slate-300"><strong class="text-slate-400">QS note:</strong> ${escapeHTML(d.reconciledNote)}</div>` : ''}
+                          ${pdfLink(d)}
+                          <div class="flex justify-end pt-1">
+                            <button type="button" data-m6-pm-signoff="${escapeHTML(d.id)}" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-black uppercase cursor-pointer">✓ Sign off → send to Procurement</button>
+                          </div>
+                        </div>`
+                      )
+                      .join('')
+              }
+
+              <div class="text-[11px] font-black uppercase text-rose-300 pt-2">Flagged — issues raised (${flagged.length})</div>
+              ${
+                flagged.length === 0
+                  ? `<p class="text-xs text-slate-500">No flagged drawings.</p>`
+                  : flagged
+                      .map(
+                        (d) => `<div class="prom-subcard p-3 flex flex-col gap-2 border-l-4 border-l-rose-400">
+                          ${head(d)}
+                          <div class="text-xs bg-rose-950/30 border border-rose-500/40 rounded-lg p-2.5 flex flex-col gap-1">
+                            ${getM6Gate(d).flags.map((f) => `<div><strong class="text-rose-300">${f.by} flagged:</strong> ${escapeHTML(f.reason)}</div>`).join('')}
+                            ${d.status !== 'RECONCILED' ? `<div class="text-[11px] text-slate-400">The QS has not reconciled this drawing yet.</div>` : ''}
+                          </div>
+                          ${qtyBoxes(d)}
+                          ${pdfLink(d)}
+                          <div class="flex flex-wrap justify-end gap-2 pt-1">
+                            <button type="button" data-m6-goto-variations="1" class="px-3 py-1.5 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[10px] font-black uppercase cursor-pointer">🔀 Variations (Module 3)</button>
+                            <button type="button" data-m6-return="${escapeHTML(d.id)}" class="px-3 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-[10px] font-black uppercase cursor-pointer">↩ Return to contractor (email)</button>
+                            ${
+                              d.status === 'RECONCILED'
+                                ? `<button type="button" data-m6-referral="${escapeHTML(d.id)}" class="px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[10px] font-black uppercase cursor-pointer">✓ Sign off anyway (with reason)</button>`
+                                : ''
+                            }
+                          </div>
+                        </div>`
+                      )
+                      .join('')
+              }
+
+              <div class="text-[11px] font-black uppercase text-slate-300 pt-2">Decided (${decided.length})</div>
+              ${
+                decided.length === 0
+                  ? `<p class="text-xs text-slate-500">No decisions yet.</p>`
+                  : decided
+                      .map(
+                        (d) => `<div class="prom-subcard p-3 flex flex-col gap-1 text-xs">
+                          ${head(d)}
+                          <div class="text-slate-300">${
+                            d.pmDecision === 'RETURNED'
+                              ? `Returned to contractor${d.returnedTo ? ` (${escapeHTML(d.returnedTo)})` : ''} by email on ${escapeHTML((d.pmDecidedAt || '').slice(0, 10))}.`
+                              : d.pmDecision === 'OVERRIDDEN'
+                                ? `Signed off despite flags on ${escapeHTML((d.pmDecidedAt || '').slice(0, 10))} — <strong>PM reason:</strong> ${escapeHTML(d.pmDecisionNote || '')}`
+                                : `Signed off on ${escapeHTML((d.pmDecidedAt || '').slice(0, 10))} and sent to Procurement.`
+                          }${d.procurementPackageRef ? ` Package <strong class="font-mono-num">${escapeHTML(d.procurementPackageRef)}</strong>.` : ''}</div>
+                        </div>`
+                      )
+                      .join('')
+              }
+            </div>`;
+        } else if (state.module6SubTab === 'qs_reconciliation') {
           const sortedSubs = [...m6.subs].sort((a, b) => {
             const order = { PENDING_QS_REVIEW: 0, QUERIED: 1, RECONCILED: 2 };
             return (order[a.status] ?? 3) - (order[b.status] ?? 3) || String(b.uploadedDate || '').localeCompare(String(a.uploadedDate || ''));
@@ -10644,9 +10958,18 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                                 <div class="font-bold text-white text-xs">${escapeHTML(d.drawingRef || '—')} — ${escapeHTML(d.title || '')}</div>
                                 <div class="text-[11px] text-slate-400">Section: ${escapeHTML(d.linkedSection || '—')}${d.linkedBqCode ? ` [${escapeHTML(d.linkedBqCode)}]` : ''} | Uploaded by ${escapeHTML(d.uploadedBy || '—')} on ${escapeHTML(d.uploadedDate || '—')}</div>
                               </div>
-                              ${statusBadge(d.status)}
+                              <div class="flex flex-col items-end gap-1">${statusBadge(d.status)}${m6GateChip(d)}</div>
                             </div>
+                            ${d.engineerSignoff === 'ISSUES' ? `<div class="text-xs bg-rose-950/30 border border-rose-500/40 rounded-lg p-2"><strong class="text-rose-300">Engineer flagged an issue:</strong> ${escapeHTML(d.engineerIssueReason || '')}</div>` : ''}
                             ${d.note ? `<div class="text-xs text-slate-300"><strong class="text-slate-400">Engineer's note:</strong> ${escapeHTML(d.note)}</div>` : ''}
+                            ${renderM6BqReference(project, d)}
+                            ${
+                              (d.queryHistory || []).length
+                                ? `<div class="text-[11px] text-slate-400 border-l-2 border-amber-500/40 pl-2">${(d.queryHistory || [])
+                                    .map((q) => `<div><strong class="text-amber-300">Query:</strong> ${escapeHTML(q.query || '')}${q.reply ? ` — <strong class="text-emerald-300">Engineer replied:</strong> ${escapeHTML(q.reply)}` : ''}</div>`)
+                                    .join('')}</div>`
+                                : ''
+                            }
                             ${
                               d.imageDataUrl
                                 ? `<img src="${d.imageDataUrl}" alt="Drawing attachment" class="max-h-72 w-auto rounded-lg border border-slate-700 object-contain bg-slate-950" />`
@@ -10663,6 +10986,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                               d.status === 'RECONCILED'
                                 ? `<div class="text-xs bg-emerald-950/30 border border-emerald-500/40 rounded-lg p-2.5">
                                     <strong class="text-emerald-300">Reconciled Quantity:</strong> ${escapeHTML(String(d.reconciledQty ?? '—'))} ${escapeHTML(d.reconciledUnit || '')}<br/>
+                                    <strong class="text-emerald-300">Outcome:</strong> ${d.outcome === 'DIFFERS_FROM_BQ' ? 'QS flagged an issue — sent to PM' : 'QS signed off — confirms the BQ quantity'}<br/>
                                     ${d.reconciledNote ? `<strong class="text-emerald-300">QS Note:</strong> ${escapeHTML(d.reconciledNote)}<br/>` : ''}
                                     <span class="text-[11px] text-slate-400">By ${escapeHTML(d.reconciledBy || '—')} on ${escapeHTML((d.reconciledAt || '').slice(0, 10))}</span>
                                   </div>`
@@ -10673,7 +10997,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                                   : ''
                             }
                             ${
-                              d.status === 'PENDING_QS_REVIEW'
+                              d.status === 'PENDING_QS_REVIEW' && !d.pmDecision
                                 ? `<div class="flex justify-end gap-2 pt-1">
                                     <button type="button" data-m6-query="${escapeHTML(d.id)}" class="px-3 py-1.5 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[10px] font-black uppercase cursor-pointer">
                                       ❓ Send Query
@@ -10713,12 +11037,29 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                         .sort((a, b) => String(b.uploadedDate || '').localeCompare(String(a.uploadedDate || '')))
                         .map(
                           (d) => `
-                          <div class="prom-subcard p-3 flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                              <div class="font-bold text-white text-xs">${escapeHTML(d.drawingRef || '—')} — ${escapeHTML(d.title || '')}</div>
-                              <div class="text-[11px] text-slate-400">Section: ${escapeHTML(d.linkedSection || '—')} | Submitted ${escapeHTML(d.uploadedDate || '—')}</div>
+                          <div class="prom-subcard p-3 flex flex-col gap-2">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <div class="font-bold text-white text-xs">${escapeHTML(d.drawingRef || '—')} — ${escapeHTML(d.title || '')}</div>
+                                <div class="text-[11px] text-slate-400">Section: ${escapeHTML(d.linkedSection || '—')}${d.linkedBqCode ? ` [${escapeHTML(d.linkedBqCode)}]` : ''} | Submitted ${escapeHTML(d.uploadedDate || '—')}</div>
+                              </div>
+                              <div class="flex flex-col items-end gap-1">${statusBadge(d.status)}${m6GateChip(d)}</div>
                             </div>
-                            ${statusBadge(d.status)}
+                            ${d.engineerSignoff === 'ISSUES' ? `<div class="text-[11px] text-rose-300"><strong>Your sign-off:</strong> issue flagged — ${escapeHTML(d.engineerIssueReason || '')}</div>` : `<div class="text-[11px] text-slate-400"><strong>Your sign-off:</strong> signed off</div>`}
+                            ${
+                              d.status === 'QUERIED'
+                                ? `<div class="text-xs bg-amber-950/30 border border-amber-500/40 rounded-lg p-2.5 flex flex-wrap items-center justify-between gap-2">
+                                    <div><strong class="text-amber-300">QS asks:</strong> ${escapeHTML(d.queryNote || '')}</div>
+                                    <button type="button" data-m6-reply="${escapeHTML(d.id)}" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-black uppercase cursor-pointer">↩ Reply / Re-submit</button>
+                                  </div>`
+                                : d.status === 'RECONCILED'
+                                  ? `<div class="text-xs bg-emerald-950/30 border border-emerald-500/40 rounded-lg p-2.5">
+                                      <strong class="text-emerald-300">QS reconciled:</strong> ${escapeHTML(String(d.reconciledQty ?? '—'))} ${escapeHTML(d.reconciledUnit || '')}
+                                      — ${d.outcome === 'DIFFERS_FROM_BQ' ? 'QS flagged an issue, sent to PM' : 'QS signed off (confirms the BQ quantity)'}
+                                      ${d.reconciledNote ? `<div class="text-slate-300 mt-0.5">QS note: ${escapeHTML(d.reconciledNote)}</div>` : ''}
+                                    </div>`
+                                  : ''
+                            }
                           </div>`
                         )
                         .join('')}
@@ -10745,7 +11086,10 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               </div>
             </div>
 
-            <div class="prom-card p-3 flex flex-wrap items-center gap-1.5">
+            ${
+              role === 'QS' || role === 'ENGINEER'
+                ? ''
+                : `<div class="prom-card p-3 flex flex-wrap items-center gap-1.5">
               <button type="button" data-m6-subtab="engineer_submissions" class="px-3 py-1.5 rounded-lg text-xs font-black uppercase cursor-pointer ${
                 state.module6SubTab === 'engineer_submissions'
                   ? 'bg-emerald-500 text-slate-950'
@@ -10760,7 +11104,15 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               }">
                 2. QS — Takeoff Reconciliation Queue (${m6.pendingCount})
               </button>
-            </div>
+              <button type="button" data-m6-subtab="pm_referrals" class="px-3 py-1.5 rounded-lg text-xs font-black uppercase cursor-pointer ${
+                state.module6SubTab === 'pm_referrals'
+                  ? 'bg-amber-500 text-slate-950'
+                  : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
+              }">
+                3. PM — Sign-off Queue (${m6.referralCount})
+              </button>
+            </div>`
+            }
 
             ${subPanelHtml}
           </div>
@@ -10803,8 +11155,18 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                       </select>
                     </div>
                     <div>
-                      <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">BQ Item Code (optional)</label>
-                      <input type="text" id="m6DrawingBqCodeInput" placeholder="e.g., 3.04" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono-num text-white" />
+                      <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">BQ Item this affects (so the QS sees the BQ line)</label>
+                      <select id="m6DrawingBqItemSelect" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white">
+                        <option value="">— Not sure / whole section —</option>
+                        ${sections
+                          .map(
+                            (s) => `<optgroup label="${escapeHTML(s)}">${(project.bqItems || [])
+                              .filter((i) => !i.isOmitted && i.billSection === s)
+                              .map((i) => `<option value="${escapeHTML(i.id)}" data-section="${escapeHTML(s)}">${escapeHTML(i.itemCode || '')} — ${escapeHTML(String(i.description || '').slice(0, 60))}</option>`)
+                              .join('')}</optgroup>`
+                          )
+                          .join('')}
+                      </select>
                     </div>
                   </div>
                   <div>
@@ -10814,6 +11176,14 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   <div>
                     <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Note to QS (what to check / why)</label>
                     <textarea id="m6DrawingNoteInput" rows="2" placeholder="e.g., Verify blockwork quantity against revised wall layout..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white"></textarea>
+                  </div>
+                  <div class="bg-slate-950/60 border border-slate-700 rounded-lg p-2.5 flex flex-col gap-2">
+                    <label class="block text-[10px] font-bold uppercase text-slate-400">Your sign-off as Engineer</label>
+                    <select id="m6DrawingSignoffSelect" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white">
+                      <option value="SIGNED_OFF">Signed off — I'm satisfied with this drawing</option>
+                      <option value="ISSUES">Issue found — flag to PM with reasons</option>
+                    </select>
+                    <textarea id="m6DrawingIssueInput" rows="2" placeholder="Reasons — required if you flag an issue (e.g., drawing conflicts with BQ spec / dimensions inconsistent / wrong revision)..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white"></textarea>
                   </div>
                   <div>
                     <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Drawing File (PDF, JPG or PNG, optional)</label>
@@ -10844,7 +11214,29 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 <div class="text-xs text-slate-300">
                   <strong>${escapeHTML(reconcileSub.drawingRef || '—')}</strong> — ${escapeHTML(reconcileSub.title || '')} (Section: ${escapeHTML(reconcileSub.linkedSection || '—')})
                 </div>
+                ${renderM6BqReference(project, reconcileSub)}
+                ${
+                  getM6LinkedBqItem(project, reconcileSub)
+                    ? ''
+                    : `<div>
+                        <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Pick the BQ line you're reconciling against</label>
+                        <select id="m6ReconcileBqItemSelect" form="m6ReconcileForm" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white text-xs">
+                          <option value="">— Select BQ item —</option>
+                          ${(project.bqItems || [])
+                            .filter((i) => !i.isOmitted && (!reconcileSub.linkedSection || i.billSection === reconcileSub.linkedSection))
+                            .map((i) => `<option value="${escapeHTML(i.id)}">${escapeHTML(i.itemCode || '')} — ${escapeHTML(String(i.description || '').slice(0, 60))} (${escapeHTML(String(i.contractQty ?? ''))} ${escapeHTML(i.unit || '')})</option>`)
+                            .join('')}
+                        </select>
+                      </div>`
+                }
                 <form id="m6ReconcileForm" class="flex flex-col gap-3 text-xs">
+                  <div>
+                    <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Outcome</label>
+                    <select id="m6ReconcileOutcomeSelect" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white">
+                      <option value="CONFIRMS_BQ">Signed off — quantity confirms the BQ</option>
+                      <option value="DIFFERS_FROM_BQ">Flag an issue — differs from the BQ / problem with the drawing (goes to PM)</option>
+                    </select>
+                  </div>
                   <div class="grid grid-cols-2 gap-2">
                     <div>
                       <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Reconciled Quantity</label>
@@ -10856,8 +11248,8 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                     </div>
                   </div>
                   <div>
-                    <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">QS Note (optional)</label>
-                    <textarea id="m6ReconcileNoteInput" rows="2" placeholder="Any basis-of-measurement notes..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white"></textarea>
+                    <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">QS Note (required when you flag an issue — state the reasons)</label>
+                    <textarea id="m6ReconcileNoteInput" rows="2" placeholder="Basis-of-measurement notes, or the reasons for the issue..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white"></textarea>
                   </div>
                   <div>
                     <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Reconciled By (QS)</label>
@@ -10895,6 +11287,115 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
                     <button type="button" data-close-m6-modal="m6QueryModalId" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 font-bold cursor-pointer">Cancel</button>
                     <button type="submit" class="px-4 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black uppercase cursor-pointer">Send Query</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          `;
+        }
+
+        const replySub = state.m6ReplyModalId
+          ? (project.drawingSubmissions || []).find((d) => d.id === state.m6ReplyModalId)
+          : null;
+        if (replySub) {
+          html += `
+            <div class="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+              <div class="prom-card max-w-md w-full p-5 border-amber-400/60 flex flex-col gap-3">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                  <span class="text-xs font-black uppercase text-amber-300">↩ Reply to QS Query</span>
+                  <button type="button" data-close-m6-modal="m6ReplyModalId" class="text-slate-400 hover:text-white text-sm font-bold cursor-pointer">✕</button>
+                </div>
+                <div class="text-xs text-slate-300"><strong>${escapeHTML(replySub.drawingRef || '—')}</strong> — ${escapeHTML(replySub.title || '')}<br/><strong class="text-amber-300">QS asks:</strong> ${escapeHTML(replySub.queryNote || '')}</div>
+                <form id="m6ReplyForm" class="flex flex-col gap-3 text-xs">
+                  <div>
+                    <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Your reply</label>
+                    <textarea id="m6ReplyTextInput" rows="3" required class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white"></textarea>
+                  </div>
+                  <div>
+                    <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Replacement drawing (PDF/JPG/PNG, optional)</label>
+                    <input type="file" id="m6ReplyFileInput" accept="image/*,application/pdf" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white text-[11px]" />
+                  </div>
+                  <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+                    <button type="button" data-close-m6-modal="m6ReplyModalId" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 font-bold cursor-pointer">Cancel</button>
+                    <button type="submit" class="px-4 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black uppercase cursor-pointer">Send Back to QS</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          `;
+        }
+
+        const referralSub = state.m6ReferralModalId
+          ? (project.drawingSubmissions || []).find((d) => d.id === state.m6ReferralModalId)
+          : null;
+        if (referralSub) {
+          html += `
+            <div class="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+              <div class="prom-card max-w-md w-full p-5 border-emerald-400/60 flex flex-col gap-3">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                  <span class="text-xs font-black uppercase text-emerald-300">✓ Sign Off Despite Flagged Issue(s)</span>
+                  <button type="button" data-close-m6-modal="m6ReferralModalId" class="text-slate-400 hover:text-white text-sm font-bold cursor-pointer">✕</button>
+                </div>
+                <div class="text-xs text-slate-300"><strong>${escapeHTML(referralSub.drawingRef || '—')}</strong> — ${escapeHTML(referralSub.title || '')}</div>
+                <form id="m6ReferralForm" class="flex flex-col gap-3 text-xs">
+                  <div>
+                    <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Why are you signing off despite the flag(s)? (kept permanently in the audit trail and shown to Procurement)</label>
+                    <textarea id="m6ReferralNoteInput" rows="3" required placeholder="e.g., Variation VO-004 raised for the extra quantity / Issue resolved by site instruction SI-012..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white"></textarea>
+                  </div>
+                  <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+                    <button type="button" data-close-m6-modal="m6ReferralModalId" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 font-bold cursor-pointer">Cancel</button>
+                    <button type="submit" class="px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black uppercase cursor-pointer">Sign Off → Procurement</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          `;
+        }
+
+        const returnSub = state.m6ReturnModalId
+          ? (project.drawingSubmissions || []).find((d) => d.id === state.m6ReturnModalId)
+          : null;
+        if (returnSub) {
+          const flags = getM6Gate(returnSub).flags;
+          const defaultTo = project.contractorEmail || (project.activeClaim && project.activeClaim.contractorEmail) || '';
+          const subject = `Drawing ${returnSub.drawingRef || ''} — returned with issues (${project.contractRef || project.name})`;
+          const body = [
+            `Dear ${project.contractorName || 'Contractor'},`,
+            '',
+            `Drawing ${returnSub.drawingRef || ''} — ${returnSub.title || ''} (${project.name}${project.contractRef ? ', ' + project.contractRef : ''}) has been reviewed and is returned for correction. The following issue(s) were raised:`,
+            '',
+            ...flags.map((f) => `- ${f.by}: ${f.reason}`),
+            '',
+            'Please review, correct and resubmit the drawing (and any affected BQ clarification).',
+            '',
+            'Regards,',
+            'Project Manager'
+          ].join('\n');
+          html += `
+            <div class="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+              <div class="prom-card max-w-lg w-full p-5 border-rose-400/60 flex flex-col gap-3 my-auto">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                  <span class="text-xs font-black uppercase text-rose-300">↩ Return to Contractor (Email)</span>
+                  <button type="button" data-close-m6-modal="m6ReturnModalId" class="text-slate-400 hover:text-white text-sm font-bold cursor-pointer">✕</button>
+                </div>
+                <div class="text-[11px] text-slate-400">The message is drafted from the reasons the Engineer/QS gave. Edit it if you like. Clicking the button records the return and opens your email app — the system can't attach the drawing or confirm the email was actually sent, so attach the drawing and press Send there.${returnSub.pdfDataUrl ? ` <a href="${returnSub.pdfDataUrl}" download="${escapeHTML((returnSub.drawingRef || 'drawing') + '.pdf')}" class="text-rose-300 underline">Download the drawing PDF to attach</a>.` : ''} A contractor module is planned to replace this step.</div>
+                <form id="m6ReturnForm" class="flex flex-col gap-3 text-xs">
+                  <div>
+                    <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Contractor email</label>
+                    <input type="email" id="m6ReturnToInput" required value="${escapeHTML(defaultTo)}" placeholder="contractor@example.com" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
+                  </div>
+                  <div>
+                    <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Subject</label>
+                    <input type="text" id="m6ReturnSubjectInput" required value="${escapeHTML(subject)}" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
+                  </div>
+                  <div>
+                    <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Message</label>
+                    <textarea id="m6ReturnBodyInput" rows="9" required class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white">${escapeHTML(body)}</textarea>
+                  </div>
+                  <div class="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-800">
+                    <button type="button" data-close-m6-modal="m6ReturnModalId" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 font-bold cursor-pointer">Cancel</button>
+                    <button type="button" id="m6ReturnCopyBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-slate-200 font-bold cursor-pointer">📋 Copy message</button>
+                    <button type="submit" class="px-4 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-black uppercase cursor-pointer">📧 Record return & open email</button>
                   </div>
                 </form>
               </div>
@@ -10940,126 +11441,553 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           });
         });
 
-        document.getElementById('m6CreateDrawingForm')?.addEventListener('submit', async (e) => {
+        document.querySelectorAll('[data-m6-reply]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.m6ReplyModalId = btn.getAttribute('data-m6-reply');
+            renderApp();
+          });
+        });
+
+        document.querySelectorAll('[data-m6-referral]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.m6ReferralModalId = btn.getAttribute('data-m6-referral');
+            renderApp();
+          });
+        });
+
+        document.querySelectorAll('[data-m6-goto-variations]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.activeTab = 'module3_variations';
+            renderApp();
+            window.scrollTo(0, 0);
+          });
+        });
+
+        // Picking a BQ item in the submit form also sets the section tag to that item's section.
+        document.getElementById('m6DrawingBqItemSelect')?.addEventListener('change', (e) => {
+          const opt = e.target.options[e.target.selectedIndex];
+          const sec = opt && opt.getAttribute('data-section');
+          const secSel = document.getElementById('m6DrawingSectionSelect');
+          if (sec && secSel) secSel.value = sec;
+        });
+
+        document.getElementById('m6ReplyForm')?.addEventListener('submit', async (e) => {
           e.preventDefault();
           const project = getCurrentProject();
-          ensureModule6ProjectData(project);
-
+          const sub = (project.drawingSubmissions || []).find((d) => d.id === state.m6ReplyModalId);
+          if (!sub) return;
+          const reply = document.getElementById('m6ReplyTextInput')?.value.trim() || '';
+          const file = document.getElementById('m6ReplyFileInput')?.files?.[0];
           const submitBtn = e.target.querySelector('button[type="submit"]');
-          const fileInput = document.getElementById('m6DrawingFileInput');
-          const file = fileInput && fileInput.files && fileInput.files[0];
-
-          let imageDataUrl = '';
-          let pdfDataUrl = '';
-          let pdfPageCount = 0;
-          let pdfTooLargeToStore = false;
           try {
             if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Processing...'; }
             if (file) {
               const processed = await processDrawingFile(file);
-              imageDataUrl = processed.imageDataUrl;
-              pdfDataUrl = processed.pdfDataUrl;
-              pdfPageCount = processed.pdfPageCount;
-              pdfTooLargeToStore = processed.pdfTooLargeToStore;
+              sub.imageDataUrl = processed.imageDataUrl;
+              sub.pdfDataUrl = processed.pdfDataUrl;
+              sub.pdfPageCount = processed.pdfPageCount;
+              sub.pdfTooLargeToStore = processed.pdfTooLargeToStore;
             }
           } catch (err) {
-            notify(`⚠️ ${err.message || 'Could not process the attached drawing file — saving the submission without it.'}`);
+            notify(`⚠️ ${err.message || 'Could not process the replacement file — sending the reply without it.'}`);
           }
+          if (!Array.isArray(sub.queryHistory)) sub.queryHistory = [];
+          sub.queryHistory.push({ query: sub.queryNote || '', reply, repliedAt: new Date().toISOString() });
+          sub.queryNote = '';
+          sub.status = 'PENDING_QS_REVIEW';
 
-          const entry = {
-            id: `${project.id}-dwg-${Date.now()}`,
-            drawingRef: document.getElementById('m6DrawingRefInput')?.value.trim() || '',
-            title: document.getElementById('m6DrawingTitleInput')?.value.trim() || '',
-            linkedSection: document.getElementById('m6DrawingSectionSelect')?.value || '',
-            linkedBqCode: document.getElementById('m6DrawingBqCodeInput')?.value.trim() || '',
-            uploadedBy: document.getElementById('m6DrawingEngineerInput')?.value.trim() || '',
-            uploadedDate: document.getElementById('m6DrawingDateInput')?.value || new Date().toISOString().slice(0, 10),
-            note: document.getElementById('m6DrawingNoteInput')?.value.trim() || '',
-            imageDataUrl,
-            pdfDataUrl,
-            pdfPageCount,
-            pdfTooLargeToStore,
-            status: 'PENDING_QS_REVIEW',
-            reconciledQty: null,
-            reconciledUnit: '',
-            reconciledNote: '',
-            reconciledBy: '',
-            reconciledAt: '',
-            queryNote: ''
+          appendImmutableAuditEntry(project, {
+            projectSection: `Module 6 • ${sub.drawingRef || sub.id}`,
+            fieldChanged: 'Engineer Replied to Takeoff Query',
+            oldValue: 'QUERIED',
+            newValue: 'PENDING_QS_REVIEW',
+            reasonNote: reply + (file ? ' (replacement drawing attached)' : '')
+          });
+
+          state.m6ReplyModalId = null;
+          persistState();
+          notify(`↩ Reply sent — ${sub.drawingRef || 'drawing'} is back in the QS queue.`);
+          renderApp();
+        });
+
+        // PM signs off a drawing that both Engineer and QS signed off -> creates a Procurement package.
+        document.querySelectorAll('[data-m6-pm-signoff]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const project = getCurrentProject();
+            const sub = (project.drawingSubmissions || []).find((d) => d.id === btn.getAttribute('data-m6-pm-signoff'));
+            if (!sub || getM6Gate(sub).stage !== 'READY_FOR_PM') return;
+            if (!window.confirm(`Sign off ${sub.drawingRef || 'this drawing'} and send it to Procurement?`)) return;
+            sub.pmDecision = 'SIGNED_OFF';
+            sub.pmDecisionNote = '';
+            sub.pmDecidedAt = new Date().toISOString();
+            const pkg = createProcurementPackage(project, sub, false, '');
+            appendImmutableAuditEntry(project, {
+              projectSection: `Module 6 • ${sub.drawingRef || sub.id}`,
+              fieldChanged: 'PM Signed Off Drawing — Sent to Procurement',
+              oldValue: 'READY_FOR_PM',
+              newValue: `Procurement package ${pkg.packageRef}`,
+              reasonNote: 'Engineer and QS both signed off; PM signed off.'
+            });
+            persistState();
+            notify(`✅ ${sub.drawingRef || 'Drawing'} signed off — sent to Procurement as ${pkg.packageRef}.`);
+            renderApp();
+          });
+        });
+
+        // PM signs off despite a flag (reason required) -> Procurement package marked as overridden.
+        document.getElementById('m6ReferralForm')?.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const project = getCurrentProject();
+          const sub = (project.drawingSubmissions || []).find((d) => d.id === state.m6ReferralModalId);
+          if (!sub || sub.status !== 'RECONCILED') return;
+          const note = document.getElementById('m6ReferralNoteInput')?.value.trim() || '';
+          const flags = getM6Gate(sub).flags;
+          sub.pmDecision = 'OVERRIDDEN';
+          sub.pmDecisionNote = note;
+          sub.pmDecidedAt = new Date().toISOString();
+          const pkg = createProcurementPackage(project, sub, true, note);
+
+          appendImmutableAuditEntry(project, {
+            projectSection: `Module 6 • ${sub.drawingRef || sub.id}`,
+            fieldChanged: 'PM Signed Off Despite Flagged Issue(s) — Sent to Procurement',
+            oldValue: `FLAGGED (${flags.map((f) => f.by + ': ' + f.reason).join(' | ')})`,
+            newValue: `Procurement package ${pkg.packageRef}`,
+            reasonNote: note
+          });
+
+          state.m6ReferralModalId = null;
+          persistState();
+          notify(`✅ ${sub.drawingRef || 'Drawing'} signed off with your reason recorded — sent to Procurement as ${pkg.packageRef}.`);
+          renderApp();
+        });
+
+        // Return a flagged drawing to the contractor by email.
+        document.querySelectorAll('[data-m6-return]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.m6ReturnModalId = btn.getAttribute('data-m6-return');
+            renderApp();
+          });
+        });
+
+        document.getElementById('m6ReturnCopyBtn')?.addEventListener('click', async () => {
+          const body = document.getElementById('m6ReturnBodyInput')?.value || '';
+          try {
+            await navigator.clipboard.writeText(body);
+            notify('📋 Message copied.');
+          } catch (err) {
+            notify('⚠️ Could not copy automatically — select the text and copy it manually.');
+          }
+        });
+
+        document.getElementById('m6ReturnForm')?.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const project = getCurrentProject();
+          const sub = (project.drawingSubmissions || []).find((d) => d.id === state.m6ReturnModalId);
+          if (!sub) return;
+          const to = document.getElementById('m6ReturnToInput')?.value.trim() || '';
+          const subject = document.getElementById('m6ReturnSubjectInput')?.value.trim() || '';
+          const body = document.getElementById('m6ReturnBodyInput')?.value || '';
+          const flags = getM6Gate(sub).flags;
+
+          sub.pmDecision = 'RETURNED';
+          sub.pmDecisionNote = body;
+          sub.pmDecidedAt = new Date().toISOString();
+          sub.returnedTo = to;
+          sub.returnChannel = 'EMAIL';
+          project.contractorEmail = to;
+
+          appendImmutableAuditEntry(project, {
+            projectSection: `Module 6 • ${sub.drawingRef || sub.id}`,
+            fieldChanged: 'PM Returned Drawing to Contractor (Email)',
+            oldValue: `FLAGGED (${flags.map((f) => f.by + ': ' + f.reason).join(' | ')})`,
+            newValue: `RETURNED to ${to}`,
+            reasonNote: subject
+          });
+
+          state.m6ReturnModalId = null;
+          persistState();
+          // mailto cannot attach files and cannot confirm sending — the PM sends it from their own mail app.
+          const url = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body.slice(0, 1800))}`;
+          const a = document.createElement('a');
+          a.href = url;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          notify(`↩ ${sub.drawingRef || 'Drawing'} recorded as returned. Your email app should open — attach the drawing and press Send.`);
+          renderApp();
+        });
+      }
+
+      // =========================================================================
+      // MODULE 7: PROCUREMENT
+      // Receives drawings the PM has signed off (Engineer + QS signed off, or the PM
+      // signed off with a recorded reason despite a flag) and tracks each package
+      // from receipt through RFQ, quotes, supplier selection and PO to delivery.
+      // All amounts are entered by the Procurement Officer — nothing here is compared
+      // against or computed from the signed BQ.
+      // =========================================================================
+      const M7_STAGES = [
+        ['RECEIVED', 'Received from PM'],
+        ['RFQ_ISSUED', 'RFQ / tender issued'],
+        ['QUOTES_RECEIVED', 'Quotes received'],
+        ['EVALUATED', 'Supplier selected'],
+        ['PO_ISSUED', 'PO issued'],
+        ['DELIVERED', 'Delivered']
+      ];
+
+      function ensureModule7ProjectData(project) {
+        if (!project) return;
+        if (!Array.isArray(project.procurementPackages)) project.procurementPackages = [];
+      }
+
+      function computeModule7Summary(project) {
+        const pkgs = (project && project.procurementPackages) || [];
+        const receivedCount = pkgs.filter((p) => p.status === 'RECEIVED').length;
+        const activeCount = pkgs.filter((p) => ['RFQ_ISSUED', 'QUOTES_RECEIVED', 'EVALUATED', 'PO_ISSUED'].includes(p.status)).length;
+        const deliveredCount = pkgs.filter((p) => p.status === 'DELIVERED').length;
+        return { pkgs, receivedCount, activeCount, deliveredCount, totalCount: pkgs.length };
+      }
+
+      // Called when the PM signs a drawing off. Stores a reference to the drawing (not a copy of its
+      // PDF/image) so the file isn't duplicated in browser storage.
+      function createProcurementPackage(project, sub, overridden, pmNote) {
+        ensureModule7ProjectData(project);
+        const bq = getM6LinkedBqItem(project, sub);
+        const now = new Date().toISOString();
+        const pkg = {
+          id: `${project.id}-prc-${Date.now()}`,
+          packageRef: `PRC-${String(project.procurementPackages.length + 1).padStart(3, '0')}`,
+          drawingId: sub.id,
+          drawingRef: sub.drawingRef || '',
+          title: sub.title || '',
+          linkedSection: sub.linkedSection || '',
+          bqCode: (bq && bq.itemCode) || sub.linkedBqCode || '',
+          bqDescription: (bq && bq.description) || '',
+          unit: sub.reconciledUnit || (bq && bq.unit) || '',
+          qtyToProcure: sub.reconciledQty,
+          bqQty: bq ? bq.contractQty : null,
+          overridden: Boolean(overridden),
+          pmNote: pmNote || '',
+          engineerFlag: sub.engineerSignoff === 'ISSUES' ? sub.engineerIssueReason || '' : '',
+          qsFlag: sub.outcome === 'DIFFERS_FROM_BQ' ? sub.reconciledNote || '' : '',
+          status: 'RECEIVED',
+          receivedAt: now,
+          method: '',
+          rfqDate: '',
+          suppliersInvited: '',
+          quotes: [],
+          selectedQuoteId: '',
+          evaluationNote: '',
+          poNumber: '',
+          poDate: '',
+          poAmount: null,
+          deliveryDate: '',
+          deliveryRef: '',
+          history: [{ stage: 'RECEIVED', at: now, note: overridden ? 'Signed off by PM despite flagged issue(s)' : 'Signed off by Engineer, QS and PM' }]
+        };
+        project.procurementPackages.push(pkg);
+        sub.procurementPackageId = pkg.id;
+        sub.procurementPackageRef = pkg.packageRef;
+        return pkg;
+      }
+
+      function renderModule7ProcurementTab(project) {
+        ensureModule7ProjectData(project);
+        const m7 = computeModule7Summary(project);
+        const showCompleted = state.module7SubTab === 'completed';
+        const list = m7.pkgs
+          .filter((p) => (showCompleted ? p.status === 'DELIVERED' : p.status !== 'DELIVERED'))
+          .sort((a, b) => String(b.receivedAt || '').localeCompare(String(a.receivedAt || '')));
+
+        const stageIdx = (st) => M7_STAGES.findIndex((x) => x[0] === st);
+        const strip = (p) => `<div class="flex flex-wrap items-center gap-1 text-[10px] font-bold">${M7_STAGES.map((x, i) => {
+          const done = i < stageIdx(p.status);
+          const cur = i === stageIdx(p.status);
+          return `<span class="px-2 py-0.5 rounded border ${cur ? 'bg-indigo-500 text-slate-950 border-indigo-300' : done ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40' : 'bg-slate-900 text-slate-500 border-slate-700'}">${done ? '✓ ' : ''}${x[1]}</span>`;
+        }).join('')}</div>`;
+
+        const card = (p) => {
+          const drawing = (project.drawingSubmissions || []).find((d) => d.id === p.drawingId) || {};
+          const sel = (p.quotes || []).find((q) => q.id === p.selectedQuoteId);
+          return `
+            <div class="prom-subcard p-3.5 flex flex-col gap-2.5 border-l-4 ${p.status === 'RECEIVED' ? 'border-l-indigo-400' : p.status === 'DELIVERED' ? 'border-l-emerald-400' : 'border-l-amber-400'}">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div class="font-bold text-white text-xs"><span class="font-mono-num text-indigo-300">${escapeHTML(p.packageRef)}</span> — ${escapeHTML(p.drawingRef || '—')} — ${escapeHTML(p.title || '')}</div>
+                  <div class="text-[11px] text-slate-400">${escapeHTML(p.linkedSection || '—')}${p.bqCode ? ` [${escapeHTML(p.bqCode)}]` : ''}${p.bqDescription ? ` — ${escapeHTML(p.bqDescription)}` : ''}</div>
+                </div>
+                <span class="text-[10px] text-slate-400">Received ${escapeHTML((p.receivedAt || '').slice(0, 10))}</span>
+              </div>
+              ${strip(p)}
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <div class="bg-slate-950/60 border border-indigo-500/40 rounded-lg p-2"><div class="text-[10px] font-black uppercase text-indigo-300">Quantity to procure (QS-reconciled)</div><div class="font-mono-num text-white font-bold">${escapeHTML(String(p.qtyToProcure ?? '—'))} ${escapeHTML(p.unit || '')}</div></div>
+                <div class="bg-slate-950/60 border border-slate-700 rounded-lg p-2"><div class="text-[10px] font-black uppercase text-slate-400">BQ quantity (reference)</div><div class="font-mono-num text-white font-bold">${escapeHTML(String(p.bqQty ?? '—'))} ${escapeHTML(p.unit || '')}</div></div>
+              </div>
+              ${
+                p.overridden
+                  ? `<div class="text-xs bg-amber-950/30 border border-amber-500/40 rounded-lg p-2.5 flex flex-col gap-0.5">
+                      <div class="text-[10px] font-black uppercase text-amber-300">⚠ PM signed off despite flagged issue(s)</div>
+                      ${p.engineerFlag ? `<div><strong class="text-amber-200">Engineer flagged:</strong> ${escapeHTML(p.engineerFlag)}</div>` : ''}
+                      ${p.qsFlag ? `<div><strong class="text-amber-200">QS flagged:</strong> ${escapeHTML(p.qsFlag)}</div>` : ''}
+                      <div><strong class="text-amber-200">PM's reason:</strong> ${escapeHTML(p.pmNote || '')}</div>
+                    </div>`
+                  : ''
+              }
+              ${drawing.pdfDataUrl ? `<a href="${drawing.pdfDataUrl}" download="${escapeHTML((p.drawingRef || 'drawing') + '.pdf')}" class="self-start px-2.5 py-1 rounded-lg bg-rose-500/20 border border-rose-400/50 text-rose-200 text-[10px] font-black uppercase">📄 Open drawing PDF</a>` : drawing.imageDataUrl ? `<img src="${drawing.imageDataUrl}" alt="Drawing" class="max-h-40 w-auto rounded-lg border border-slate-700 object-contain bg-slate-950" />` : ''}
+
+              ${p.method ? `<div class="text-xs text-slate-300"><strong class="text-slate-400">Procurement method:</strong> ${escapeHTML(p.method)} • RFQ date ${escapeHTML(p.rfqDate || '—')}${p.suppliersInvited ? ` • Invited: ${escapeHTML(p.suppliersInvited)}` : ''}</div>` : ''}
+
+              ${
+                (p.quotes || []).length
+                  ? `<div class="overflow-x-auto"><table class="w-full text-[11px]"><thead><tr class="text-slate-400 text-left"><th class="py-1 pr-2">Supplier</th><th class="pr-2">Quote (JMD)</th><th class="pr-2">Valid until</th><th class="pr-2">Lead time</th><th>Note</th></tr></thead><tbody>
+                      ${p.quotes
+                        .map(
+                          (q) => `<tr class="border-t border-slate-800 ${q.id === p.selectedQuoteId ? 'text-emerald-300 font-bold' : 'text-slate-200'}"><td class="py-1 pr-2">${q.id === p.selectedQuoteId ? '✓ ' : ''}${escapeHTML(q.supplier)}</td><td class="pr-2 font-mono-num">${formatJMD(q.amount)}</td><td class="pr-2">${escapeHTML(q.validUntil || '—')}</td><td class="pr-2">${q.leadDays != null && q.leadDays !== '' ? escapeHTML(String(q.leadDays)) + ' days' : '—'}</td><td>${escapeHTML(q.note || '')}</td></tr>`
+                        )
+                        .join('')}
+                    </tbody></table></div>`
+                  : ''
+              }
+              ${p.evaluationNote ? `<div class="text-xs text-slate-300"><strong class="text-slate-400">Why ${sel ? escapeHTML(sel.supplier) : 'this supplier'} was selected:</strong> ${escapeHTML(p.evaluationNote)}</div>` : ''}
+              ${p.poNumber ? `<div class="text-xs text-slate-300"><strong class="text-slate-400">PO:</strong> <span class="font-mono-num">${escapeHTML(p.poNumber)}</span> • ${escapeHTML(p.poDate || '—')}${p.poAmount != null ? ` • ${formatJMD(p.poAmount)}` : ''}</div>` : ''}
+              ${p.deliveryDate ? `<div class="text-xs text-emerald-300"><strong>Delivered:</strong> ${escapeHTML(p.deliveryDate)}${p.deliveryRef ? ` • Delivery ref ${escapeHTML(p.deliveryRef)}` : ''}</div>` : ''}
+
+              <div class="flex flex-wrap justify-end gap-2 pt-1">
+                ${['RFQ_ISSUED', 'QUOTES_RECEIVED'].includes(p.status) ? `<button type="button" data-m7-quote="${escapeHTML(p.id)}" class="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-slate-100 text-[10px] font-black uppercase cursor-pointer">+ Add quote</button>` : ''}
+                ${
+                  p.status === 'DELIVERED'
+                    ? ''
+                    : `<button type="button" data-m7-advance="${escapeHTML(p.id)}" ${p.status === 'RFQ_ISSUED' ? 'disabled title="Add at least one quote first"' : ''} class="px-3 py-1.5 rounded-lg ${p.status === 'RFQ_ISSUED' ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : 'bg-indigo-500 hover:bg-indigo-400 text-slate-950 cursor-pointer'} text-[10px] font-black uppercase">${
+                        { RECEIVED: 'Issue RFQ / tender', QUOTES_RECEIVED: 'Evaluate & select supplier', EVALUATED: 'Issue purchase order', PO_ISSUED: 'Record delivery', RFQ_ISSUED: 'Waiting for quotes' }[p.status]
+                      }</button>`
+                }
+              </div>
+              <details class="text-[11px] text-slate-400"><summary class="cursor-pointer">History (${(p.history || []).length})</summary>
+                <div class="mt-1 flex flex-col gap-0.5">${(p.history || []).map((h) => `<div>${escapeHTML((h.at || '').slice(0, 10))} — ${escapeHTML((M7_STAGES.find((x) => x[0] === h.stage) || [0, h.stage])[1])}${h.note ? `: ${escapeHTML(h.note)}` : ''}</div>`).join('')}</div>
+              </details>
+            </div>`;
+        };
+
+        return `
+          <div class="flex flex-col gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div class="prom-card p-3.5 border-l-4 border-l-indigo-400"><div class="text-[10px] font-bold uppercase text-indigo-300">New from PM</div><div class="text-xl font-mono-num font-black text-white mt-1">${m7.receivedCount}</div></div>
+              <div class="prom-card p-3.5 border-l-4 border-l-amber-400"><div class="text-[10px] font-bold uppercase text-amber-300">In progress</div><div class="text-xl font-mono-num font-black text-white mt-1">${m7.activeCount}</div></div>
+              <div class="prom-card p-3.5 border-l-4 border-l-emerald-400"><div class="text-[10px] font-bold uppercase text-emerald-300">Delivered</div><div class="text-xl font-mono-num font-black text-white mt-1">${m7.deliveredCount}</div></div>
+            </div>
+            <div class="prom-card p-3 flex flex-wrap items-center gap-1.5">
+              <button type="button" data-m7-subtab="active" class="px-3 py-1.5 rounded-lg text-xs font-black uppercase cursor-pointer ${!showCompleted ? 'bg-indigo-500 text-slate-950' : 'bg-slate-900 text-slate-300 hover:bg-slate-800'}">Active packages (${m7.receivedCount + m7.activeCount})</button>
+              <button type="button" data-m7-subtab="completed" class="px-3 py-1.5 rounded-lg text-xs font-black uppercase cursor-pointer ${showCompleted ? 'bg-indigo-500 text-slate-950' : 'bg-slate-900 text-slate-300 hover:bg-slate-800'}">Delivered (${m7.deliveredCount})</button>
+            </div>
+            <div class="prom-card p-4 flex flex-col gap-3">
+              <div class="pb-2 border-b border-slate-800">
+                <h3 class="text-sm font-black uppercase text-white">${showCompleted ? 'Delivered packages' : 'Procurement packages'}</h3>
+                <p class="text-xs text-slate-400">Packages arrive here when the PM signs off a drawing in Module 6. Work each one through RFQ, quotes, supplier selection, PO and delivery — every step is time-stamped and written to the audit trail.</p>
+              </div>
+              ${list.length === 0 ? `<p class="text-xs text-slate-500">${showCompleted ? 'Nothing delivered yet.' : 'No packages yet. They appear after the PM signs off a drawing.'}</p>` : list.map(card).join('')}
+            </div>
+          </div>`;
+      }
+
+      function renderM7Modals(project) {
+        ensureModule7ProjectData(project);
+        let html = '';
+        const quotePkg = state.m7QuoteModalId ? project.procurementPackages.find((p) => p.id === state.m7QuoteModalId) : null;
+        if (quotePkg) {
+          html += `
+            <div class="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+              <div class="prom-card max-w-md w-full p-5 border-indigo-400/60 flex flex-col gap-3">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                  <span class="text-xs font-black uppercase text-indigo-300">+ Add Supplier Quote — ${escapeHTML(quotePkg.packageRef)}</span>
+                  <button type="button" data-close-m7-modal="m7QuoteModalId" class="text-slate-400 hover:text-white text-sm font-bold cursor-pointer">✕</button>
+                </div>
+                <form id="m7QuoteForm" class="flex flex-col gap-3 text-xs">
+                  <div><label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Supplier</label><input type="text" id="m7QuoteSupplier" required class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" /></div>
+                  <div class="grid grid-cols-2 gap-2">
+                    <div><label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Quote amount (JMD)</label><input type="number" step="any" min="0" id="m7QuoteAmount" required class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono-num text-white" /></div>
+                    <div><label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Lead time (days)</label><input type="number" min="0" id="m7QuoteLead" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono-num text-white" /></div>
+                  </div>
+                  <div><label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Quote valid until</label><input type="date" id="m7QuoteValid" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" /></div>
+                  <div><label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Note</label><textarea id="m7QuoteNote" rows="2" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white"></textarea></div>
+                  <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+                    <button type="button" data-close-m7-modal="m7QuoteModalId" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 font-bold cursor-pointer">Cancel</button>
+                    <button type="submit" class="px-4 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-slate-950 font-black uppercase cursor-pointer">Save quote</button>
+                  </div>
+                </form>
+              </div>
+            </div>`;
+        }
+
+        const advPkg = state.m7AdvanceModalId ? project.procurementPackages.find((p) => p.id === state.m7AdvanceModalId) : null;
+        if (advPkg) {
+          const today = new Date().toISOString().slice(0, 10);
+          const st = advPkg.status;
+          const sel = (advPkg.quotes || []).find((q) => q.id === advPkg.selectedQuoteId);
+          const title = { RECEIVED: 'Issue RFQ / Tender', QUOTES_RECEIVED: 'Evaluate & Select Supplier', EVALUATED: 'Issue Purchase Order', PO_ISSUED: 'Record Delivery' }[st];
+          const fields = {
+            RECEIVED: `
+              <div><label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Procurement method</label>
+                <select id="m7AdvMethod" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white"><option>Request for quotations</option><option>Selective tender</option><option>Open tender</option><option>Sole source (justify in note)</option></select></div>
+              <div><label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">RFQ / tender issue date</label><input type="date" id="m7AdvDate" value="${today}" required class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" /></div>
+              <div><label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Suppliers invited</label><input type="text" id="m7AdvText" placeholder="e.g., ABC Hardware, XYZ Building Supplies" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" /></div>`,
+            QUOTES_RECEIVED: `
+              <div><label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Selected supplier / quote</label>
+                <select id="m7AdvQuote" required class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white">${(advPkg.quotes || []).map((q) => `<option value="${escapeHTML(q.id)}">${escapeHTML(q.supplier)} — ${formatJMD(q.amount)}</option>`).join('')}</select></div>
+              <div><label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Evaluation rationale (required — kept for audit)</label><textarea id="m7AdvNote" rows="3" required placeholder="Why this supplier: price, lead time, compliance with spec..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white"></textarea></div>`,
+            EVALUATED: `
+              <div class="grid grid-cols-2 gap-2">
+                <div><label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">PO number</label><input type="text" id="m7AdvRef" required class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono-num text-white" /></div>
+                <div><label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">PO date</label><input type="date" id="m7AdvDate" value="${today}" required class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" /></div>
+              </div>
+              <div><label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">PO amount (JMD)</label><input type="number" step="any" min="0" id="m7AdvAmount" required value="${sel ? sel.amount : ''}" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono-num text-white" /></div>
+              <div><label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Note</label><textarea id="m7AdvNote" rows="2" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white"></textarea></div>`,
+            PO_ISSUED: `
+              <div class="grid grid-cols-2 gap-2">
+                <div><label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Delivery date</label><input type="date" id="m7AdvDate" value="${today}" required class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" /></div>
+                <div><label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Delivery note ref</label><input type="text" id="m7AdvRef" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono-num text-white" /></div>
+              </div>
+              <div><label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Note</label><textarea id="m7AdvNote" rows="2" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white"></textarea></div>`
+          }[st];
+          if (fields) {
+            html += `
+              <div class="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+                <div class="prom-card max-w-md w-full p-5 border-indigo-400/60 flex flex-col gap-3">
+                  <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                    <span class="text-xs font-black uppercase text-indigo-300">${title} — ${escapeHTML(advPkg.packageRef)}</span>
+                    <button type="button" data-close-m7-modal="m7AdvanceModalId" class="text-slate-400 hover:text-white text-sm font-bold cursor-pointer">✕</button>
+                  </div>
+                  <form id="m7AdvanceForm" class="flex flex-col gap-3 text-xs">
+                    ${fields}
+                    <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+                      <button type="button" data-close-m7-modal="m7AdvanceModalId" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 font-bold cursor-pointer">Cancel</button>
+                      <button type="submit" class="px-4 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-slate-950 font-black uppercase cursor-pointer">Confirm</button>
+                    </div>
+                  </form>
+                </div>
+              </div>`;
+          }
+        }
+        return html;
+      }
+
+      function bindModule7Events() {
+        document.querySelectorAll('[data-m7-subtab]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.module7SubTab = btn.getAttribute('data-m7-subtab');
+            renderApp();
+          });
+        });
+        document.querySelectorAll('[data-close-m7-modal]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state[btn.getAttribute('data-close-m7-modal')] = null;
+            renderApp();
+          });
+        });
+        document.querySelectorAll('[data-m7-quote]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.m7QuoteModalId = btn.getAttribute('data-m7-quote');
+            renderApp();
+          });
+        });
+        document.querySelectorAll('[data-m7-advance]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (btn.disabled) return;
+            state.m7AdvanceModalId = btn.getAttribute('data-m7-advance');
+            renderApp();
+          });
+        });
+
+        document.getElementById('m7QuoteForm')?.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const project = getCurrentProject();
+          const pkg = (project.procurementPackages || []).find((p) => p.id === state.m7QuoteModalId);
+          if (!pkg) return;
+          const q = {
+            id: `q-${Date.now()}`,
+            supplier: document.getElementById('m7QuoteSupplier')?.value.trim() || '',
+            amount: Number(document.getElementById('m7QuoteAmount')?.value || 0),
+            validUntil: document.getElementById('m7QuoteValid')?.value || '',
+            leadDays: document.getElementById('m7QuoteLead')?.value || '',
+            note: document.getElementById('m7QuoteNote')?.value.trim() || '',
+            at: new Date().toISOString()
           };
-          project.drawingSubmissions.push(entry);
-
-          appendImmutableAuditEntry(project, {
-            projectSection: `Module 6 • ${entry.drawingRef || entry.id}`,
-            fieldChanged: 'Drawing Submitted for QS Takeoff Review',
-            oldValue: '—',
-            newValue: `Submitted by ${entry.uploadedBy} for section "${entry.linkedSection}"`,
-            reasonNote: entry.note || 'Drawing submitted for QS reconciliation.'
-          });
-
-          state.m6DrawingModal = false;
-          const saved = persistState();
-          if (!saved) {
-            notify(`⚠️ Saved locally, but this device's storage is full/nearly full — the drawing may not have persisted. Consider removing older large attachments or exporting projects.`);
+          pkg.quotes.push(q);
+          if (pkg.status === 'RFQ_ISSUED') {
+            pkg.status = 'QUOTES_RECEIVED';
+            pkg.history.push({ stage: 'QUOTES_RECEIVED', at: q.at, note: `First quote received (${q.supplier})` });
           }
-          notify(`📐 Drawing ${entry.drawingRef || ''} submitted to QS for reconciliation.`);
+          appendImmutableAuditEntry(project, {
+            projectSection: `Module 7 • ${pkg.packageRef}`,
+            fieldChanged: 'Supplier Quote Recorded',
+            oldValue: '—',
+            newValue: `${q.supplier}: ${formatJMD(q.amount)}`,
+            reasonNote: q.note || 'Quote recorded by Procurement.'
+          });
+          state.m7QuoteModalId = null;
+          persistState();
+          notify(`💬 Quote from ${q.supplier} recorded for ${pkg.packageRef}.`);
           renderApp();
         });
 
-        document.getElementById('m6ReconcileForm')?.addEventListener('submit', (e) => {
+        document.getElementById('m7AdvanceForm')?.addEventListener('submit', (e) => {
           e.preventDefault();
           const project = getCurrentProject();
-          const sub = (project.drawingSubmissions || []).find((d) => d.id === state.m6ReconcileModalId);
-          if (!sub) return;
-
-          const qty = document.getElementById('m6ReconcileQtyInput')?.value;
-          const unit = document.getElementById('m6ReconcileUnitInput')?.value.trim() || '';
-          const note = document.getElementById('m6ReconcileNoteInput')?.value.trim() || '';
-          const by = document.getElementById('m6ReconcileByInput')?.value.trim() || '';
+          const pkg = (project.procurementPackages || []).find((p) => p.id === state.m7AdvanceModalId);
+          if (!pkg) return;
+          const val = (id) => document.getElementById(id)?.value.trim() || '';
           const now = new Date().toISOString();
+          const from = pkg.status;
+          let note = val('m7AdvNote');
+          let nextStatus = '';
+          let auditField = '';
+          let auditNew = '';
 
-          sub.status = 'RECONCILED';
-          sub.reconciledQty = Number(qty);
-          sub.reconciledUnit = unit;
-          sub.reconciledNote = note;
-          sub.reconciledBy = by;
-          sub.reconciledAt = now;
+          if (from === 'RECEIVED') {
+            pkg.method = val('m7AdvMethod');
+            pkg.rfqDate = val('m7AdvDate');
+            pkg.suppliersInvited = val('m7AdvText');
+            nextStatus = 'RFQ_ISSUED';
+            auditField = 'RFQ / Tender Issued';
+            auditNew = `${pkg.method} on ${pkg.rfqDate}`;
+            note = `${pkg.method}${pkg.suppliersInvited ? ' — invited: ' + pkg.suppliersInvited : ''}`;
+          } else if (from === 'QUOTES_RECEIVED') {
+            const qid = val('m7AdvQuote');
+            const q = (pkg.quotes || []).find((x) => x.id === qid);
+            if (!q || !note) return;
+            pkg.selectedQuoteId = qid;
+            pkg.evaluationNote = note;
+            nextStatus = 'EVALUATED';
+            auditField = 'Supplier Selected';
+            auditNew = `${q.supplier}: ${formatJMD(q.amount)}`;
+          } else if (from === 'EVALUATED') {
+            pkg.poNumber = val('m7AdvRef');
+            pkg.poDate = val('m7AdvDate');
+            pkg.poAmount = Number(val('m7AdvAmount') || 0);
+            nextStatus = 'PO_ISSUED';
+            auditField = 'Purchase Order Issued';
+            auditNew = `PO ${pkg.poNumber} for ${formatJMD(pkg.poAmount)}`;
+          } else if (from === 'PO_ISSUED') {
+            pkg.deliveryDate = val('m7AdvDate');
+            pkg.deliveryRef = val('m7AdvRef');
+            nextStatus = 'DELIVERED';
+            auditField = 'Delivery Recorded';
+            auditNew = `Delivered ${pkg.deliveryDate}${pkg.deliveryRef ? ' (ref ' + pkg.deliveryRef + ')' : ''}`;
+          } else {
+            return;
+          }
 
+          pkg.status = nextStatus;
+          pkg.history.push({ stage: nextStatus, at: now, note });
           appendImmutableAuditEntry(project, {
-            projectSection: `Module 6 • ${sub.drawingRef || sub.id}`,
-            fieldChanged: 'Takeoff Quantity Reconciled',
-            oldValue: 'PENDING_QS_REVIEW',
-            newValue: `${qty} ${unit} (by ${by})`,
-            reasonNote: note || `QS reconciled the takeoff quantity against drawing ${sub.drawingRef || sub.id}.`
+            projectSection: `Module 7 • ${pkg.packageRef}`,
+            fieldChanged: auditField,
+            oldValue: from,
+            newValue: auditNew,
+            reasonNote: note || auditField
           });
-
-          state.m6ReconcileModalId = null;
+          state.m7AdvanceModalId = null;
           persistState();
-          notify(`✅ ${sub.drawingRef || 'Drawing'} reconciled: ${qty} ${unit}`);
-          renderApp();
-        });
-
-        document.getElementById('m6QueryForm')?.addEventListener('submit', (e) => {
-          e.preventDefault();
-          const project = getCurrentProject();
-          const sub = (project.drawingSubmissions || []).find((d) => d.id === state.m6QueryModalId);
-          if (!sub) return;
-
-          const queryNote = document.getElementById('m6QueryNoteInput')?.value.trim() || '';
-          sub.status = 'QUERIED';
-          sub.queryNote = queryNote;
-
-          appendImmutableAuditEntry(project, {
-            projectSection: `Module 6 • ${sub.drawingRef || sub.id}`,
-            fieldChanged: 'Takeoff Query Sent to Engineer',
-            oldValue: 'PENDING_QS_REVIEW',
-            newValue: 'QUERIED',
-            reasonNote: queryNote
-          });
-
-          state.m6QueryModalId = null;
-          persistState();
-          notify(`❓ Query sent back to Engineer for ${sub.drawingRef || 'drawing'}.`);
+          notify(`✅ ${pkg.packageRef}: ${auditField}.`);
           renderApp();
         });
       }
@@ -11070,7 +11998,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
       const THEME_KEY = 'prometheus_theme';
-      const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6' };
+      const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       function getSavedTheme() {
         try { return localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark'; } catch (err) { return 'dark'; }
       }
@@ -11128,7 +12056,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         const isPre = mode === 'pre' || mode === 'pre-first' || mode === 'bye';
         const hour = new Date().getHours();
         const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-        const roleLabel = role === 'QS' ? 'Quantity Surveyor' : role === 'ENGINEER' ? 'Project Engineer' : null;
+        const roleLabel = role === 'QS' ? 'Quantity Surveyor' : role === 'ENGINEER' ? 'Project Engineer' : role === 'PROCUREMENT' ? 'Procurement Officer' : null;
         const COPY = {
           pre: { sign: 'Welcome', line: 'Please sign in to continue.', btn: 'Continue ›' },
           'pre-first': { sign: 'Welcome', line: "Let's set up your secure workspace.", btn: 'Get started ›' },
@@ -11141,6 +12069,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         el.id = 'prometheusSplash';
         if (role === 'QS') el.classList.add('psp-role-qs');
         else if (role === 'ENGINEER') el.classList.add('psp-role-engineer');
+        else if (role === 'PROCUREMENT') el.classList.add('psp-role-procurement');
         el.setAttribute('role', 'dialog');
         el.setAttribute('aria-label', `PROMETHEUS — ${COPY.sign}`);
         el.innerHTML = `
@@ -11284,6 +12213,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           ensureModule3ProjectData(project);
           ensureModule4ProjectData(project);
           ensureModule5ProjectData(project);
+          ensureModule7ProjectData(project);
         } else {
           // No projects at all (e.g. the last one was just deleted) — always fall back to Home,
           // which renders a proper empty-portfolio state instead of crashing on a missing project.
@@ -11299,14 +12229,18 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         } else if (project && state.security.currentRole === 'ENGINEER') {
           const engineerAllowed = ['home', 'project_home', 'bq_baseline', 'pre_audit', 'revisions', 'audit_trail', 'module4_field_ops', 'module6_qs_eng'];
           if (!engineerAllowed.includes(state.activeTab)) state.activeTab = 'module6_qs_eng';
+        } else if (project && state.security.currentRole === 'PROCUREMENT') {
+          const procAllowed = ['home', 'project_home', 'bq_baseline', 'pre_audit', 'revisions', 'audit_trail', 'module7_procurement'];
+          if (!procAllowed.includes(state.activeTab)) state.activeTab = 'module7_procurement';
         }
 
         let mainPanelHtml = '';
         const __bqSubNav = BQ_TAB_GROUP.includes(state.activeTab) ? renderBqSubNav(project) : '';
+        const __restrictedRole = ['QS', 'ENGINEER', 'PROCUREMENT'].includes(state.security.currentRole);
         if (state.activeTab === 'home') {
-          mainPanelHtml = renderPortfolioHome();
+          mainPanelHtml = __restrictedRole ? renderRoleProjectList() : renderPortfolioHome();
         } else if (state.activeTab === 'project_home') {
-          mainPanelHtml = renderHomeTab(project);
+          mainPanelHtml = __restrictedRole ? renderRoleHome(project) : renderHomeTab(project);
         } else if (state.activeTab === 'pre_audit') {
           mainPanelHtml = renderForensicPreAuditTab(project);
         } else if (state.activeTab === 'revisions') {
@@ -11325,6 +12259,8 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           mainPanelHtml = renderModule5ExecutiveTab(project);
         } else if (state.activeTab === 'module6_qs_eng') {
           mainPanelHtml = renderModule6QsEngTab(project);
+        } else if (state.activeTab === 'module7_procurement') {
+          mainPanelHtml = renderModule7ProcurementTab(project);
         } else {
           mainPanelHtml = renderBqBaselineTab(project);
         }
@@ -11365,6 +12301,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           ${renderM4Modals(project)}
           ${renderM5Modals()}
           ${renderM6Modals(project)}
+          ${renderM7Modals(project)}
         `;
 
         bindEvents();
@@ -11469,6 +12406,25 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           cloudPull();
         });
 
+        document.getElementById('procurementLoginForm')?.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const pass = document.getElementById('procurementLoginPasswordInput')?.value || '';
+          const errEl = document.getElementById('accessGateErrorText');
+          const enteredHash = await sha256Hex(pass);
+          if (!state.security.procurementPasswordHash || enteredHash !== state.security.procurementPasswordHash) {
+            if (errEl) {
+              errEl.textContent = 'Invalid Procurement Officer access password.';
+              errEl.classList.remove('hidden');
+            }
+            return;
+          }
+          state.security.isAuthenticated = true;
+          state.security.currentRole = 'PROCUREMENT';
+          state.activeTab = 'module7_procurement';
+          renderApp();
+          cloudPull();
+        });
+
         // Forgot password: reset PM password using the Admin PIN
         document.getElementById('resetPmPasswordForm')?.addEventListener('submit', async (e) => {
           e.preventDefault();
@@ -11503,6 +12459,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             adminPinHash: '',
             qsPasswordHash: '',
             engineerPasswordHash: '',
+            procurementPasswordHash: '',
             currentRole: null,
             adminUnlockedUntil: 0
           };
@@ -11526,6 +12483,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             state.activeTab = tab;
             if (sub && tab === 'module2_claims') state.module2SubTab = sub;
             if (sub && tab === 'module4_field_ops') state.module4SubTab = sub;
+            if (sub && tab === 'module6_qs_eng') state.module6SubTab = sub;
             renderApp();
             window.scrollTo(0, 0);
           });
@@ -11752,6 +12710,20 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           state.security.engineerPasswordHash = await sha256Hex(pass);
           persistState();
           notify('✅ Site Engineer access password set');
+          renderApp();
+        });
+
+        document.getElementById('setProcurementPasswordForm')?.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const pass = document.getElementById('newProcurementPasswordInput')?.value || '';
+          const confirm = document.getElementById('newProcurementPasswordConfirmInput')?.value || '';
+          if (pass !== confirm) {
+            notify('⚠️ Procurement access password confirmation does not match.');
+            return;
+          }
+          state.security.procurementPasswordHash = await sha256Hex(pass);
+          persistState();
+          notify('✅ Procurement Officer access password set');
           renderApp();
         });
 
@@ -12635,6 +13607,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         bindModule4Events();
         bindModule5Events();
         bindModule6Events();
+        bindModule7Events();
       }
 
       function bindModule5Events() {
