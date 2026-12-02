@@ -6019,16 +6019,6 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         return `<img src="${PROMETHEUS_LOGO_DATA_URI}" width="${px}" height="${px}" alt="PROMETHEUS logo" style="flex:none;border-radius:6px;object-fit:cover;box-shadow:0 0 0 1px rgba(255,255,255,0.08)" />`;
       }
 
-      function gateNameField() {
-        return `<div>
-          <label class="block text-[11px] font-bold uppercase text-slate-300 mb-1">Your name</label>
-          <input type="text" id="gateUserNameInput" required maxlength="60" autocomplete="name" value="${escapeHTML(getRoleUserName())}" placeholder="e.g. Marcia Brown" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white outline-none focus:border-emerald-400" />
-        </div>`;
-      }
-      function captureGateName() {
-        const v = (document.getElementById('gateUserNameInput')?.value || '').trim().replace(/\s+/g, ' ').slice(0, 60);
-        try { if (v) localStorage.setItem('prom_role_user_name', v); } catch (e) { /* ignore */ }
-      }
       function renderAccessGateScreen() {
         const isFirstRun = !state.security.isInitialized;
         return `
@@ -6084,7 +6074,6 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                       }
                       return `
                         <form id="${formId}" class="flex flex-col gap-3">
-                          ${gateNameField()}
                           <div>
                             <label class="block text-[11px] font-bold uppercase text-slate-300 mb-1">${roleLabel} Access Password</label>
                             <input type="password" id="${inputId}" required placeholder="Enter ${roleLabel} access password..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-400" />
@@ -6108,7 +6097,6 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   <div>2. <strong>Master Access Password</strong> — unlocks every protected area: baseline locks, BQ edits, deletions, claim approval and deletion, overrides, and security settings. Keep it private; it is asked for again whenever one of those actions is used.</div>
                 </div>
                 <form id="firstRunSetupForm" class="flex flex-col gap-3">
-                  ${gateNameField()}
                   <div>
                     <label class="block text-[11px] font-bold uppercase text-slate-300 mb-1">1. PM Session Password (min 4 characters)</label>
                     <input type="password" id="setupPmPasswordInput" required minlength="4" placeholder="Create PM session password..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white outline-none focus:border-emerald-400" />
@@ -6133,7 +6121,6 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               `
                   : `
                 <form id="standardPmLoginForm" class="flex flex-col gap-3">
-                  ${gateNameField()}
                   <div>
                     <label class="block text-[11px] font-bold uppercase text-slate-300 mb-1">Standard PM Session Password</label>
                     <input type="password" id="loginPmPasswordInput" required placeholder="Enter PM session password..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-400" />
@@ -6212,14 +6199,12 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                       </span>
                       ${
                         state.security.currentRole === 'QS'
-                          ? `<span class="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-[9px] font-mono-num font-black text-cyan-300 uppercase tracking-wider">👷 QS SESSION${getRoleUserName() ? ' · ' + escapeHTML(getRoleUserName()) : ''}</span>`
+                          ? `<span class="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-[9px] font-mono-num font-black text-cyan-300 uppercase tracking-wider">👷 QS SESSION</span>`
                           : state.security.currentRole === 'ENGINEER'
-                            ? `<span class="px-1.5 py-0.5 rounded bg-teal-500/20 border border-teal-400/50 text-[9px] font-mono-num font-black text-teal-300 uppercase tracking-wider">📐 ENGINEER SESSION${getRoleUserName() ? ' · ' + escapeHTML(getRoleUserName()) : ''}</span>`
+                            ? `<span class="px-1.5 py-0.5 rounded bg-teal-500/20 border border-teal-400/50 text-[9px] font-mono-num font-black text-teal-300 uppercase tracking-wider">📐 ENGINEER SESSION</span>`
                             : state.security.currentRole === 'PROCUREMENT'
-                              ? `<span class="px-1.5 py-0.5 rounded bg-indigo-500/20 border border-indigo-400/50 text-[9px] font-mono-num font-black text-indigo-300 uppercase tracking-wider">🧾 PROCUREMENT SESSION${getRoleUserName() ? ' · ' + escapeHTML(getRoleUserName()) : ''}</span>`
-                              : state.security.currentRole === 'PM' && getRoleUserName()
-                                ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-[9px] font-mono-num font-black text-emerald-300 uppercase tracking-wider">🏗 PM SESSION${getRoleUserName() ? ' · ' + escapeHTML(getRoleUserName()) : ''}</span>`
-                                : ''
+                              ? `<span class="px-1.5 py-0.5 rounded bg-indigo-500/20 border border-indigo-400/50 text-[9px] font-mono-num font-black text-indigo-300 uppercase tracking-wider">🧾 PROCUREMENT SESSION</span>`
+                              : ''
                       }
                     </div>
                   </div>
@@ -11486,7 +11471,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   </div>
                   <div>
                     <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Submitted By (Engineer)</label>
-                    <input type="text" id="m6DrawingEngineerInput" required value="${escapeHTML(getRoleUserName())}" placeholder="e.g., Site Engineer" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
+                    <input type="text" id="m6DrawingEngineerInput" required placeholder="e.g., Site Engineer" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
                   </div>
                   <div>
                     <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Note to QS (what to check / why)</label>
@@ -11589,7 +11574,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   </div>
                   <div>
                     <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Reconciled By (QS)</label>
-                    <input type="text" id="m6ReconcileByInput" required value="${escapeHTML(getRoleUserName())}" placeholder="e.g., Quantity Surveyor" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
+                    <input type="text" id="m6ReconcileByInput" required placeholder="e.g., Quantity Surveyor" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
                   </div>
                   <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
                     <button type="button" data-close-m6-modal="m6ReconcileModalId" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 font-bold cursor-pointer">Cancel</button>
@@ -12811,7 +12796,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
               <form id="qsDecisionForm" class="flex flex-col gap-3 text-xs">
                 <div>
                   <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Reviewed by</label>
-                  <input type="text" id="qsDecisionBy" required value="${escapeHTML(getRoleUserName())}" placeholder="e.g., Quantity Surveyor" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
+                  <input type="text" id="qsDecisionBy" required placeholder="e.g., Quantity Surveyor" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
                 </div>
                 <div>
                   <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">${cfg.label}</label>
@@ -13011,12 +12996,11 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         const hour = new Date().getHours();
         const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
         const roleLabel = role === 'PM' ? 'Project Manager' : role === 'QS' ? 'Quantity Surveyor' : role === 'ENGINEER' ? 'Project Engineer' : role === 'PROCUREMENT' ? 'Procurement Officer' : null;
-        const userName = (mode === 'post' || mode === 'post-first') && role ? escapeHTML(getRoleUserName()) : '';
         const COPY = {
           pre: { sign: 'Welcome', line: 'Please sign in to continue.', btn: 'Continue ›' },
           'pre-first': { sign: 'Welcome', line: "Let's set up your secure workspace.", btn: 'Get started ›' },
-          post: { sign: userName ? `Welcome, ${userName}` : roleLabel ? `Welcome, ${roleLabel}` : 'Welcome back', line: `${userName && roleLabel ? roleLabel + ' — ' : ''}${greeting} — let's get building.`, btn: 'Enter ›' },
-          'post-first': { sign: userName ? `Welcome, ${userName}` : roleLabel ? `Welcome, ${roleLabel}` : 'All set', line: `${userName && roleLabel ? roleLabel + ' — ' : ''}Your workspace is ready.`, btn: 'Enter ›' },
+          post: { sign: roleLabel ? `Welcome, ${roleLabel}` : 'Welcome back', line: `${greeting} — let's get building.`, btn: 'Enter ›' },
+          'post-first': { sign: roleLabel ? `Welcome, ${roleLabel}` : 'All set', line: 'Your workspace is ready.', btn: 'Enter ›' },
           bye: { sign: 'Goodbye', line: 'You have been logged out.', btn: 'Back to sign in ›' }
         }[mode] || { sign: 'Welcome', line: '', btn: 'Enter ›' };
         const letters = 'PROMETHEUS'.split('').map((ch, i) => `<span style="animation-delay:${(1.6 + i * 0.09).toFixed(2)}s">${ch}</span>`).join('');
@@ -13036,7 +13020,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           </div>
           <div class="psp-word" aria-label="PROMETHEUS">${letters}</div>
           <div class="psp-tag">Construction Control Platform</div>
-          <div class="psp-sign"><b${userName.length > 12 ? ' style="font-size:clamp(15px,2.6vw,26px);letter-spacing:.14em;text-indent:.14em"' : ''}>${COPY.sign}</b></div>
+          <div class="psp-sign"><b>${COPY.sign}</b></div>
           <div class="psp-greet">${COPY.line}</div>
           <div class="psp-bar"><i></i></div>
           <button type="button" class="psp-enter" id="pspEnterBtn">${COPY.btn}</button>`;
@@ -13294,7 +13278,6 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           state.security.pmPasswordHash = await sha256Hex(pmPass);
           state.security.adminPinHash = await sha256Hex(adminPin);
           state.security.isInitialized = true;
-          captureGateName();
           state.security.isAuthenticated = true;
           state.security.currentRole = 'PM';
           persistState();
@@ -13317,7 +13300,6 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             return;
           }
 
-          captureGateName();
           state.security.isAuthenticated = true;
           state.security.currentRole = 'PM';
           renderApp();
@@ -13344,7 +13326,6 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             }
             return;
           }
-          captureGateName();
           state.security.isAuthenticated = true;
           state.security.currentRole = 'QS';
           state.activeTab = 'module6_qs_eng';
@@ -13365,7 +13346,6 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             }
             return;
           }
-          captureGateName();
           state.security.isAuthenticated = true;
           state.security.currentRole = 'ENGINEER';
           state.activeTab = 'module6_qs_eng';
@@ -13386,7 +13366,6 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             }
             return;
           }
-          captureGateName();
           state.security.isAuthenticated = true;
           state.security.currentRole = 'PROCUREMENT';
           state.activeTab = 'module7_procurement';
