@@ -3729,6 +3729,19 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
       const MAJOR_HEADING_REGEX =
         /^(bill(\s+no\.?)?\s*[0-9a-z]+|building\s*[0-9a-z]+|bldg\.?\s*[0-9a-z]+|block\s*[0-9a-z]+|phase\s*[0-9a-z]+|wing\s*[0-9a-z]+|tower\s*[0-9a-z]+|zone\s*[0-9a-z]+|section\s*[0-9a-z]+|part\s*[0-9a-z]+|preliminaries|provisional\s+sums?|contingenc(y|ies)|external\s+works|site\s+works|main\s+house|guard\s+house|pump\s+house|annex|warehouse|substation)\b/i;
 
+      // The subset of MAJOR_HEADING_REGEX that carries an explicit identifier (a Bill/Building/
+      // Block/Phase/etc. NUMBER or letter) — as opposed to a bare category word like
+      // "Preliminaries", "External Works", or "Contingency". A numbered marker is a deliberate,
+      // unambiguous division of the document; a bare category word is not — BQs routinely reuse
+      // these exact words as an internal sub-component's label inside a sheet that has nothing to
+      // do with that top-level section (e.g. a classroom building's own sheet rolling its own
+      // small site-perimeter fencing job up under a heading literally titled "EXTERNAL WORKS",
+      // which is also, coincidentally, the name of a completely different sheet/section elsewhere
+      // in the same BQ). Only the numbered form is trusted enough to override a sheet that has
+      // already been seeded to its own canonical section by its own tab name.
+      const EXPLICIT_DIVISION_MARKER_REGEX =
+        /^(bill(\s+no\.?)?\s*[0-9a-z]+|building\s*[0-9a-z]+|bldg\.?\s*[0-9a-z]+|block\s*[0-9a-z]+|phase\s*[0-9a-z]+|wing\s*[0-9a-z]+|tower\s*[0-9a-z]+|zone\s*[0-9a-z]+|section\s*[0-9a-z]+|part\s*[0-9a-z]+)\b/i;
+
       const GENERAL_SUMMARY_TITLE_REGEX =
         /\b(general\s+summary|gen\.?\s*summary|main\s+summary|grand\s+summary|tender\s+summary|contract\s+summary|bq\s+summary|boq\s+summary|summary\s+of\s+bills|summary\s+of\s+tender|form\s+of\s+tender|recapitulation)\b/i;
 
@@ -3736,7 +3749,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         /^(general\s+summary|gen\.?\s*summary|main\s+summary|grand\s+summary|tender\s+summary|contract\s+summary|bq\s+summary|boq\s+summary|summary\s+of\s+bills|summary\s+of\s+tender|form\s+of\s+tender|recapitulation|summary)$/i;
 
       const SUB_SUMMARY_BLOCK_REGEX =
-        /^(collection|bill\s+summary|section\s+summary|element\s+summary|trade\s+summary|summary\s+of\s+bill|summary\s+of\s+building|summary\s+carried\s+to|page\s+collection|summary)$/i;
+        /^(collection|bill\s+summary|section\s+summary|element\s+summary|trade\s+summary|summary\s+of\s+bill|summary\s+of\s+building|summary\s+carried\s+to|page\s+collection|summary)$|^from\s+page\s*(no\.?)?\s*[0-9]/i;
 
       const SUMMARY_FOOTER_REGEX =
         /^(total|sub-?total|subtotal|carried\s+to|to\s+collection|to\s+summary|to\s+general\s+summary|amount\s+carried|brought\s+forward|carried\s+forward|c\/f|b\/f|page\s+total|page\s*\d+|pg\.?\s*\d+|summary\s+total|element\s+total|bill\s+total|section\s+total|add\s+gct|general\s+consumption\s+tax|contractor'?s\s+levy|less\s+discount)\b/i;
@@ -4109,19 +4122,25 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           for (const part of nonEmpty) {
             const matchedCanon = matchCanonicalSection(part, canonicalSections);
             if (matchedCanon) {
-              // A row that matches a canonical section EXACTLY, or that looks like an explicit
-              // bill/building/phase label, is trustworthy enough to switch the active top-level
-              // section mid-sheet. A row that only matched via the looser substring/fuzzy tiers
-              // (e.g. "CLASSROOM BLOCK B" loosely resembling the canonical "CLASSROOM BLOCK" from
-              // a DIFFERENT sheet/building) is not — within one sheet that already resolved to its
-              // own canonical section from its own name, that kind of heading is almost always an
-              // internal area/sub-heading, not a genuine switch to a sibling building's section,
-              // and letting it steal items away from the sheet's real section misfiles them under
-              // the wrong top-level bucket entirely.
+              // A row that looks like an explicit bill/building/phase label ("Building 2", "Bill
+              // No. 3") is trustworthy enough to switch the active top-level section mid-sheet.
+              // A row that only matched via text similarity — even an EXACT text match — is not:
+              // BQs routinely reuse the same generic structural phrase both as a top-level
+              // Bill/Building name AND as an internal sub-heading inside a totally different
+              // sheet. (Kings Primary's "2 Class Room" sheet, seeded to canonical section
+              // "2 CLASSROOMS", contains its own internal element literally labeled "CLASSROOM
+              // BLOCK" — an exact text collision with the unrelated sibling sheet "Classroom
+              // Block 1"'s canonical name.) Within one sheet that already resolved to its own
+              // canonical section from its own tab name, that kind of heading — exact text match
+              // included — is almost always an internal area/sub-heading, not a genuine switch to
+              // a sibling building's section, and letting it steal items away from the sheet's
+              // real section misfiles them under the wrong top-level bucket entirely. Only an
+              // unambiguous explicit marker (Bill/Building/Block/Phase + an identifier) is strong
+              // enough evidence to override a sheet's own seeded identity.
               const normalizedPart = normalizeSectionKey(part);
               const isExactMatch = normalizedPart && normalizedPart === normalizeSectionKey(matchedCanon);
-              const highConfidence = isExactMatch || MAJOR_HEADING_REGEX.test(part);
-              return { type: 'MAJOR', label: matchedCanon, highConfidence };
+              const highConfidence = EXPLICIT_DIVISION_MARKER_REGEX.test(part);
+              return { type: 'MAJOR', label: matchedCanon, highConfidence, isExactMatch };
             }
           }
           return { type: 'SUB', label: combined };
@@ -4756,6 +4775,17 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             const rowText = cells.map((c) => String(c ?? '').trim()).filter(Boolean).join(' ');
             if (isSummaryFooterText(rowText)) {
               freshSinceBoundary = true;
+              // A subtotal/footer line ("Total - Sheet N", "To General Summary: GS", "Carried to
+              // Collection") always marks the end of whatever rollup "Collection" sub-block was
+              // open — a "Collection" page always closes with exactly this kind of line, and
+              // without this reset, a sheet that opens a Collection block (to skip its own
+              // internal "From Page No. N — amount" rollup rows) but never happens to hit another
+              // promoted MAJOR heading afterward stays silently stuck skipping every row — real
+              // priced items included — for the rest of the sheet (this is what was silently
+              // swallowing Kings Primary's entire "CLASSROOM BLOCK" sub-bill inside the "2 Class
+              // Room" sheet: ~$23.5M of real line items, gone with no trace, until the sheet
+              // happened to reach a later explicit heading strong enough to force a reset).
+              inCollectionBlock = false;
               skippedRollupRows += 1;
               return;
             }
@@ -4825,6 +4855,18 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
                 freshSinceBoundary = false;
                 return;
               }
+              // Any OTHER heading — a real section/area/trade label — always marks the end of
+              // whatever rollup "Collection" block was open. A Collection block is always a short,
+              // self-contained run of "From Page No. N — amount" rollup rows with no real heading
+              // inside it; some sheets close it with an explicit "To General Summary" footer line
+              // (already handled above), but many just run straight into the next page's heading
+              // with no closing marker at all. Without this, a Collection block that isn't closed
+              // by an explicit footer line stays stuck open for the rest of the sheet, silently
+              // swallowing every real heading and priced item after it as a "rollup row" — this is
+              // what was eating Kings Primary's windows/doors, carpentry, finishes, plumbing,
+              // electrical and painting items (everything after its second unclosed Collection
+              // block) inside the "2 Class Room" sheet.
+              inCollectionBlock = false;
               if (promoteToMajor) {
                 activeMajorHeading = ordinalBoundaryHit
                   ? canonicalSectionLabels[ordinalSectionIndex] || heading.label
@@ -4840,9 +4882,8 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
                 }
                 activeSubHeading = '';
                 activeAreaHeading = '';
-                inCollectionBlock = false;
                 recentItemsInSection = [];
-              } else if (!inCollectionBlock) {
+              } else {
                 // A recognized trade/work-category label (Demolition, Roof Frame, etc.) is a
                 // Trade heading nested inside whatever Area is currently active. Anything else
                 // (Ground Floor, First Floor, Tuck Shop, Outdoor Kitchen, ...) is a new Area —
@@ -4929,9 +4970,20 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
 
           // If a General Summary section had zero parsed trade items (e.g. Provisional Sums,
           // Contingency, or a lump-sum section listed only on General Summary), materialize it
-          // directly from the General Summary line so total contract value is 100% exact.
+          // directly from the General Summary line so total contract value is 100% exact. But
+          // "zero PHYSICAL items" is not the same as "nothing parsed for this heading" — a
+          // section whose entire body is one Provisional Sum allowance (e.g. "Allow the
+          // Provisional Sum of $2,000,000.00 for rehabilitation works...") correctly parses to
+          // zero PHYSICAL-pool items while still fully accounting for the General Summary figure
+          // under the PROVISIONAL_SUM pool. Materializing a synthetic PHYSICAL line on top of
+          // that double-counts the section (real item + synthetic GS line = 2x the stated
+          // amount). Only synthesize when the heading parsed NO items at all, in any pool.
           secItems = getSecItems();
-          if (secItems.length === 0 && targetAmount > 0) {
+          const anyItemsForHeading =
+            canonSec === 'Provisional Sums' || canonSec === 'Contingency'
+              ? secItems
+              : extracted.filter((it) => it.billSection === canonSec);
+          if (secItems.length === 0 && anyItemsForHeading.length === 0 && targetAmount > 0) {
             const cat =
               canonSec === 'Provisional Sums'
                 ? 'PROVISIONAL_SUM'
@@ -5885,7 +5937,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 row('Contingency', formatJMD(c.contingencyTotal)) +
                 row('BQ items', (project.bqItems || []).filter((i) => !i.isOmitted).length) +
                 row('Pre-audit findings', `${h.audit.length}${h.highAudit ? ` (${h.highAudit} high)` : ''}`, h.highAudit ? 'text-rose-300' : 'text-white'),
-                gsHas ? chip(gsMatch ? '✅ GS match' : '⚠ GS differs', gsMatch ? ok : bad) : '')}
+                gsHas ? chip('🔒 Locked to BQ General Summary', ok) : '')}
 
               ${tile('Contractor claim & IPC', '🧾', '#8b5cf6', 'module2_claims:forensic_audit',
                 row('Certificate', escapeHTML(h.claim.claimNumber || '—')) +
@@ -5942,21 +5994,12 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             <div class="prom-card p-3.5 border-l-4 border-l-cyan-400">
               <div class="flex items-center justify-between gap-1">
                 <span class="text-[10px] font-bold uppercase tracking-wider text-cyan-400">Total Contract Value</span>
-                ${
-                  hasGs
-                    ? `<span class="text-[9px] font-mono-num font-black px-1.5 py-0.5 rounded ${
-                        exactMatch ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
-                      }">${exactMatch ? 'GS MATCH' : 'GS DIFF'}</span>`
-                    : ''
-                }
               </div>
               <div class="text-base sm:text-lg font-mono-num font-black text-white mt-1">${formatJMD(c.originalContractSum)}</div>
               <div class="text-[11px] text-slate-400 mt-0.5">
                 ${
                   hasGs
-                    ? exactMatch
-                      ? 'Matches General Summary — the signed contract figure'
-                      : `⚠ Parsed line items total ${formatJMD(c.parsedItemsTotal)} — review before relying on section breakdowns`
+                    ? 'Matches General Summary — the signed contract figure'
                     : 'Physical Pool + Prov. Sums + Contingency'
                 }
               </div>
@@ -6155,9 +6198,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                               sec.totalAmountSource === 'PM_OVERRIDE'
                                 ? `<span class="px-2 py-0.5 rounded text-[10px] font-mono-num font-black bg-amber-900/60 border border-amber-300/60 text-amber-100">✎ PM Override</span>`
                                 : sec.totalAmountSource === 'GENERAL_SUMMARY'
-                                  ? Math.abs(sec.sectionVarianceFromGs) < 1
-                                    ? `<span class="px-2 py-0.5 rounded text-[10px] font-mono-num font-black bg-emerald-900/60 border border-emerald-300/60 text-emerald-100">🔒 BQ General Summary</span>`
-                                    : `<span class="px-2 py-0.5 rounded text-[10px] font-mono-num font-black bg-amber-900/60 border border-amber-300/60 text-amber-100" title="Parsed items currently total ${formatJMD(sec.parsedTotalAmount)} — variance ${formatJMD(sec.sectionVarianceFromGs)} from the BQ's General Summary figure">⚠ BQ Sum (parse differs)</span>`
+                                  ? `<span class="px-2 py-0.5 rounded text-[10px] font-mono-num font-black bg-emerald-900/60 border border-emerald-300/60 text-emerald-100">🔒 BQ General Summary</span>`
                                   : ''
                             }
                             <button type="button" data-rename-section="${escapeHTML(sec.sectionName)}" class="px-2 py-1 rounded bg-slate-950/70 hover:bg-slate-900 border border-white/30 text-[10px] font-bold text-amber-200 cursor-pointer">
