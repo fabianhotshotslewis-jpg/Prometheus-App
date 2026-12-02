@@ -1232,6 +1232,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         module7SubTab: 'active',
         m7QuoteModalId: null,
         m7AdvanceModalId: null,
+        m7AiBrief: null,
         m6ReturnModalId: null,
         qsDecisionModal: null,
         m6DrawingModal: false,
@@ -5506,25 +5507,161 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
       // CLAUDE-POWERED ASSISTANT (published artifact only; falls back to rules)
       // =========================================================================
       let __aiSample = null;
+      // ---- AI provider layer -------------------------------------------------
+      // Every AI feature calls aiGetSample() and gets back one function: sample(prompt, {images, onText}).
+      // Order: (1) Claude built into a published Claude page, (2) a configured endpoint (Anthropic-style,
+      // OpenAI-compatible, or a simple proxy of your own), (3) none -> each feature uses its rule-based fallback.
+      // To test on a different backend later, change the endpoint in Security Settings; no feature code changes.
+      function getAiProviderConfig() {
+        try { return JSON.parse(localStorage.getItem('prom_ai_provider') || 'null'); } catch (e) { return null; }
+      }
+      function saveAiProviderConfig(cfg) {
+        try {
+          if (!cfg) localStorage.removeItem('prom_ai_provider');
+          else localStorage.setItem('prom_ai_provider', JSON.stringify(cfg));
+          return true;
+        } catch (e) { return false; }
+      }
+      function makeEndpointSample(cfg) {
+        return async (prompt, opts) => {
+          opts = opts || {};
+          const images = (opts.images || []).filter((u) => /^data:image\//.test(u)).slice(0, 3);
+          const b64 = (u) => u.split(',')[1];
+          const mt = (u) => (u.match(/^data:(image\/[a-z+.-]+);/i) || [0, 'image/jpeg'])[1];
+          let res, headers = { 'content-type': 'application/json' }, body;
+          if (cfg.format === 'anthropic') {
+            headers['x-api-key'] = cfg.key || '';
+            headers['anthropic-version'] = '2023-06-01';
+            headers['anthropic-dangerous-direct-browser-access'] = 'true';
+            const content = images.map((u) => ({ type: 'image', source: { type: 'base64', media_type: mt(u), data: b64(u) } })).concat([{ type: 'text', text: prompt }]);
+            body = { model: cfg.model || 'claude-sonnet-4-5', max_tokens: opts.maxTokens || 1500, messages: [{ role: 'user', content }] };
+          } else if (cfg.format === 'openai') {
+            if (cfg.key) headers['authorization'] = 'Bearer ' + cfg.key;
+            const content = [{ type: 'text', text: prompt }].concat(images.map((u) => ({ type: 'image_url', image_url: { url: u } })));
+            body = { model: cfg.model || 'gpt-4o', max_tokens: opts.maxTokens || 1500, messages: [{ role: 'user', content }] };
+          } else {
+            if (cfg.key) headers['authorization'] = 'Bearer ' + cfg.key;
+            body = { prompt, images, model: cfg.model || undefined };
+          }
+          res = await fetch(cfg.url, { method: 'POST', headers, body: JSON.stringify(body) });
+          const j = await res.json().catch(() => ({}));
+          if (!res.ok) { const e = new Error((j.error && (j.error.message || j.error)) || ('HTTP ' + res.status)); e.code = 'endpoint_error'; throw e; }
+          let text = '';
+          if (cfg.format === 'anthropic') text = (j.content || []).map((x) => x.text || '').join('');
+          else if (cfg.format === 'openai') text = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
+          else text = j.text || j.output || '';
+          if (typeof opts.onText === 'function') opts.onText({ text });
+          return { text };
+        };
+      }
       async function aiGetSample() {
         try {
-          if (__aiSample) return __aiSample;
-          if (typeof window === 'undefined' || !window.claude || typeof window.claude.use !== 'function') return null;
-          __aiSample = (await window.claude.use('sample')) || null;
-          return __aiSample;
-        } catch (err) {
-          return null;
-        }
+          if (typeof window !== 'undefined' && window.claude && typeof window.claude.use === 'function') {
+            if (!__aiSample) __aiSample = (await window.claude.use('sample')) || null;
+            if (__aiSample) return __aiSample;
+          }
+        } catch (err) { /* fall through to the configured endpoint */ }
+        const cfg = getAiProviderConfig();
+        if (cfg && cfg.url) return makeEndpointSample(cfg);
+        return null;
       }
+      function aiProviderLabel(sm) {
+        if (!sm) return '● Rule-based (no AI connected)';
+        const native = typeof window !== 'undefined' && window.claude && typeof window.claude.use === 'function' && __aiSample;
+        return native ? '● Claude-powered' : '● AI connected (' + ((getAiProviderConfig() || {}).format || 'endpoint') + ')';
+      }
+      function aiCanSeeImages() { const c = getAiProviderConfig(); return !!(c && c.url); }
       function aiProbeBadge() {
         aiGetSample().then((sm) => {
           const el = document.getElementById('aiModeBadge');
           if (el) {
-            el.textContent = sm ? '● Claude-powered' : '● Rule-based (Claude not available here)';
+            el.textContent = aiProviderLabel(sm);
             el.className = `text-[10px] font-bold ${sm ? 'text-emerald-300' : 'text-amber-300'}`;
           }
         });
       }
+      function aiParseJson(text) {
+        const t = String(text || '');
+        const i = t.indexOf('{'), j = t.lastIndexOf('}');
+        if (i < 0 || j <= i) return null;
+        try { return JSON.parse(t.slice(i, j + 1)); } catch (e) { return null; }
+      }
+      function aiErrText(err) {
+        return err && err.code === 'not_granted' ? 'Claude access was not granted.' : err && err.code === 'rate_limited' ? 'The AI is busy, try again shortly.' : 'The AI could not answer' + (err && err.message ? ' (' + String(err.message).slice(0, 120) + ')' : '') + '.';
+      }
+
+      // ---- Drawing reader: text layer first, OCR for scans, page images for vision-capable endpoints ----
+      function aiParsePageSpec(spec, total) {
+        const out = new Set();
+        String(spec || '').split(/[,;\s]+/).filter(Boolean).forEach((part) => {
+          const m = part.match(/^(\d+)(?:\s*[-–]\s*(\d+))?$/);
+          if (!m) return;
+          let a = parseInt(m[1], 10), b = m[2] ? parseInt(m[2], 10) : a;
+          if (a > b) [a, b] = [b, a];
+          for (let k = a; k <= b && k <= (total || 9999); k++) if (k >= 1) out.add(k);
+        });
+        return [...out].sort((x, y) => x - y);
+      }
+      async function aiReadDrawing(src, opts) {
+        opts = opts || {};
+        // src: { file } or { dataUrl }
+        const out = { text: '', images: [], pages: 0, note: '' };
+        let bytes = null, isPdf = false, imageUrl = '';
+        if (src.file) {
+          isPdf = /pdf/i.test(src.file.type) || /\.pdf$/i.test(src.file.name || '');
+          if (isPdf) bytes = new Uint8Array(await src.file.arrayBuffer());
+          else imageUrl = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(src.file); });
+        } else if (src.dataUrl) {
+          if (/^data:application\/pdf/i.test(src.dataUrl)) {
+            isPdf = true;
+            const bin = atob(src.dataUrl.split(',')[1]);
+            bytes = new Uint8Array(bin.length);
+            for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+          } else imageUrl = src.dataUrl;
+        }
+        const canvases = [];
+        if (isPdf && bytes && typeof pdfjsLib !== 'undefined') {
+          pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+          const pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
+          out.pages = pdf.numPages;
+          if (opts.countOnly) return out;
+          const want = (opts.pages && opts.pages.length ? opts.pages : [1, 2, 3]).filter((k) => k >= 1 && k <= pdf.numPages).slice(0, 6);
+          out.pagesRead = want;
+          for (const i of want) {
+            const page = await pdf.getPage(i);
+            try {
+              const tc = await page.getTextContent();
+              out.text += `\n--- page ${i} ---\n` + tc.items.map((x) => x.str).join(' ');
+            } catch (e) { /* ignore */ }
+            const vp = page.getViewport({ scale: 1.5 });
+            const cv = document.createElement('canvas');
+            cv.width = Math.min(vp.width, 2200); cv.height = Math.round(vp.height * (cv.width / vp.width));
+            const vp2 = page.getViewport({ scale: 1.5 * (cv.width / vp.width) });
+            await page.render({ canvasContext: cv.getContext('2d'), viewport: vp2 }).promise;
+            canvases.push(cv);
+          }
+          if (!opts.pages && pdf.numPages > want.length) out.note = `Only the first ${want.length} of ${pdf.numPages} pages were read.`;
+        } else if (imageUrl) {
+          out.pages = 1;
+          out.images.push(imageUrl);
+          const img = new Image();
+          await new Promise((res) => { img.onload = res; img.onerror = res; img.src = imageUrl; });
+          if (img.width) { const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height; cv.getContext('2d').drawImage(img, 0, 0); canvases.push(cv); }
+        }
+        if (isPdf) canvases.forEach((cv) => { try { out.images.push(cv.toDataURL('image/jpeg', 0.8)); } catch (e) { /* ignore */ } });
+        if (out.text.replace(/---\s*page \d+\s*---/g, '').trim().length < 60 && typeof Tesseract !== 'undefined' && canvases.length) {
+          try {
+            let ocr = '';
+            for (const cv of canvases.slice(0, 2)) { const r = await Tesseract.recognize(cv, 'eng'); ocr += '\n' + ((r && r.data && r.data.text) || ''); }
+            if (ocr.trim()) { out.text += '\n--- OCR (scanned drawing, may contain errors) ---\n' + ocr; out.note = (out.note ? out.note + ' ' : '') + 'Text came from OCR of a scan.'; }
+          } catch (e) { /* ignore */ }
+        }
+        out.text = out.text.replace(/[ \t]+/g, ' ').slice(0, 9000);
+        return out;
+      }
+
+      const AI_ASSIST_RULES = `You assist a Jamaican government-audited construction project (amounts in JMD, SMM-style bills of quantities).
+You only SUGGEST. A human decides and signs. Use only the data supplied; never invent dimensions, rates, dates or amounts; if something is not in the data, say so. Plain text only, no markdown symbols.`;
 
       function buildAiContext(project) {
         const c = project.computed || {};
@@ -5630,13 +5767,46 @@ STRICT RULES:
 - Be concise and practical. The PM decides; point out anything that should be checked or verified on site before certifying.
 - bqLines rows are [code, section, description, qty, unit, rate, amount, category, pmVerifiedPct].`;
 
+      function buildRoleAiContext(project, role) {
+        const r = (n) => Math.round((Number(n) || 0) * 100) / 100;
+        const cut = (t, n) => String(t || '').slice(0, n);
+        const drawings = (project.drawingSubmissions || []).slice(0, 60).map((d) => ({
+          ref: d.drawingRef, title: cut(d.title, 70), section: cut(d.linkedSection, 40), bqCode: d.linkedBqCode, status: d.status,
+          engineerSignoff: d.engineerSignoff, engineerIssue: cut(d.engineerIssueReason, 200), qsQuery: cut(d.queryNote, 200),
+          qsOutcome: d.outcome, qsReason: cut(d.reconciledNote, 200), pmDecision: d.pmDecision
+        }));
+        if (role === 'PROCUREMENT') {
+          return {
+            currency: 'JMD', scope: 'PROCUREMENT ONLY',
+            project: { name: project.name, contractRef: project.contractRef },
+            packages: (project.procurementPackages || []).slice(0, 60).map((k) => ({
+              ref: k.packageRef, title: cut(k.title, 80), drawing: k.drawingRef, item: cut(k.bqDescription, 80), quantity: k.qtyToProcure, unit: k.unit,
+              status: k.status, method: k.method, quotes: (k.quotes || []).map((q) => ({ supplier: q.supplier, amount: r(q.amount), validUntil: q.validUntil, leadDays: q.leadDays })),
+              evaluation: cut(k.evaluationNote, 200), po: k.poNumber, delivered: k.deliveryDate
+            }))
+          };
+        }
+        if (role === 'ENGINEER') {
+          return {
+            scope: 'ENGINEER ONLY: BQ line descriptions and quantities for linking drawings. No rates, amounts or financial totals.',
+            project: { name: project.name, contractRef: project.contractRef },
+            drawings,
+            bqLines: (project.bqItems || []).filter((i) => !i.isOmitted).slice(0, 450).map((i) => [i.itemCode, cut(i.billSection, 28), cut(i.description, 70), i.contractQty, i.unit])
+          };
+        }
+        const ctx = buildAiContext(project);
+        ctx.drawings = drawings;
+        return ctx;
+      }
+
       function aiBuildPrompt(project, question) {
+        const role = state.security.currentRole || 'PM';
         const turns = (state.aiHistory || [])
           .filter((m, i) => i > 0 && m.text && m.text !== 'Thinking…')
           .slice(-6)
-          .map((m) => `${m.role === 'user' ? 'PM' : 'Assistant'}: ${String(m.text).slice(0, 900)}`)
+          .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${String(m.text).slice(0, 900)}`)
           .join('\n');
-        return `${AI_RULES}\n\nPROJECT DATA (JSON):\n${JSON.stringify(buildAiContext(project))}\n\n${turns ? `RECENT CONVERSATION:\n${turns}\n\n` : ''}PM QUESTION: ${question}`;
+        return `${AI_RULES}\nYou are answering the ${role === 'PM' ? 'Project Manager' : role === 'QS' ? 'Quantity Surveyor' : role === 'ENGINEER' ? 'Project Engineer' : 'Procurement Officer'}. Only discuss data in the JSON; the data has already been limited to what this role may see.\n\nPROJECT DATA (JSON):\n${JSON.stringify(buildRoleAiContext(project, role))}\n\n${turns ? `RECENT CONVERSATION:\n${turns}\n\n` : ''}PM QUESTION: ${question}`;
       }
 
       function aiPaintLast(text) {
@@ -5670,6 +5840,16 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
       // STRICT BQ-ONLY FORENSIC AI ASSISTANT
       // =========================================================================
       function queryStrictBqOnlyAi(project, userPrompt) {
+        const role = state.security.currentRole || 'PM';
+        if (role === 'ENGINEER' || role === 'PROCUREMENT') {
+          const dr = project.drawingSubmissions || [];
+          const pk = project.procurementPackages || [];
+          if (role === 'ENGINEER') {
+            const n = (f) => dr.filter(f).length;
+            return `ENGINEER SUMMARY — ${project.name}:\n• Drawings submitted: ${dr.length}\n• Waiting for QS: ${n((d) => d.status === 'PENDING_QS_REVIEW')}\n• QS queries waiting for your reply: ${n((d) => d.status === 'QUERIED')}\n• Reconciled by QS: ${n((d) => d.status === 'RECONCILED')}\nDetailed answers need an AI connection (Security Settings). Until then this assistant only reports counts for your own work.`;
+          }
+          return `PROCUREMENT SUMMARY — ${project.name}:\n• Packages: ${pk.length}\n• New from the PM: ${pk.filter((k) => k.status === 'RECEIVED').length}\n• Out for quotes: ${pk.filter((k) => ['RFQ_ISSUED', 'QUOTES_RECEIVED'].includes(k.status)).length}\n• Delivered: ${pk.filter((k) => k.status === 'DELIVERED').length}\nUse "AI brief" on a package for a quote comparison. Detailed answers need an AI connection (Security Settings).`;
+        }
         const prompt = String(userPrompt || '').trim();
         const lower = prompt.toLowerCase();
         const activeItems = (project?.bqItems || []).filter((i) => !i.isOmitted);
@@ -5839,6 +6019,16 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         return `<img src="${PROMETHEUS_LOGO_DATA_URI}" width="${px}" height="${px}" alt="PROMETHEUS logo" style="flex:none;border-radius:6px;object-fit:cover;box-shadow:0 0 0 1px rgba(255,255,255,0.08)" />`;
       }
 
+      function gateNameField() {
+        return `<div>
+          <label class="block text-[11px] font-bold uppercase text-slate-300 mb-1">Your name</label>
+          <input type="text" id="gateUserNameInput" required maxlength="60" autocomplete="name" value="${escapeHTML(getRoleUserName())}" placeholder="e.g. Marcia Brown" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white outline-none focus:border-emerald-400" />
+        </div>`;
+      }
+      function captureGateName() {
+        const v = (document.getElementById('gateUserNameInput')?.value || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+        try { if (v) localStorage.setItem('prom_role_user_name', v); } catch (e) { /* ignore */ }
+      }
       function renderAccessGateScreen() {
         const isFirstRun = !state.security.isInitialized;
         return `
@@ -5894,6 +6084,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                       }
                       return `
                         <form id="${formId}" class="flex flex-col gap-3">
+                          ${gateNameField()}
                           <div>
                             <label class="block text-[11px] font-bold uppercase text-slate-300 mb-1">${roleLabel} Access Password</label>
                             <input type="password" id="${inputId}" required placeholder="Enter ${roleLabel} access password..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-400" />
@@ -5917,6 +6108,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   <div>2. <strong>Master Access Password</strong> — unlocks every protected area: baseline locks, BQ edits, deletions, claim approval and deletion, overrides, and security settings. Keep it private; it is asked for again whenever one of those actions is used.</div>
                 </div>
                 <form id="firstRunSetupForm" class="flex flex-col gap-3">
+                  ${gateNameField()}
                   <div>
                     <label class="block text-[11px] font-bold uppercase text-slate-300 mb-1">1. PM Session Password (min 4 characters)</label>
                     <input type="password" id="setupPmPasswordInput" required minlength="4" placeholder="Create PM session password..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white outline-none focus:border-emerald-400" />
@@ -5941,6 +6133,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               `
                   : `
                 <form id="standardPmLoginForm" class="flex flex-col gap-3">
+                  ${gateNameField()}
                   <div>
                     <label class="block text-[11px] font-bold uppercase text-slate-300 mb-1">Standard PM Session Password</label>
                     <input type="password" id="loginPmPasswordInput" required placeholder="Enter PM session password..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-400" />
@@ -6019,12 +6212,14 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                       </span>
                       ${
                         state.security.currentRole === 'QS'
-                          ? `<span class="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-[9px] font-mono-num font-black text-cyan-300 uppercase tracking-wider">👷 QS SESSION</span>`
+                          ? `<span class="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-[9px] font-mono-num font-black text-cyan-300 uppercase tracking-wider">👷 QS SESSION${getRoleUserName() ? ' · ' + escapeHTML(getRoleUserName()) : ''}</span>`
                           : state.security.currentRole === 'ENGINEER'
-                            ? `<span class="px-1.5 py-0.5 rounded bg-teal-500/20 border border-teal-400/50 text-[9px] font-mono-num font-black text-teal-300 uppercase tracking-wider">📐 ENGINEER SESSION</span>`
+                            ? `<span class="px-1.5 py-0.5 rounded bg-teal-500/20 border border-teal-400/50 text-[9px] font-mono-num font-black text-teal-300 uppercase tracking-wider">📐 ENGINEER SESSION${getRoleUserName() ? ' · ' + escapeHTML(getRoleUserName()) : ''}</span>`
                             : state.security.currentRole === 'PROCUREMENT'
-                              ? `<span class="px-1.5 py-0.5 rounded bg-indigo-500/20 border border-indigo-400/50 text-[9px] font-mono-num font-black text-indigo-300 uppercase tracking-wider">🧾 PROCUREMENT SESSION</span>`
-                              : ''
+                              ? `<span class="px-1.5 py-0.5 rounded bg-indigo-500/20 border border-indigo-400/50 text-[9px] font-mono-num font-black text-indigo-300 uppercase tracking-wider">🧾 PROCUREMENT SESSION${getRoleUserName() ? ' · ' + escapeHTML(getRoleUserName()) : ''}</span>`
+                              : state.security.currentRole === 'PM' && getRoleUserName()
+                                ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-[9px] font-mono-num font-black text-emerald-300 uppercase tracking-wider">🏗 PM SESSION${getRoleUserName() ? ' · ' + escapeHTML(getRoleUserName()) : ''}</span>`
+                                : ''
                       }
                     </div>
                   </div>
@@ -7307,23 +7502,45 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 ${state.security.procurementPasswordHash ? 'Update' : 'Set'} Procurement Access Password
               </button>
             </form>
+
+            ${(() => { const ac = getAiProviderConfig() || {}; return `
+            <form id="aiProviderForm" class="flex flex-col gap-2 pt-3 border-t border-slate-800">
+              <div class="text-[11px] font-bold uppercase text-emerald-300">AI connection <span class="text-slate-500 normal-case font-normal">(used when the app is not running inside Claude)</span></div>
+              <select id="aiProvFormat" class="w-full bg-slate-950 border border-emerald-500/50 rounded-lg px-3 py-2 text-xs text-white">
+                <option value="anthropic" ${ac.format === 'anthropic' ? 'selected' : ''}>Anthropic Messages API</option>
+                <option value="openai" ${ac.format === 'openai' ? 'selected' : ''}>OpenAI-compatible chat API</option>
+                <option value="proxy" ${ac.format === 'proxy' ? 'selected' : ''}>Your own proxy (POST {prompt, images} → {text})</option>
+              </select>
+              <input type="text" id="aiProvUrl" placeholder="Endpoint URL" value="${escapeHTML(ac.url || '')}" class="w-full bg-slate-950 border border-emerald-500/50 rounded-lg px-3 py-2 text-xs text-white" />
+              <input type="text" id="aiProvModel" placeholder="Model name (optional)" value="${escapeHTML(ac.model || '')}" class="w-full bg-slate-950 border border-emerald-500/50 rounded-lg px-3 py-2 text-xs text-white" />
+              <input type="password" id="aiProvKey" placeholder="API key (kept in this browser only)" value="${escapeHTML(ac.key || '')}" class="w-full bg-slate-950 border border-emerald-500/50 rounded-lg px-3 py-2 text-xs text-white" />
+              <div class="text-[10px] text-amber-300">A key typed here sits in this browser and can be read by anyone using it. For real use, point this at a small proxy that holds the key.</div>
+              <div class="flex gap-2">
+                <button type="submit" class="flex-1 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase cursor-pointer">Save</button>
+                <button type="button" id="aiProvTest" class="flex-1 py-2 rounded-lg bg-slate-800 border border-slate-600 text-slate-100 font-black text-xs uppercase cursor-pointer">Test</button>
+                <button type="button" id="aiProvClear" class="py-2 px-3 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 font-bold text-xs uppercase cursor-pointer">Clear</button>
+              </div>
+            </form>`; })()}
           </div>
         `;
       }
 
       function renderStrictAiSidebar(project) {
+        const aiRole = state.security.currentRole || 'PM';
+        const limitedRole = aiRole === 'ENGINEER' || aiRole === 'PROCUREMENT';
+        const aiRoleLabel = aiRole === 'QS' ? 'Quantity Surveyor' : aiRole === 'ENGINEER' ? 'Engineer' : aiRole === 'PROCUREMENT' ? 'Procurement' : 'Project Manager';
         return `
           <aside class="prom-card p-3.5 flex flex-col gap-3 border-emerald-500/30 w-full">
             <div class="pb-2 border-b border-slate-800">
               <div class="text-[10px] font-mono-num font-bold uppercase text-emerald-400">Strict Project-Data Grounding</div>
               <div class="flex flex-wrap items-baseline justify-between gap-2">
-                <h3 class="text-xs font-black uppercase text-white">PROMETHEUS Project Assistant</h3>
-                <span id="aiModeBadge" class="text-[10px] font-bold ${__aiSample ? 'text-emerald-300' : 'text-slate-500'}">${__aiSample ? '● Claude-powered' : '● checking…'}</span>
+                <h3 class="text-xs font-black uppercase text-white">PROMETHEUS Assistant — ${aiRoleLabel}</h3>
+                <span id="aiModeBadge" class="text-[10px] font-bold ${__aiSample ? 'text-emerald-300' : 'text-slate-500'}">${__aiSample ? aiProviderLabel(__aiSample) : '● checking…'}</span>
               </div>
-              <div class="text-[10px] text-slate-500 mt-0.5">Ask anything about this project: BQ, claims, variations, field records. Answers use only your project data.</div>
+              <div class="text-[10px] text-slate-500 mt-0.5">${limitedRole ? (aiRole === 'ENGINEER' ? 'Ask about your drawings, QS queries and the BQ item descriptions. You only see data for your role.' : 'Ask about your procurement packages and quotes. You only see data for your role.') : 'Ask anything about this project: BQ, claims, variations, field records. Answers use only your project data.'}</div>
             </div>
 
-            <div class="flex flex-wrap gap-1">
+            ${limitedRole ? '' : `<div class="flex flex-wrap gap-1">
               <button type="button" data-ai-preset="Summary of True Physical Pool, Provisional Sums, Contingency & Section Weights" class="px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] text-emerald-300 cursor-pointer">
                 Pool & Section Weights
               </button>
@@ -7333,7 +7550,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               <button type="button" data-ai-preset="Provisional" class="px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] text-amber-300 cursor-pointer">
                 Provisional Sums
               </button>
-            </div>
+            </div>`}
 
             <div id="aiChatLog" class="flex flex-col gap-2 max-h-72 overflow-y-auto pr-1 text-xs">
               ${state.aiHistory
@@ -11269,11 +11486,19 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   </div>
                   <div>
                     <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Submitted By (Engineer)</label>
-                    <input type="text" id="m6DrawingEngineerInput" required placeholder="e.g., Site Engineer" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
+                    <input type="text" id="m6DrawingEngineerInput" required value="${escapeHTML(getRoleUserName())}" placeholder="e.g., Site Engineer" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
                   </div>
                   <div>
                     <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Note to QS (what to check / why)</label>
                     <textarea id="m6DrawingNoteInput" rows="2" placeholder="e.g., Verify blockwork quantity against revised wall layout..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white"></textarea>
+                  </div>
+                  <div class="bg-emerald-950/20 border border-emerald-500/40 rounded-lg p-2.5 flex flex-col gap-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[10px] font-black uppercase text-emerald-300">✨ AI pre-check before you submit</span>
+                      <button type="button" id="m6AiPrecheckBtn" class="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-black uppercase cursor-pointer">Check drawing</button>
+                    </div>
+                    <div class="text-[10px] text-slate-400">Catches missing scale, title block, revision or unreadable dimensions so the QS does not have to send it back. Attach the file first.</div>
+                    <div id="m6AiPrecheckOut" class="text-[11px] text-slate-200 whitespace-pre-line"></div>
                   </div>
                   <div class="bg-slate-950/60 border border-slate-700 rounded-lg p-2.5 flex flex-col gap-2">
                     <label class="block text-[10px] font-bold uppercase text-slate-400">Your sign-off as Engineer</label>
@@ -11313,6 +11538,19 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   <strong>${escapeHTML(reconcileSub.drawingRef || '—')}</strong> — ${escapeHTML(reconcileSub.title || '')} (Section: ${escapeHTML(reconcileSub.linkedSection || '—')})
                 </div>
                 ${renderM6BqReference(project, reconcileSub)}
+                <div class="bg-emerald-950/20 border border-emerald-500/40 rounded-lg p-2.5 flex flex-col gap-2" data-ro-allow>
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-[10px] font-black uppercase text-emerald-300">✨ AI takeoff check — a suggestion only</span>
+                    <button type="button" id="m6AiTakeoffBtn" class="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-black uppercase cursor-pointer">Read the drawing</button>
+                  </div>
+                  <div class="text-[10px] text-slate-400">The AI reads the drawing without seeing the BQ quantity, then shows where it found its figure. You measure, decide and sign.</div>
+                  <div class="flex flex-wrap items-center gap-3 text-[10px] text-slate-300">
+                    <label class="flex items-center gap-1">Pages to read <input type="text" id="m6AiPages" placeholder="${reconcileSub.pdfPageCount > 3 ? 'e.g. 4-7, 9 (blank = 1-3)' : 'blank = all'}" class="w-36 bg-slate-950 border border-slate-700 rounded px-2 py-0.5 text-white" /></label>
+                    ${reconcileSub.pdfPageCount > 3 ? `<label class="flex items-center gap-1"><input type="checkbox" id="m6AiAllPages" /> Read all ${reconcileSub.pdfPageCount} pages (slower, in batches)</label>` : ''}
+                    ${reconcileSub.pdfPageCount ? `<span class="text-slate-500">This PDF has ${reconcileSub.pdfPageCount} page(s)</span>` : ''}
+                  </div>
+                  <div id="m6AiTakeoffOut" class="text-[11px] text-slate-200 whitespace-pre-line"></div>
+                </div>
                 ${
                   getM6LinkedBqItem(project, reconcileSub)
                     ? ''
@@ -11351,7 +11589,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   </div>
                   <div>
                     <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Reconciled By (QS)</label>
-                    <input type="text" id="m6ReconcileByInput" required placeholder="e.g., Quantity Surveyor" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
+                    <input type="text" id="m6ReconcileByInput" required value="${escapeHTML(getRoleUserName())}" placeholder="e.g., Quantity Surveyor" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
                   </div>
                   <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
                     <button type="button" data-close-m6-modal="m6ReconcileModalId" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 font-bold cursor-pointer">Cancel</button>
@@ -11380,6 +11618,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 <form id="m6QueryForm" class="flex flex-col gap-3 text-xs">
                   <div>
                     <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">What's missing or unclear?</label>
+                    <button type="button" id="m6AiQueryBtn" class="mb-1 px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[10px] font-black uppercase cursor-pointer">✨ Help me word this</button>
                     <textarea id="m6QueryNoteInput" rows="3" required placeholder="e.g., Dimensions illegible on the uploaded image, please re-submit a clearer copy..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white"></textarea>
                   </div>
                   <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
@@ -11492,6 +11731,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   </div>
                   <div class="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-800">
                     <button type="button" data-close-m6-modal="m6ReturnModalId" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 font-bold cursor-pointer">Cancel</button>
+                    <button type="button" id="m6AiReturnBtn" class="px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 font-bold cursor-pointer">✨ Polish with AI</button>
                     <button type="button" id="m6ReturnCopyBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-slate-200 font-bold cursor-pointer">📋 Copy message</button>
                     <button type="submit" class="px-4 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-black uppercase cursor-pointer">📧 Record return & open email</button>
                   </div>
@@ -11651,18 +11891,245 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           sub.reconciledBy = val('m6ReconcileByInput');
           sub.reconciledAt = new Date().toISOString();
           sub.bqQtyAtReconcile = bq ? bq.contractQty : null;
+          if (window.__m6AiSuggest && window.__m6AiSuggest.subId === sub.id) { sub.aiSuggestion = { qty: window.__m6AiSuggest.qty, unit: window.__m6AiSuggest.unit, confidence: window.__m6AiSuggest.confidence, at: window.__m6AiSuggest.at, used: !!window.__m6AiSuggest.used }; window.__m6AiSuggestUsed = window.__m6AiSuggest; window.__m6AiSuggest = null; }
           sub.status = 'RECONCILED';
           appendImmutableAuditEntry(project, {
             projectSection: `Module 6 • ${sub.drawingRef || sub.id}`,
             fieldChanged: outcome === 'DIFFERS_FROM_BQ' ? 'QS Flagged Drawing — Sent to PM' : 'QS Signed Off Drawing',
             oldValue: 'PENDING_QS_REVIEW',
             newValue: 'RECONCILED',
-            reasonNote: `${qty} ${sub.reconciledUnit}${note ? ' — ' + note : ''}`
+            reasonNote: `${qty} ${sub.reconciledUnit}${note ? ' — ' + note : ''}${(window.__m6AiSuggestUsed && window.__m6AiSuggestUsed.subId === sub.id) ? ` [AI suggested ${window.__m6AiSuggestUsed.qty == null ? 'no figure' : window.__m6AiSuggestUsed.qty + ' ' + window.__m6AiSuggestUsed.unit} (${window.__m6AiSuggestUsed.confidence || 'n/a'} confidence); QS ${window.__m6AiSuggestUsed.used ? 'used' : 'did not copy'} it and confirmed the final figure]` : ''}`
           });
           state.m6ReconcileModalId = null;
           persistState();
           notify(outcome === 'DIFFERS_FROM_BQ' ? '🚩 Flagged — sent to the PM with your reasons.' : '✅ Signed off — sent to the PM.');
           renderApp();
+        });
+
+        // ---------------- AI FEATURES (suggest only; humans decide) ----------------
+        const aiBtnBusy = (btn, on, label) => { if (!btn) return; btn.disabled = on; btn.textContent = on ? 'Working…' : label; };
+        window.__m6AiSuggest = window.__m6AiSuggest || null;
+
+        document.getElementById('m6AiTakeoffBtn')?.addEventListener('click', async (e) => {
+          const btn = e.currentTarget;
+          const out = document.getElementById('m6AiTakeoffOut');
+          const project = getCurrentProject();
+          const sub = (project.drawingSubmissions || []).find((d) => d.id === state.m6ReconcileModalId);
+          if (!sub || !out) return;
+          const pickedId = document.getElementById('m6ReconcileBqItemSelect')?.value;
+          const bq = pickedId ? (project.bqItems || []).find((i) => i.id === pickedId) : getM6LinkedBqItem(project, sub);
+          if (!bq) { out.textContent = 'Pick the BQ line first so the AI knows what to measure.'; return; }
+          aiBtnBusy(btn, true, 'Read the drawing');
+          out.textContent = 'Reading the drawing…';
+          try {
+            const src = sub.pdfDataUrl ? { dataUrl: sub.pdfDataUrl } : sub.imageDataUrl ? { dataUrl: sub.imageDataUrl } : null;
+            if (!src) { out.textContent = 'No drawing file is stored for this submission (it may have been too large to keep). Ask the Engineer to re-submit.'; return; }
+            const isPdfSrc = /^data:application\/pdf/i.test(src.dataUrl);
+            const total = isPdfSrc ? (await aiReadDrawing(src, { countOnly: true })).pages || sub.pdfPageCount || 1 : 1;
+            const allBox = document.getElementById('m6AiAllPages')?.checked;
+            const spec = (document.getElementById('m6AiPages')?.value || '').trim();
+            let want;
+            if (allBox) want = Array.from({ length: total }, (_, k) => k + 1);
+            else if (spec) want = aiParsePageSpec(spec, total);
+            else want = total <= 3 ? Array.from({ length: total }, (_, k) => k + 1) : [1, 2, 3];
+            if (!want.length) { out.textContent = `No valid pages in "${spec}". This PDF has ${total} page(s).`; return; }
+            const CAP = 30;
+            const capped = want.length > CAP;
+            if (capped) want = want.slice(0, CAP);
+            const batches = [];
+            for (let k = 0; k < want.length; k += 3) batches.push(want.slice(k, k + 3));
+            const sample = await aiGetSample();
+            const baseTask = `${AI_ASSIST_RULES}
+TASK: Quantity takeoff suggestion for ONE bill item from a construction drawing.
+Bill item: [${bq.itemCode || ''}] ${bq.description || ''} — unit: ${bq.unit || 'unspecified'} — section: ${bq.billSection || ''}
+Drawing: ${sub.drawingRef || ''} ${sub.title || ''}. Engineer's note: ${sub.note || 'none'}.
+You are deliberately NOT given the BQ quantity. Work out the quantity from the drawing only, using dimensions that appear on it. Do not say whether it matches any BQ figure.`;
+            const schema = `Reply with ONLY JSON: {"suggestedQty": number or null, "unit": string, "confidence": "high"|"medium"|"low", "evidence": [short strings quoting dimensions/labels you used, with page numbers], "workings": string, "concerns": [strings: anything unclear, missing, illegible or inconsistent]}. If it cannot be determined, set suggestedQty to null and explain in concerns.`;
+            const partials = [];
+            let candidateLines = [];
+            for (let bi = 0; bi < batches.length; bi++) {
+              out.textContent = `Reading page${batches[bi].length > 1 ? 's' : ''} ${batches[bi].join(', ')} (batch ${bi + 1} of ${batches.length})…`;
+              const dr = await aiReadDrawing(src, { pages: batches[bi] });
+              if (!sample) {
+                candidateLines = candidateLines.concat(dr.text.split(/\n|(?<=\d)\s{2,}/).filter((l) => /\d[\d.,]*\s*(m2|m²|m3|m³|sqm|sq\.?\s?m|lm|m|mm|nr|no\.?|kg|t)\b/i.test(l)).slice(0, 10));
+                continue;
+              }
+              const prompt = `${baseTask}
+${aiCanSeeImages() ? 'Page images are attached; the extracted text is below as well.' : 'Only the extracted drawing text is available (no images).'}
+You are reading page(s) ${batches[bi].join(', ')} of ${total}${batches.length > 1 ? '. Other pages are read separately; report only what is on these pages and do not guess the rest' : ''}.
+${dr.note ? 'NOTE: ' + dr.note + '\n' : ''}DRAWING TEXT:
+${dr.text || '(no text could be extracted)'}
+${schema}`;
+              const res = await sample(prompt, { images: aiCanSeeImages() ? dr.images : [], cache: false, maxTokens: 1200 });
+              const pj = aiParseJson(res && res.text);
+              if (pj) partials.push({ pages: batches[bi], ...pj });
+            }
+            if (!sample) {
+              out.textContent = 'No AI is connected, so nothing was measured. Figures with units found in the drawing text (check them yourself):\n' + (candidateLines.length ? candidateLines.slice(0, 20).map((l) => '• ' + l.trim().slice(0, 140)).join('\n') : '• none found — this may be a scan or contain no text.') + '\n\nConnect an AI in Security Settings for a proper takeoff suggestion.';
+              return;
+            }
+            let j;
+            if (partials.length <= 1) j = partials[0];
+            else {
+              out.textContent = 'Combining the findings from all batches…';
+              const mres = await sample(`${baseTask}
+You were given findings from separate batches of pages of the same drawing set. Combine them into ONE suggestion for this bill item. Add quantities that appear on different pages only when they are clearly different parts of the item; do not double count the same element shown on several pages (plans, sections and details often repeat it). If the batches conflict, say so in concerns and give your best figure with low confidence.
+BATCH FINDINGS: ${JSON.stringify(partials)}
+${schema}`, { cache: false, maxTokens: 1200 });
+              j = aiParseJson(mres && mres.text);
+              if (j) j.concerns = (j.concerns || []).concat([`Combined from ${partials.length} batches of pages — check the page references.`]);
+            }
+            if (j && capped) j.concerns = (j.concerns || []).concat([`Only the first ${CAP} pages were read.`]);
+            if (!j) { out.textContent = partials.length ? 'The AI could not combine the pages into one figure. Per-batch findings:\n' + partials.map((x) => `Pages ${x.pages.join(',')}: ${x.suggestedQty ?? 'none'} ${x.unit || ''}`).join('\n') : 'The AI returned no usable answer. Try fewer pages, or pick the right sheet.'; return; }
+            j.pagesRead = want;
+            window.__m6AiSuggest = { subId: sub.id, qty: j.suggestedQty, unit: j.unit || bq.unit || '', confidence: j.confidence || '', at: new Date().toISOString(), used: false };
+            const esc = escapeHTML;
+            out.innerHTML = `<div class="font-bold text-white">${j.suggestedQty == null ? 'The AI could not determine a quantity.' : `Suggested: <span class="font-mono-num text-emerald-300">${esc(String(j.suggestedQty))} ${esc(j.unit || '')}</span> <span class="text-slate-400">(confidence: ${esc(j.confidence || 'unknown')})</span>`}</div>
+              ${(j.evidence || []).length ? `<div class="mt-1 text-slate-300"><strong>Where it found this:</strong><br>${j.evidence.map((x) => '• ' + esc(x)).join('<br>')}</div>` : ''}
+              ${j.workings ? `<div class="mt-1 text-slate-300"><strong>Workings:</strong> ${esc(j.workings)}</div>` : ''}
+              <div class="mt-1 text-slate-500">Pages read: ${esc((j.pagesRead || []).join(', '))} of ${total}</div>
+              ${(j.concerns || []).length ? `<div class="mt-1 text-amber-300"><strong>Check these:</strong><br>${j.concerns.map((x) => '• ' + esc(x)).join('<br>')}</div>` : ''}
+              ${j.suggestedQty == null ? '' : '<div class="mt-2"><button type="button" id="m6AiUseQty" class="px-2.5 py-1 rounded-lg bg-slate-800 border border-emerald-400/60 text-emerald-200 text-[10px] font-black uppercase cursor-pointer">Copy into the form (you still confirm)</button></div>'}`;
+            document.getElementById('m6AiUseQty')?.addEventListener('click', () => {
+              const qi = document.getElementById('m6ReconcileQtyInput'); const ui = document.getElementById('m6ReconcileUnitInput');
+              if (qi) qi.value = j.suggestedQty; if (ui && !ui.value) ui.value = j.unit || bq.unit || '';
+              if (window.__m6AiSuggest) window.__m6AiSuggest.used = true;
+            });
+          } catch (err) {
+            out.textContent = aiErrText(err);
+          } finally { aiBtnBusy(btn, false, 'Read the drawing'); }
+        });
+
+        document.getElementById('m6AiPrecheckBtn')?.addEventListener('click', async (e) => {
+          const btn = e.currentTarget;
+          const out = document.getElementById('m6AiPrecheckOut');
+          const file = document.getElementById('m6DrawingFileInput')?.files?.[0];
+          if (!file) { out.textContent = 'Attach the drawing first, then run the check.'; return; }
+          aiBtnBusy(btn, true, 'Check drawing');
+          out.textContent = 'Reading the drawing…';
+          try {
+            const dr = await aiReadDrawing({ file });
+            const sample = await aiGetSample();
+            if (!sample) {
+              const t = dr.text.toLowerCase();
+              const has = (re) => re.test(t);
+              const issues = [];
+              if (dr.text.replace(/---[^-]*---/g, '').trim().length < 60) issues.push('Very little readable text — this looks like a scan or photo. Dimensions may not be legible to the QS.');
+              else {
+                if (!has(/scale|1\s*:\s*\d{2,}/)) issues.push('No scale found.');
+                if (!has(/\brev(ision)?\b|\brev\.?\s*[a-z0-9]/)) issues.push('No revision found.');
+                if (!has(/drawing\s*(no|number)|dwg|drg/)) issues.push('No drawing number found.');
+                if (!has(/\d{3,5}\s*(mm)?/)) issues.push('No dimensions found.');
+              }
+              out.textContent = (issues.length ? 'Basic text check (no AI connected):\n' + issues.map((x) => '• ' + x).join('\n') : 'Basic text check found a scale, revision, drawing number and dimensions. (No AI connected, so nothing deeper was checked.)') + (dr.pages ? `\nPages: ${dr.pages}.` : '');
+              return;
+            }
+            const prompt = `${AI_ASSIST_RULES}
+TASK: Pre-submission check of a construction drawing before it goes to the Quantity Surveyor for takeoff.
+Title given: ${document.getElementById('m6DrawingTitleInput')?.value || ''}. Reference given: ${document.getElementById('m6DrawingRefInput')?.value || ''}.
+Check: title block present, drawing number, revision, scale/scale bar, dimensions legible and complete enough to take off quantities, levels or sections referenced, and whether the content fits the title. ${aiCanSeeImages() ? 'Page images are attached.' : 'Only extracted text is available, so say if you could not judge legibility.'}
+${dr.note ? 'NOTE: ' + dr.note + '\n' : ''}DRAWING TEXT:
+${dr.text || '(none)'}
+Reply with ONLY JSON: {"ready": boolean, "issues": [short strings, most important first], "good": [short strings]}.`;
+            const res = await sample(prompt, { images: aiCanSeeImages() ? dr.images : [], cache: false, maxTokens: 800 });
+            const j = aiParseJson(res && res.text);
+            if (!j) { out.textContent = (res && res.text) || 'No answer was returned.'; return; }
+            out.innerHTML = `<div class="font-bold ${j.ready ? 'text-emerald-300' : 'text-amber-300'}">${j.ready ? 'Looks ready to submit.' : 'Fix these before submitting:'}</div>${(j.issues || []).map((x) => '<div>• ' + escapeHTML(x) + '</div>').join('')}${(j.good || []).length ? '<div class="mt-1 text-slate-400">Fine: ' + (j.good || []).map(escapeHTML).join('; ') + '</div>' : ''}`;
+          } catch (err) { out.textContent = aiErrText(err); } finally { aiBtnBusy(btn, false, 'Check drawing'); }
+        });
+
+        document.getElementById('m6AiQueryBtn')?.addEventListener('click', async (e) => {
+          const btn = e.currentTarget;
+          const ta = document.getElementById('m6QueryNoteInput');
+          const project = getCurrentProject();
+          const sub = (project.drawingSubmissions || []).find((d) => d.id === state.m6QueryModalId);
+          const rough = (ta?.value || '').trim();
+          if (!rough) { notify('⚠️ Type a rough note first — a few words on what is wrong — then I will word it properly.'); return; }
+          const sample = await aiGetSample();
+          if (!sample) { notify('No AI is connected (Security Settings). Your wording is unchanged.'); return; }
+          aiBtnBusy(btn, true, '✨ Help me word this');
+          try {
+            const res = await sample(`${AI_ASSIST_RULES}
+TASK: Rewrite the Quantity Surveyor's rough note as a clear, courteous, specific query to the site Engineer about drawing ${sub ? sub.drawingRef || '' : ''} "${sub ? sub.title || '' : ''}". Say exactly what is needed to proceed (e.g. which dimension, which view, a clearer copy). Keep every fact from the note, add none. Max 90 words. Plain text, no greeting line needed.
+ROUGH NOTE: ${rough}`, { cache: false, maxTokens: 400 });
+            if (res && res.text && ta) ta.value = res.text.trim();
+          } catch (err) { notify(aiErrText(err)); } finally { aiBtnBusy(btn, false, '✨ Help me word this'); }
+        });
+
+        document.getElementById('m6AiReturnBtn')?.addEventListener('click', async (e) => {
+          const btn = e.currentTarget;
+          const ta = document.getElementById('m6ReturnBodyInput');
+          const current = (ta?.value || '').trim();
+          const sample = await aiGetSample();
+          if (!sample) { notify('No AI is connected (Security Settings). The standard draft is unchanged.'); return; }
+          aiBtnBusy(btn, true, '✨ Polish with AI');
+          try {
+            const res = await sample(`${AI_ASSIST_RULES}
+TASK: Polish this email from a Project Manager to a contractor returning a drawing/BQ submission. Keep every reason, reference and fact exactly as written; do not add facts, dates, deadlines or amounts. Make it professional, firm and polite, with a numbered list of the issues. Sign off "Project Manager". Output only the email body.
+CURRENT DRAFT:
+${current}`, { cache: false, maxTokens: 900 });
+            if (res && res.text && ta) ta.value = res.text.trim();
+          } catch (err) { notify(aiErrText(err)); } finally { aiBtnBusy(btn, false, '✨ Polish with AI'); }
+        });
+
+        document.querySelectorAll('[data-m7-ai-brief]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const project = getCurrentProject();
+            const id = btn.getAttribute('data-m7-ai-brief');
+            const pkg = (project.procurementPackages || []).find((x) => x.id === id);
+            if (!pkg) return;
+            const quotes = (pkg.quotes || []).map((q) => ({ supplier: q.supplier, amount: Number(q.amount) || 0, validUntil: q.validUntil, leadDays: q.leadDays, note: q.note }));
+            const sample = await aiGetSample();
+            if (!sample) {
+              const sorted = quotes.slice().sort((a, b) => a.amount - b.amount);
+              let t = `${pkg.packageRef} — ${pkg.title || ''}\nDrawing ${pkg.drawingRef || '—'} • Quantity ${pkg.qtyToProcure ?? '—'} ${pkg.unit || ''} • Status: ${pkg.status}\n`;
+              if (!sorted.length) t += 'No quotes recorded yet.';
+              else {
+                t += 'Quotes (lowest first):\n' + sorted.map((q) => `• ${q.supplier}: ${formatJMD(q.amount)}${q.leadDays ? ', lead ' + q.leadDays + ' days' : ''}${q.validUntil ? ', valid to ' + q.validUntil : ''}`).join('\n');
+                if (sorted.length > 1) t += `\nGap between lowest and highest: ${formatJMD(sorted[sorted.length - 1].amount - sorted[0].amount)}.`;
+                const missing = sorted.filter((q) => !q.leadDays || !q.validUntil).map((q) => q.supplier);
+                if (missing.length) t += `\nMissing lead time or validity: ${missing.join(', ')}.`;
+              }
+              t += '\n\n(Rule-based summary — connect an AI in Security Settings for a written brief.)';
+              state.m7AiBrief = { id, loading: false, text: t };
+              renderApp();
+              return;
+            }
+            state.m7AiBrief = { id, loading: true };
+            renderApp();
+            try {
+              const data = { package: pkg.packageRef, title: pkg.title, drawing: pkg.drawingRef, item: pkg.bqDescription, quantityToProcure: pkg.qtyToProcure, unit: pkg.unit, status: pkg.status, method: pkg.method, suppliersInvited: pkg.suppliersInvited, quotes, evaluationNote: pkg.evaluationNote, po: pkg.poNumber, pmFlagsOverridden: pkg.overridden ? { engineer: pkg.engineerFlag, qs: pkg.qsFlag, pmReason: pkg.pmNote } : null };
+              const res = await sample(`${AI_ASSIST_RULES}
+TASK: Brief for the Procurement Officer on one package. Use only this data (the amounts are what suppliers quoted; do not compare them to any budget or market rate).
+1) SCOPE: two sentences on what is being procured and how much.
+2) QUOTES: one dashed line per quote (supplier, amount, lead time, validity); say which is lowest and the gap to the others; point out quotes that are not like-for-like (different lead time, validity, or missing information).
+3) BEFORE AWARD: up to 5 specific questions or checks (e.g. confirm inclusions, delivery, warranty, validity), and mention any PM override flag if present.
+Do not recommend a supplier and do not decide the award.
+DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
+              state.m7AiBrief = { id, loading: false, text: (res && res.text || '').trim() || 'No answer was returned.' };
+            } catch (err) { state.m7AiBrief = { id, loading: false, error: aiErrText(err) }; }
+            renderApp();
+          });
+        });
+        document.getElementById('m7AiBriefCopy')?.addEventListener('click', () => {
+          copyTextToClipboardSafe(document.getElementById('m7AiBriefText')?.textContent || '');
+          notify('Brief copied');
+        });
+
+        // AI connection settings
+        document.getElementById('aiProviderForm')?.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const url = (document.getElementById('aiProvUrl')?.value || '').trim();
+          if (!url) { notify('⚠️ Enter the endpoint URL (or use Clear).'); return; }
+          const ok = saveAiProviderConfig({ format: document.getElementById('aiProvFormat').value, url, model: (document.getElementById('aiProvModel')?.value || '').trim(), key: (document.getElementById('aiProvKey')?.value || '').trim() });
+          notify(ok ? '✅ AI connection saved. Press Test to check it.' : '⚠️ Could not save in this browser.');
+        });
+        document.getElementById('aiProvClear')?.addEventListener('click', () => { saveAiProviderConfig(null); notify('AI connection cleared.'); renderApp(); });
+        document.getElementById('aiProvTest')?.addEventListener('click', async () => {
+          const sample = await aiGetSample();
+          if (!sample) { notify('⚠️ No AI available. Save an endpoint first.'); return; }
+          try { const r = await sample('Reply with the single word OK.', { cache: false, maxTokens: 20 }); notify('✅ AI replied: ' + String((r && r.text) || '').trim().slice(0, 40)); }
+          catch (err) { notify('⚠️ ' + aiErrText(err)); }
         });
 
         document.getElementById('m6QueryForm')?.addEventListener('submit', (e) => {
@@ -11970,7 +12437,9 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               ${p.poNumber ? `<div class="text-xs text-slate-300"><strong class="text-slate-400">PO:</strong> <span class="font-mono-num">${escapeHTML(p.poNumber)}</span> • ${escapeHTML(p.poDate || '—')}${p.poAmount != null ? ` • ${formatJMD(p.poAmount)}` : ''}</div>` : ''}
               ${p.deliveryDate ? `<div class="text-xs text-emerald-300"><strong>Delivered:</strong> ${escapeHTML(p.deliveryDate)}${p.deliveryRef ? ` • Delivery ref ${escapeHTML(p.deliveryRef)}` : ''}</div>` : ''}
 
+              ${state.m7AiBrief && state.m7AiBrief.id === p.id ? `<div class="text-xs bg-emerald-950/20 border border-emerald-500/40 rounded-lg p-2.5 flex flex-col gap-1.5"><div class="text-[10px] font-black uppercase text-emerald-300">✨ AI brief — a summary to help you, not a decision</div><div id="m7AiBriefText" class="whitespace-pre-line text-slate-100">${state.m7AiBrief.loading ? 'Reading the package…' : escapeHTML(state.m7AiBrief.text || state.m7AiBrief.error || '')}</div>${state.m7AiBrief.loading ? '' : '<div class="flex justify-end"><button type="button" id="m7AiBriefCopy" class="px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-600 text-slate-200 text-[10px] font-black uppercase cursor-pointer">Copy</button></div>'}</div>` : ''}
               <div class="flex flex-wrap justify-end gap-2 pt-1">
+                <button type="button" data-m7-ai-brief="${escapeHTML(p.id)}" class="px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[10px] font-black uppercase cursor-pointer">✨ AI brief</button>
                 ${['RFQ_ISSUED', 'QUOTES_RECEIVED'].includes(p.status) ? `<button type="button" data-m7-quote="${escapeHTML(p.id)}" class="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-600 text-slate-100 text-[10px] font-black uppercase cursor-pointer">+ Add quote</button>` : ''}
                 ${
                   p.status === 'DELIVERED'
@@ -12342,7 +12811,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               <form id="qsDecisionForm" class="flex flex-col gap-3 text-xs">
                 <div>
                   <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Reviewed by</label>
-                  <input type="text" id="qsDecisionBy" required placeholder="e.g., Quantity Surveyor" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
+                  <input type="text" id="qsDecisionBy" required value="${escapeHTML(getRoleUserName())}" placeholder="e.g., Quantity Surveyor" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
                 </div>
                 <div>
                   <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">${cfg.label}</label>
@@ -12542,11 +13011,12 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         const hour = new Date().getHours();
         const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
         const roleLabel = role === 'PM' ? 'Project Manager' : role === 'QS' ? 'Quantity Surveyor' : role === 'ENGINEER' ? 'Project Engineer' : role === 'PROCUREMENT' ? 'Procurement Officer' : null;
+        const userName = (mode === 'post' || mode === 'post-first') && role ? escapeHTML(getRoleUserName()) : '';
         const COPY = {
           pre: { sign: 'Welcome', line: 'Please sign in to continue.', btn: 'Continue ›' },
           'pre-first': { sign: 'Welcome', line: "Let's set up your secure workspace.", btn: 'Get started ›' },
-          post: { sign: roleLabel ? `Welcome, ${roleLabel}` : 'Welcome back', line: `${greeting} — let's get building.`, btn: 'Enter ›' },
-          'post-first': { sign: roleLabel ? `Welcome, ${roleLabel}` : 'All set', line: 'Your workspace is ready.', btn: 'Enter ›' },
+          post: { sign: userName ? `Welcome, ${userName}` : roleLabel ? `Welcome, ${roleLabel}` : 'Welcome back', line: `${userName && roleLabel ? roleLabel + ' — ' : ''}${greeting} — let's get building.`, btn: 'Enter ›' },
+          'post-first': { sign: userName ? `Welcome, ${userName}` : roleLabel ? `Welcome, ${roleLabel}` : 'All set', line: `${userName && roleLabel ? roleLabel + ' — ' : ''}Your workspace is ready.`, btn: 'Enter ›' },
           bye: { sign: 'Goodbye', line: 'You have been logged out.', btn: 'Back to sign in ›' }
         }[mode] || { sign: 'Welcome', line: '', btn: 'Enter ›' };
         const letters = 'PROMETHEUS'.split('').map((ch, i) => `<span style="animation-delay:${(1.6 + i * 0.09).toFixed(2)}s">${ch}</span>`).join('');
@@ -12566,7 +13036,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           </div>
           <div class="psp-word" aria-label="PROMETHEUS">${letters}</div>
           <div class="psp-tag">Construction Control Platform</div>
-          <div class="psp-sign"><b>${COPY.sign}</b></div>
+          <div class="psp-sign"><b${userName.length > 12 ? ' style="font-size:clamp(15px,2.6vw,26px);letter-spacing:.14em;text-indent:.14em"' : ''}>${COPY.sign}</b></div>
           <div class="psp-greet">${COPY.line}</div>
           <div class="psp-bar"><i></i></div>
           <button type="button" class="psp-enter" id="pspEnterBtn">${COPY.btn}</button>`;
@@ -12824,6 +13294,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           state.security.pmPasswordHash = await sha256Hex(pmPass);
           state.security.adminPinHash = await sha256Hex(adminPin);
           state.security.isInitialized = true;
+          captureGateName();
           state.security.isAuthenticated = true;
           state.security.currentRole = 'PM';
           persistState();
@@ -12846,6 +13317,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             return;
           }
 
+          captureGateName();
           state.security.isAuthenticated = true;
           state.security.currentRole = 'PM';
           renderApp();
@@ -12872,6 +13344,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             }
             return;
           }
+          captureGateName();
           state.security.isAuthenticated = true;
           state.security.currentRole = 'QS';
           state.activeTab = 'module6_qs_eng';
@@ -12892,6 +13365,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             }
             return;
           }
+          captureGateName();
           state.security.isAuthenticated = true;
           state.security.currentRole = 'ENGINEER';
           state.activeTab = 'module6_qs_eng';
@@ -12912,6 +13386,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             }
             return;
           }
+          captureGateName();
           state.security.isAuthenticated = true;
           state.security.currentRole = 'PROCUREMENT';
           state.activeTab = 'module7_procurement';
