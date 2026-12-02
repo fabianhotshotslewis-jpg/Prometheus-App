@@ -6100,7 +6100,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                       return ['home', 'project_home', 'bq_baseline', 'module4_field_ops', 'module6_qs_eng'].includes(tab.id);
                     }
                     if (role === 'PROCUREMENT') {
-                      return ['home', 'project_home', 'bq_baseline', 'module7_procurement'].includes(tab.id);
+                      return ['home', 'project_home', 'module7_procurement'].includes(tab.id);
                     }
                     return true;
                   })
@@ -6327,8 +6327,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         const tiles =
           role === 'PROCUREMENT'
             ? [
-                { id: 'module7_procurement', label: 'Procurement packages', sub: `${m7.receivedCount} new from the PM, ${m7.activeCount} in progress` },
-                { id: 'bq_baseline', label: 'Bill of Quantities', sub: 'Reference (view)' }
+                { id: 'module7_procurement', label: 'Procurement packages', sub: `${m7.receivedCount} new from the PM, ${m7.activeCount} in progress` }
               ]
             : role === 'QS'
             ? [
@@ -11924,9 +11923,9 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 <span class="text-[10px] text-slate-400">Received ${escapeHTML((p.receivedAt || '').slice(0, 10))}</span>
               </div>
               ${strip(p)}
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              <div class="grid grid-cols-1 gap-2 text-xs">
                 <div class="bg-slate-950/60 border border-indigo-500/40 rounded-lg p-2"><div class="text-[10px] font-black uppercase text-indigo-300">Quantity to procure (QS-reconciled)</div><div class="font-mono-num text-white font-bold">${escapeHTML(String(p.qtyToProcure ?? '—'))} ${escapeHTML(p.unit || '')}</div></div>
-                <div class="bg-slate-950/60 border border-slate-700 rounded-lg p-2"><div class="text-[10px] font-black uppercase text-slate-400">BQ quantity (reference)</div><div class="font-mono-num text-white font-bold">${escapeHTML(String(p.bqQty ?? '—'))} ${escapeHTML(p.unit || '')}</div></div>
+
               </div>
               ${
                 p.overridden
@@ -12710,7 +12709,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           const engineerAllowed = ['home', 'project_home', 'bq_baseline', 'pre_audit', 'revisions', 'audit_trail', 'module4_field_ops', 'module6_qs_eng'];
           if (!engineerAllowed.includes(state.activeTab)) state.activeTab = 'module6_qs_eng';
         } else if (project && state.security.currentRole === 'PROCUREMENT') {
-          const procAllowed = ['home', 'project_home', 'bq_baseline', 'pre_audit', 'revisions', 'audit_trail', 'module7_procurement'];
+          const procAllowed = ['home', 'project_home', 'module7_procurement'];
           if (!procAllowed.includes(state.activeTab)) state.activeTab = 'module7_procurement';
         }
 
