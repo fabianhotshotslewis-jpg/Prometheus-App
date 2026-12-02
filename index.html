@@ -158,6 +158,13 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
   background:radial-gradient(ellipse at 50% 38%,#1a2347 0%,#0b1020 62%,#070a16 100%);color:#fff;overflow:hidden;
   font-family:'Inter',sans-serif;opacity:1;transition:opacity .7s ease}
 #prometheusSplash.psp-out{opacity:0;pointer-events:none}
+/* Role-tinted variants — same PROMETHEUS branding, logo and animation, different background wash so a QS or Engineer can tell at a glance which session they just entered. */
+#prometheusSplash.psp-role-qs{background:radial-gradient(ellipse at 50% 38%,#0e3a42 0%,#081f26 62%,#040f13 100%)}
+#prometheusSplash.psp-role-qs .psp-glow{background:radial-gradient(circle,rgba(34,211,238,.30) 0%,rgba(14,165,185,.12) 38%,transparent 68%)}
+#prometheusSplash.psp-role-qs .psp-grid{background-image:linear-gradient(rgba(94,234,212,.5) 1px,transparent 1px),linear-gradient(90deg,rgba(94,234,212,.5) 1px,transparent 1px)}
+#prometheusSplash.psp-role-engineer{background:radial-gradient(ellipse at 50% 38%,#3a2d0e 0%,#261f08 62%,#120e03 100%)}
+#prometheusSplash.psp-role-engineer .psp-glow{background:radial-gradient(circle,rgba(251,191,36,.30) 0%,rgba(217,119,6,.12) 38%,transparent 68%)}
+#prometheusSplash.psp-role-engineer .psp-grid{background-image:linear-gradient(rgba(252,211,77,.5) 1px,transparent 1px),linear-gradient(90deg,rgba(252,211,77,.5) 1px,transparent 1px)}
 #prometheusSplash .psp-glow{position:absolute;left:50%;top:38%;width:min(70vw,640px);height:min(70vw,640px);transform:translate(-50%,-50%);border-radius:50%;
   background:radial-gradient(circle,rgba(255,150,40,.28) 0%,rgba(255,110,30,.10) 38%,transparent 68%);opacity:0;animation:pspGlow 3.2s ease-out .5s forwards,pspPulse 3.4s ease-in-out 3.7s infinite}
 #prometheusSplash .psp-grid{position:absolute;inset:0;opacity:.10;background-image:linear-gradient(rgba(148,163,255,.5) 1px,transparent 1px),linear-gradient(90deg,rgba(148,163,255,.5) 1px,transparent 1px);
@@ -5976,6 +5983,13 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                       <span class="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-[9px] font-mono-num font-bold text-emerald-300">
                         PHASE 1 • MODULE 1
                       </span>
+                      ${
+                        state.security.currentRole === 'QS'
+                          ? `<span class="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-[9px] font-mono-num font-black text-cyan-300 uppercase tracking-wider">👷 QS SESSION</span>`
+                          : state.security.currentRole === 'ENGINEER'
+                            ? `<span class="px-1.5 py-0.5 rounded bg-teal-500/20 border border-teal-400/50 text-[9px] font-mono-num font-black text-teal-300 uppercase tracking-wider">📐 ENGINEER SESSION</span>`
+                            : ''
+                      }
                     </div>
                   </div>
                 </div>
@@ -11107,21 +11121,26 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       }
 
       // mode: 'pre' | 'pre-first' (before sign-in)  |  'post' | 'post-first' (after sign-in)
-      function showWelcomeSplash(mode) {
+      // role: the role just authenticated as ('PM' | 'QS' | 'ENGINEER' | null) — only matters for 'post'/'post-first',
+      // since the role isn't known yet on the pre-login splash.
+      function showWelcomeSplash(mode, role) {
         if (document.getElementById('prometheusSplash')) return;
         const isPre = mode === 'pre' || mode === 'pre-first' || mode === 'bye';
         const hour = new Date().getHours();
         const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+        const roleLabel = role === 'QS' ? 'Quantity Surveyor' : role === 'ENGINEER' ? 'Project Engineer' : null;
         const COPY = {
           pre: { sign: 'Welcome', line: 'Please sign in to continue.', btn: 'Continue ›' },
           'pre-first': { sign: 'Welcome', line: "Let's set up your secure workspace.", btn: 'Get started ›' },
-          post: { sign: 'Welcome back', line: `${greeting} — let's get building.`, btn: 'Enter ›' },
-          'post-first': { sign: 'All set', line: 'Your workspace is ready.', btn: 'Enter ›' },
+          post: { sign: roleLabel ? `Welcome, ${roleLabel}` : 'Welcome back', line: `${greeting} — let's get building.`, btn: 'Enter ›' },
+          'post-first': { sign: roleLabel ? `Welcome, ${roleLabel}` : 'All set', line: 'Your workspace is ready.', btn: 'Enter ›' },
           bye: { sign: 'Goodbye', line: 'You have been logged out.', btn: 'Back to sign in ›' }
         }[mode] || { sign: 'Welcome', line: '', btn: 'Enter ›' };
         const letters = 'PROMETHEUS'.split('').map((ch, i) => `<span style="animation-delay:${(1.6 + i * 0.09).toFixed(2)}s">${ch}</span>`).join('');
         const el = document.createElement('div');
         el.id = 'prometheusSplash';
+        if (role === 'QS') el.classList.add('psp-role-qs');
+        else if (role === 'ENGINEER') el.classList.add('psp-role-engineer');
         el.setAttribute('role', 'dialog');
         el.setAttribute('aria-label', `PROMETHEUS — ${COPY.sign}`);
         el.innerHTML = `
@@ -11196,7 +11215,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           showWelcomeSplash(state.security.isInitialized ? 'pre' : 'pre-first');
         } else if (state.security.isAuthenticated && !__splashWasAuthed) {
           __splashPreShown = true;
-          showWelcomeSplash(__splashWasInitialized ? 'post' : 'post-first');
+          showWelcomeSplash(__splashWasInitialized ? 'post' : 'post-first', state.security.currentRole);
         }
         __splashWasAuthed = Boolean(state.security.isAuthenticated);
         __splashWasInitialized = Boolean(state.security.isInitialized);
