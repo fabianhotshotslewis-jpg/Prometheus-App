@@ -162,6 +162,9 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
   font-family:'Inter',sans-serif;opacity:1;transition:opacity .7s ease}
 #prometheusSplash.psp-out{opacity:0;pointer-events:none}
 /* Role-tinted variants — same PROMETHEUS branding, logo and animation, different background wash so a QS or Engineer can tell at a glance which session they just entered. */
+#prometheusSplash.psp-role-pm{background:radial-gradient(ellipse at 50% 38%,#0d3a2a 0%,#082116 62%,#030f09 100%)}
+#prometheusSplash.psp-role-pm .psp-glow{background:radial-gradient(circle,rgba(52,211,153,.30) 0%,rgba(16,185,129,.12) 38%,transparent 68%)}
+#prometheusSplash.psp-role-pm .psp-grid{background-image:linear-gradient(rgba(110,231,183,.5) 1px,transparent 1px),linear-gradient(90deg,rgba(110,231,183,.5) 1px,transparent 1px)}
 #prometheusSplash.psp-role-qs{background:radial-gradient(ellipse at 50% 38%,#0e3a42 0%,#081f26 62%,#040f13 100%)}
 #prometheusSplash.psp-role-qs .psp-glow{background:radial-gradient(circle,rgba(34,211,238,.30) 0%,rgba(14,165,185,.12) 38%,transparent 68%)}
 #prometheusSplash.psp-role-qs .psp-grid{background-image:linear-gradient(rgba(94,234,212,.5) 1px,transparent 1px),linear-gradient(90deg,rgba(94,234,212,.5) 1px,transparent 1px)}
@@ -6215,6 +6218,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       // QS / Engineer landing pages. The PM Overview and Portfolio Home show claims, payments,
       // retention and every other module — none of that belongs on a QS or Engineer start screen,
       // and its tiles link to modules those roles can't open. These show only what that role works on.
+      document.addEventListener('submit', (e) => { e.preventDefault(); }, false);
       function getRoleUserName() { try { return localStorage.getItem('prom_role_user_name') || ''; } catch (e) { return ''; } }
       function projectAssignedTo(p, role, name) {
         const key = role === 'QS' ? 'qs' : role === 'PROCUREMENT' ? 'procurement' : 'engineer';
@@ -11552,6 +11556,126 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           if (sec && secSel) secSel.value = sec;
         });
 
+        // Engineer submits a drawing (PDF or image) for QS review.
+        document.getElementById('m6CreateDrawingForm')?.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const project = getCurrentProject();
+          if (!project) return;
+          ensureModule6ProjectData(project);
+          const val = (id) => (document.getElementById(id)?.value || '').trim();
+          const signoff = val('m6DrawingSignoffSelect') || 'SIGNED_OFF';
+          const issue = val('m6DrawingIssueInput');
+          if (signoff === 'ISSUES' && !issue) { notify('⚠️ Give the reasons for the issue you are flagging.'); return; }
+          const file = document.getElementById('m6DrawingFileInput')?.files?.[0];
+          if (!file) { notify('⚠️ Attach the drawing — a PDF or an image is required.'); return; }
+          const submitBtn = e.target.querySelector('button[type="submit"]');
+          let processed;
+          try {
+            if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Processing...'; }
+            processed = await processDrawingFile(file);
+          } catch (err) {
+            notify(`⚠️ ${err.message || 'Could not process that file.'}`);
+            if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Submit'; }
+            return;
+          }
+          const bqItemId = val('m6DrawingBqItemSelect');
+          const bq = bqItemId ? (project.bqItems || []).find((i) => i.id === bqItemId) : null;
+          const sub = {
+            id: `${project.id}-dwg-${Date.now()}`,
+            drawingRef: val('m6DrawingRefInput'),
+            title: val('m6DrawingTitleInput'),
+            uploadedDate: val('m6DrawingDateInput') || new Date().toISOString().slice(0, 10),
+            uploadedBy: val('m6DrawingEngineerInput'),
+            linkedSection: (bq && bq.billSection) || val('m6DrawingSectionSelect'),
+            linkedBqItemId: bq ? bq.id : '',
+            linkedBqCode: bq ? bq.itemCode || '' : '',
+            note: val('m6DrawingNoteInput'),
+            engineerSignoff: signoff,
+            engineerIssueReason: signoff === 'ISSUES' ? issue : '',
+            imageDataUrl: processed.imageDataUrl,
+            pdfDataUrl: processed.pdfDataUrl,
+            pdfPageCount: processed.pdfPageCount,
+            pdfTooLargeToStore: processed.pdfTooLargeToStore,
+            status: 'PENDING_QS_REVIEW',
+            queryHistory: []
+          };
+          project.drawingSubmissions.unshift(sub);
+          appendImmutableAuditEntry(project, {
+            projectSection: `Module 6 • ${sub.drawingRef || sub.id}`,
+            fieldChanged: 'Engineer Submitted Drawing',
+            oldValue: '(none)',
+            newValue: 'PENDING_QS_REVIEW',
+            reasonNote: `${sub.title || ''}${signoff === 'ISSUES' ? ' — Engineer flagged an issue: ' + issue : ''}`
+          });
+          state.m6DrawingModal = false;
+          if (!persistState()) notify('⚠️ Saved in memory but browser storage is full — export a backup.');
+          notify(`✅ ${sub.drawingRef || 'Drawing'} submitted to the QS.`);
+          renderApp();
+        });
+
+        // QS reconciles a drawing: signs off (confirms BQ) or flags an issue (goes to PM).
+        document.getElementById('m6ReconcileForm')?.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const project = getCurrentProject();
+          const sub = (project.drawingSubmissions || []).find((d) => d.id === state.m6ReconcileModalId);
+          if (!sub) return;
+          const val = (id) => (document.getElementById(id)?.value || '').trim();
+          const outcome = val('m6ReconcileOutcomeSelect') || 'CONFIRMS_BQ';
+          const note = val('m6ReconcileNoteInput');
+          if (outcome === 'DIFFERS_FROM_BQ' && !note) { notify('⚠️ Give the reasons when flagging an issue — the PM needs them.'); return; }
+          const pickedId = val('m6ReconcileBqItemSelect');
+          if (pickedId) {
+            const picked = (project.bqItems || []).find((i) => i.id === pickedId);
+            if (picked) { sub.linkedBqItemId = picked.id; sub.linkedBqCode = picked.itemCode || ''; }
+          }
+          const qty = parseFloat(val('m6ReconcileQtyInput'));
+          if (!Number.isFinite(qty)) { notify('⚠️ Enter the quantity you measured from the drawing.'); return; }
+          const bq = getM6LinkedBqItem(project, sub);
+          sub.reconciledQty = qty;
+          sub.reconciledUnit = val('m6ReconcileUnitInput') || (bq && bq.unit) || '';
+          sub.outcome = outcome;
+          sub.reconciledNote = note;
+          sub.reconciledBy = val('m6ReconcileByInput');
+          sub.reconciledAt = new Date().toISOString();
+          sub.bqQtyAtReconcile = bq ? bq.contractQty : null;
+          sub.status = 'RECONCILED';
+          appendImmutableAuditEntry(project, {
+            projectSection: `Module 6 • ${sub.drawingRef || sub.id}`,
+            fieldChanged: outcome === 'DIFFERS_FROM_BQ' ? 'QS Flagged Drawing — Sent to PM' : 'QS Signed Off Drawing',
+            oldValue: 'PENDING_QS_REVIEW',
+            newValue: 'RECONCILED',
+            reasonNote: `${qty} ${sub.reconciledUnit}${note ? ' — ' + note : ''}`
+          });
+          state.m6ReconcileModalId = null;
+          persistState();
+          notify(outcome === 'DIFFERS_FROM_BQ' ? '🚩 Flagged — sent to the PM with your reasons.' : '✅ Signed off — sent to the PM.');
+          renderApp();
+        });
+
+        document.getElementById('m6QueryForm')?.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const project = getCurrentProject();
+          const sub = (project.drawingSubmissions || []).find((d) => d.id === state.m6QueryModalId);
+          if (!sub) return;
+          const note = (document.getElementById('m6QueryNoteInput')?.value || '').trim();
+          if (!note) { notify('⚠️ Say what is missing or unclear so the Engineer knows what to fix.'); return; }
+          const prev = sub.status;
+          sub.queryNote = note;
+          sub.status = 'QUERIED';
+          sub.queriedAt = new Date().toISOString();
+          appendImmutableAuditEntry(project, {
+            projectSection: `Module 6 • ${sub.drawingRef || sub.id}`,
+            fieldChanged: 'QS Sent Query Back to Engineer',
+            oldValue: prev || 'PENDING_QS_REVIEW',
+            newValue: 'QUERIED',
+            reasonNote: note
+          });
+          state.m6QueryModalId = null;
+          persistState();
+          notify(`❓ Query sent — ${sub.drawingRef || 'drawing'} is back with the Engineer.`);
+          renderApp();
+        });
+
         document.getElementById('m6ReplyForm')?.addEventListener('submit', async (e) => {
           e.preventDefault();
           const project = getCurrentProject();
@@ -12404,7 +12528,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         const isPre = mode === 'pre' || mode === 'pre-first' || mode === 'bye';
         const hour = new Date().getHours();
         const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-        const roleLabel = role === 'QS' ? 'Quantity Surveyor' : role === 'ENGINEER' ? 'Project Engineer' : role === 'PROCUREMENT' ? 'Procurement Officer' : null;
+        const roleLabel = role === 'PM' ? 'Project Manager' : role === 'QS' ? 'Quantity Surveyor' : role === 'ENGINEER' ? 'Project Engineer' : role === 'PROCUREMENT' ? 'Procurement Officer' : null;
         const COPY = {
           pre: { sign: 'Welcome', line: 'Please sign in to continue.', btn: 'Continue ›' },
           'pre-first': { sign: 'Welcome', line: "Let's set up your secure workspace.", btn: 'Get started ›' },
@@ -12415,7 +12539,8 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         const letters = 'PROMETHEUS'.split('').map((ch, i) => `<span style="animation-delay:${(1.6 + i * 0.09).toFixed(2)}s">${ch}</span>`).join('');
         const el = document.createElement('div');
         el.id = 'prometheusSplash';
-        if (role === 'QS') el.classList.add('psp-role-qs');
+        if (role === 'PM') el.classList.add('psp-role-pm');
+        else if (role === 'QS') el.classList.add('psp-role-qs');
         else if (role === 'ENGINEER') el.classList.add('psp-role-engineer');
         else if (role === 'PROCUREMENT') el.classList.add('psp-role-procurement');
         el.setAttribute('role', 'dialog');
