@@ -1220,6 +1220,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         m7QuoteModalId: null,
         m7AdvanceModalId: null,
         m6ReturnModalId: null,
+        qsDecisionModal: null,
         m6DrawingModal: false,
         m6ReconcileModalId: null,
         m6QueryModalId: null,
@@ -6058,12 +6059,12 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   {
                     id: 'module2_claims',
                     label: `Module 2: Claims & IPC (${computeModule2Certificate(project).redFlags.length} Flags)`,
-                    alert: computeModule2Certificate(project).redFlags.length > 0
+                    alert: computeModule2Certificate(project).redFlags.length > 0 || (state.security.currentRole === 'QS' && qsAwaitingCounts(project).claimAwaiting > 0)
                   },
                   {
                     id: 'module3_variations',
                     label: `Module 3: Variations (${(project.variationOrders || []).length})`,
-                    alert: computeModule3Summary(project).alertLevel !== 'NORMAL'
+                    alert: computeModule3Summary(project).alertLevel !== 'NORMAL' || (state.security.currentRole === 'QS' && qsAwaitingCounts(project).voAwaiting > 0)
                   },
                   {
                     id: 'module4_field_ops',
@@ -6192,6 +6193,11 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           add('ATTENTION', `${m6Sum.flaggedCount} drawing(s) flagged by the Engineer/QS — waiting for your decision`, 'module6_qs_eng:pm_referrals');
         if (m6Sum.readyCount > 0)
           add('ATTENTION', `${m6Sum.readyCount} drawing(s) signed off by Engineer & QS — waiting for your sign-off to go to Procurement`, 'module6_qs_eng:pm_referrals');
+        const qsc = qsAwaitingCounts(project);
+        if (qsc.claimReturned > 0)
+          add('ATTENTION', 'The QS rejected or sent back the contractor claim — see the QS review at the top of Claims & IPC', 'module2_claims');
+        if (qsc.voReturned > 0)
+          add('ATTENTION', `${qsc.voReturned} variation(s) rejected or sent back by the QS — see QS review in Variations`, 'module3_variations');
         if (pendingVos.length > 0)
           add('INFO', `${pendingVos.length} variation(s) awaiting a decision (${formatJMD(pendingVoValue)})`, 'module3_variations');
         if (m4.pendingEotDays > 0)
@@ -6209,25 +6215,56 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       // QS / Engineer landing pages. The PM Overview and Portfolio Home show claims, payments,
       // retention and every other module — none of that belongs on a QS or Engineer start screen,
       // and its tiles link to modules those roles can't open. These show only what that role works on.
+      function getRoleUserName() { try { return localStorage.getItem('prom_role_user_name') || ''; } catch (e) { return ''; } }
+      function projectAssignedTo(p, role, name) {
+        const key = role === 'QS' ? 'qs' : role === 'PROCUREMENT' ? 'procurement' : 'engineer';
+        const v = String((p.team && p.team[key]) || '').trim().toLowerCase();
+        const n = String(name || '').trim().toLowerCase();
+        return !!v && !!n && v.split(/[,;]+/).some((x) => x.trim() && (x.trim() === n || x.trim().includes(n) || n.includes(x.trim())));
+      }
       function renderRoleProjectList() {
         const role = state.security.currentRole;
         const roleName = role === 'QS' ? 'Quantity Surveyor' : role === 'PROCUREMENT' ? 'Procurement Officer' : 'Project Engineer';
         const landing = role === 'PROCUREMENT' ? 'module7_procurement' : 'module6_qs_eng';
+        const myName = getRoleUserName();
+        const projects = state.projects || [];
+        const teamKey = role === 'QS' ? 'qs' : role === 'PROCUREMENT' ? 'procurement' : 'engineer';
+        const ordered = projects.slice().sort((a, b) => Number(projectAssignedTo(b, role, myName)) - Number(projectAssignedTo(a, role, myName)));
+        const mineCount = projects.filter((p) => projectAssignedTo(p, role, myName)).length;
         return `
           <div class="flex flex-col gap-4">
             <div>
               <div class="text-[10px] font-bold uppercase tracking-widest text-cyan-300">${roleName} Workspace</div>
-              <h2 class="text-xl font-black text-white">Your projects</h2>
-              <div class="text-xs text-slate-400">Pick a project to open your ${role === 'QS' ? 'drawing reconciliation queue' : role === 'PROCUREMENT' ? 'procurement packages' : 'drawing submissions'}.</div>
+              <h2 class="text-xl font-black text-white">Find your project</h2>
+              <div class="text-xs text-slate-400">Type any part of a project name, contract reference or contractor, or pick from the list. Projects assigned to you by the PM are pinned first.</div>
             </div>
-            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-              ${(state.projects || [])
+            <div class="prom-card p-3 flex flex-wrap items-end gap-3" data-ro-allow>
+              <label class="flex flex-col gap-1 text-[10px] font-bold uppercase text-slate-400">Search projects
+                <input id="roleProjectSearch" data-ro-allow type="search" autocomplete="off" placeholder="e.g. Bridge, GOJ/NWA, contractor…" class="w-64 rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white normal-case font-normal" />
+              </label>
+              <label class="flex flex-col gap-1 text-[10px] font-bold uppercase text-slate-400">Jump to project
+                <select id="roleProjectSelect" data-ro-allow class="w-64 rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white normal-case font-normal">
+                  <option value="">Select a project…</option>
+                  ${ordered.map((p) => `<option value="${escapeHTML(p.id)}">${projectAssignedTo(p, role, myName) ? '★ ' : ''}${escapeHTML(p.name)}${p.contractRef ? ' — ' + escapeHTML(p.contractRef) : ''}</option>`).join('')}
+                </select>
+              </label>
+              <label class="flex flex-col gap-1 text-[10px] font-bold uppercase text-slate-400">Your name (as the PM entered it)
+                <input id="roleUserNameInput" data-ro-allow type="text" value="${escapeHTML(myName)}" placeholder="e.g. Marcia Brown" class="w-48 rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white normal-case font-normal" />
+              </label>
+              <label class="flex items-center gap-2 text-[11px] text-slate-300 pb-2"><input id="roleMineOnly" data-ro-allow type="checkbox" ${myName && mineCount ? 'checked' : ''} /> Only my assigned projects${myName ? ' (' + mineCount + ')' : ''}</label>
+            </div>
+            <div id="roleProjectEmpty" class="hidden text-xs text-slate-400">No project matches.</div>
+            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3" id="roleProjectGrid">
+              ${ordered
                 .map((p) => {
                   const m6 = computeModule6Summary(p);
                   const todo = role === 'QS' ? m6.pendingCount : role === 'PROCUREMENT' ? computeModule7Summary(p).receivedCount : m6.queriedCount;
-                  return `<button type="button" data-open-project="${escapeHTML(p.id)}:${landing}" class="prom-card p-4 text-left cursor-pointer hover:-translate-y-0.5 transition">
-                    <div class="text-xs font-black text-white">${escapeHTML(p.name)}</div>
+                  const mine = projectAssignedTo(p, role, myName);
+                  const hay = [p.name, p.contractRef, p.contractorName, p.team && p.team.qs, p.team && p.team.engineer, p.team && p.team.procurement].join(' ').toLowerCase();
+                  return `<button type="button" data-ro-allow data-open-project="${escapeHTML(p.id)}:${landing}" data-role-hay="${escapeHTML(hay)}" data-role-mine="${mine ? '1' : '0'}" class="prom-card p-4 text-left cursor-pointer hover:-translate-y-0.5 transition">
+                    <div class="flex items-center justify-between gap-2"><div class="text-xs font-black text-white">${escapeHTML(p.name)}</div>${mine ? '<span class="text-[9px] font-black uppercase text-emerald-300 border border-emerald-500/40 rounded px-1.5 py-0.5">Assigned to you</span>' : ''}</div>
                     <div class="text-[11px] text-slate-400">${escapeHTML(p.contractRef || '')}</div>
+                    <div class="text-[10px] text-slate-500">${roleName} on this project: ${escapeHTML((p.team && p.team[teamKey]) || 'not assigned yet')}</div>
                     <div class="mt-2 text-xs ${todo > 0 ? 'text-amber-300 font-bold' : 'text-slate-400'}">${
                       role === 'QS' ? `${todo} drawing(s) waiting for your review` : role === 'PROCUREMENT' ? `${todo} new package(s) received from the PM` : `${todo} drawing(s) with a QS query to answer`
                     }</div>
@@ -6237,6 +6274,45 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 .join('')}
             </div>
           </div>`;
+      }
+      function applyRoleProjectFilter() {
+        const q = String(document.getElementById('roleProjectSearch')?.value || '').trim().toLowerCase();
+        const mine = !!document.getElementById('roleMineOnly')?.checked;
+        let shown = 0;
+        document.querySelectorAll('#roleProjectGrid [data-role-hay]').forEach((el) => {
+          const ok = (!q || el.getAttribute('data-role-hay').includes(q)) && (!mine || el.getAttribute('data-role-mine') === '1');
+          el.style.display = ok ? '' : 'none';
+          if (ok) shown++;
+        });
+        document.getElementById('roleProjectEmpty')?.classList.toggle('hidden', shown > 0);
+      }
+      function bindRoleProjectPicker() {
+        const search = document.getElementById('roleProjectSearch');
+        if (!search || search.__bound) return;
+        search.__bound = true;
+        const open = (pid) => {
+          const role = state.security.currentRole;
+          if (!pid || !(state.projects || []).some((p) => p.id === pid)) return;
+          state.activeProjectId = pid;
+          state.sectionFilter = 'ALL';
+          state.activeTab = role === 'PROCUREMENT' ? 'module7_procurement' : 'module6_qs_eng';
+          persistState();
+          renderApp();
+          window.scrollTo(0, 0);
+        };
+        search.addEventListener('input', applyRoleProjectFilter);
+        search.addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter') return;
+          const vis = [...document.querySelectorAll('#roleProjectGrid [data-role-hay]')].filter((el) => el.style.display !== 'none');
+          if (vis.length === 1) vis[0].click();
+        });
+        document.getElementById('roleMineOnly')?.addEventListener('change', applyRoleProjectFilter);
+        document.getElementById('roleProjectSelect')?.addEventListener('change', (e) => open(e.target.value));
+        document.getElementById('roleUserNameInput')?.addEventListener('change', (e) => {
+          try { localStorage.setItem('prom_role_user_name', String(e.target.value || '').trim()); } catch (er) {}
+          renderApp();
+        });
+        applyRoleProjectFilter();
       }
 
       function renderRoleHome(project) {
@@ -6254,8 +6330,8 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             ? [
                 { id: 'module6_qs_eng', label: 'Drawing reconciliation queue', sub: `${m6.pendingCount} waiting for review` },
                 { id: 'bq_baseline', label: 'Bill of Quantities', sub: 'The BQ you reconcile against (view)' },
-                { id: 'module2_claims', label: 'Claims & IPC', sub: 'Valuations and certificates' },
-                { id: 'module3_variations', label: 'Variations', sub: 'Variation orders register' }
+                { id: 'module2_claims', label: 'Claims & IPC', sub: qsAwaitingCounts(project).claimAwaiting ? 'Claim waiting for your review' : 'View only — nothing waiting' },
+                { id: 'module3_variations', label: 'Variations', sub: qsAwaitingCounts(project).voAwaiting ? `${qsAwaitingCounts(project).voAwaiting} variation(s) waiting for your review` : 'View only — nothing waiting' }
               ]
             : [
                 { id: 'module6_qs_eng', label: 'My drawing submissions', sub: `${m6.queriedCount} QS query(ies) to answer` },
@@ -6434,6 +6510,9 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                           </div>`
                         : ''
                     }
+                    <div class="grid grid-cols-3 gap-2 pt-1 border-t border-slate-800/80">
+                      ${[['qs','QS'],['engineer','Engineer'],['procurement','Procurement']].map(([k,l]) => `<label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-500">${l}<input type="text" data-team-field="${k}" data-team-pid="${escapeHTML(p.id)}" value="${escapeHTML((p.team && p.team[k]) || '')}" placeholder="name(s)" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-white normal-case font-normal" /></label>`).join('')}
+                    </div>
                     <div class="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-800/80">
                       <button type="button" data-open-project="${escapeHTML(p.id)}" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase cursor-pointer">Open project →</button>
                       <button type="button" data-open-project="${escapeHTML(p.id)}:module2_claims" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-200 cursor-pointer">Claims</button>
@@ -7307,6 +7386,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
 
         return `
           <div class="flex flex-col gap-3">
+            ${renderQsReviewCard(project, 'VARIATIONS')}
             <!-- Contingency Exhaustion Alert Banner -->
             ${
               m3.alertLevel === 'EXHAUSTED'
@@ -9814,6 +9894,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
 
         return `
           <div class="flex flex-col gap-3">
+            ${renderQsReviewCard(project, 'CLAIM')}
             <!-- Module 2 Top KPI Summary Strip -->
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               <div class="prom-card p-3.5 border-l-4 border-l-amber-400">
@@ -11993,6 +12074,273 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       }
 
       // =========================================================================
+      // QS REVIEW LOOP (Claims & Variations)
+      // The PM prepares/uploads claims and issues variations. When the PM has reviewed one,
+      // they send it to the QS. The QS can only VIEW it and then accept, reject or send it
+      // back to the PM — always visible to the PM with reasons, and written to the audit trail.
+      // The QS never edits, uploads or issues anything.
+      // =========================================================================
+      function qsAwaitingCounts(project) {
+        const claim = project && project.activeClaim;
+        const claimAwaiting = claim && claim.qsReview && claim.qsReview.status === 'WITH_QS' ? 1 : 0;
+        const voAwaiting = ((project && project.variationOrders) || []).filter((v) => v.qsReview && v.qsReview.status === 'WITH_QS').length;
+        const claimReturned = claim && claim.qsReview && ['REJECTED', 'SENT_BACK'].includes(claim.qsReview.status) && claim.status !== 'ADMIN_APPROVED_LOCKED' ? 1 : 0;
+        const voReturned = ((project && project.variationOrders) || []).filter(
+          (v) => v.qsReview && ['REJECTED', 'SENT_BACK'].includes(v.qsReview.status) && !['APPROVED_LOCKED', 'REJECTED'].includes(v.status)
+        ).length;
+        return { claimAwaiting, voAwaiting, awaiting: claimAwaiting + voAwaiting, claimReturned, voReturned, returned: claimReturned + voReturned };
+      }
+
+      function qsReviewChip(rv) {
+        const map = {
+          WITH_QS: ['bg-cyan-500/20 border-cyan-400/50 text-cyan-300', '⏳ With QS for review'],
+          ACCEPTED: ['bg-emerald-500/20 border-emerald-400/50 text-emerald-300', '✅ QS accepted'],
+          REJECTED: ['bg-rose-500/20 border-rose-400/50 text-rose-300', '✕ QS rejected'],
+          SENT_BACK: ['bg-amber-500/20 border-amber-400/50 text-amber-300', '↩ QS sent back to PM']
+        };
+        const m = rv && map[rv.status];
+        if (!m) return `<span class="px-2 py-0.5 rounded border text-[10px] font-black bg-slate-800 border-slate-600 text-slate-400">Not sent to QS</span>`;
+        return `<span class="px-2 py-0.5 rounded border text-[10px] font-black ${m[0]}">${m[1]}</span>`;
+      }
+
+      function qsReviewNote(rv) {
+        if (!rv || !rv.status || rv.status === 'WITH_QS') return '';
+        return `<div class="text-[11px] text-slate-300 mt-1"><strong class="text-slate-400">QS${rv.by ? ' (' + escapeHTML(rv.by) + ')' : ''}, ${escapeHTML((rv.decidedAt || '').slice(0, 10))}:</strong> ${escapeHTML(rv.reason || '(no comment)')}</div>`;
+      }
+
+      function renderQsReviewCard(project, kind) {
+        const role = state.security.currentRole;
+        const isQS = role === 'QS';
+        const isPM = !role || role === 'PM';
+        if (!isQS && !isPM) return '';
+
+        const qsButtons = (subject) => `<div class="flex flex-wrap gap-1.5">
+            <button type="button" data-ro-allow data-qs-decision="accept" data-qs-subject="${escapeHTML(subject)}" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-black uppercase cursor-pointer">✓ Accept</button>
+            <button type="button" data-ro-allow data-qs-decision="reject" data-qs-subject="${escapeHTML(subject)}" class="px-3 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-[10px] font-black uppercase cursor-pointer">✕ Reject</button>
+            <button type="button" data-ro-allow data-qs-decision="back" data-qs-subject="${escapeHTML(subject)}" class="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[10px] font-black uppercase cursor-pointer">↩ Send back to PM</button>
+          </div>`;
+        const pmButton = (subject, rv) => `<button type="button" data-pm-send-to-qs="${escapeHTML(subject)}" class="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-[10px] font-black uppercase cursor-pointer">${rv && rv.status ? '↻ Re-send to QS' : '📤 PM review complete — send to QS'}</button>`;
+
+        if (kind === 'CLAIM') {
+          const claim = project.activeClaim;
+          if (!claim) return '';
+          const rv = claim.qsReview;
+          const locked = claim.status === 'ADMIN_APPROVED_LOCKED';
+          return `
+            <div class="prom-card p-3.5 border-cyan-500/40 flex flex-col gap-2">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div class="text-[10px] font-black uppercase tracking-wider text-cyan-300">QS Review — Contractor Claim ${escapeHTML(claim.claimNumber || '')}</div>
+                  <div class="text-[11px] text-slate-400">${isQS ? 'You have view-only access. Review the claim below against the official BQ, then accept, reject or send it back to the PM with your reasons.' : 'After you have reviewed the claim, send it to the QS. The QS can only accept, reject or send it back to you.'}</div>
+                </div>
+                ${qsReviewChip(rv)}
+              </div>
+              ${qsReviewNote(rv)}
+              <div class="flex flex-wrap justify-end gap-2">
+                ${isQS ? (rv && rv.status === 'WITH_QS' ? qsButtons('CLAIM') : '<span class="text-[11px] text-slate-500">Nothing waiting for your review on this claim.</span>') : !locked && (!rv || ['REJECTED', 'SENT_BACK'].includes(rv.status)) ? pmButton('CLAIM', rv) : ''}
+              </div>
+            </div>`;
+        }
+
+        // Variations
+        const vos = (project.variationOrders || []).filter((v) => !['APPROVED_LOCKED', 'REJECTED'].includes(v.status) || (v.qsReview && v.qsReview.status));
+        return `
+          <div class="prom-card p-3.5 border-cyan-500/40 flex flex-col gap-2">
+            <div>
+              <div class="text-[10px] font-black uppercase tracking-wider text-cyan-300">QS Review — Variation Orders</div>
+              <div class="text-[11px] text-slate-400">${isQS ? 'View-only. Variations the PM has sent you appear below — accept, reject or send back to the PM with your reasons.' : 'Send a variation to the QS once you have reviewed it. The QS can only accept, reject or send it back to you.'}</div>
+            </div>
+            ${
+              vos.length === 0
+                ? `<div class="text-[11px] text-slate-500">No variations to review.</div>`
+                : vos
+                    .map((v) => {
+                      const rv = v.qsReview;
+                      return `<div class="prom-subcard p-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div class="text-xs font-bold text-white">${escapeHTML(v.voNumber || '')} — ${escapeHTML(v.title || '')}</div>
+                          <div class="text-[11px] text-slate-400">Net amount ${formatJMD(v.netAmount || 0)} • Status ${escapeHTML(String(v.status || '').replace(/_/g, ' '))}</div>
+                          ${qsReviewNote(rv)}
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                          ${qsReviewChip(rv)}
+                          ${isQS ? (rv && rv.status === 'WITH_QS' ? qsButtons('VO:' + v.id) : '') : !['APPROVED_LOCKED', 'REJECTED'].includes(v.status) && (!rv || ['REJECTED', 'SENT_BACK'].includes(rv.status)) ? pmButton('VO:' + v.id, rv) : ''}
+                        </div>
+                      </div>`;
+                    })
+                    .join('')
+            }
+          </div>`;
+      }
+
+      function resolveQsSubject(project, subject) {
+        if (subject === 'CLAIM') {
+          const claim = project.activeClaim;
+          return claim ? { obj: claim, label: `Claim ${claim.claimNumber || ''}`, section: `Module 2 • ${claim.claimNumber || 'Claim'}` } : null;
+        }
+        if (String(subject).startsWith('VO:')) {
+          const vo = (project.variationOrders || []).find((v) => v.id === String(subject).slice(3));
+          return vo ? { obj: vo, label: `${vo.voNumber || 'Variation'} — ${vo.title || ''}`, section: `Module 3 • ${vo.voNumber || vo.id}` } : null;
+        }
+        return null;
+      }
+
+      function renderQsDecisionModal(project) {
+        const m = state.qsDecisionModal;
+        if (!m) return '';
+        const subj = resolveQsSubject(project, m.subject);
+        if (!subj) return '';
+        const cfg = {
+          accept: { title: '✓ Accept', cls: 'border-emerald-400/60', btn: 'bg-emerald-500 hover:bg-emerald-400 text-slate-950', label: 'Comment (optional)', req: false },
+          reject: { title: '✕ Reject', cls: 'border-rose-400/60', btn: 'bg-rose-500 hover:bg-rose-400 text-white', label: 'Reasons for rejecting (required)', req: true },
+          back: { title: '↩ Send back to PM', cls: 'border-amber-400/60', btn: 'bg-amber-400 hover:bg-amber-300 text-slate-950', label: 'What does the PM need to fix or clarify? (required)', req: true }
+        }[m.decision];
+        return `
+          <div class="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+            <div class="prom-card max-w-md w-full p-5 ${cfg.cls} flex flex-col gap-3">
+              <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                <span class="text-xs font-black uppercase text-white">${cfg.title} — ${escapeHTML(subj.label)}</span>
+                <button type="button" id="qsDecisionCloseBtn" class="text-slate-400 hover:text-white text-sm font-bold cursor-pointer">✕</button>
+              </div>
+              <form id="qsDecisionForm" class="flex flex-col gap-3 text-xs">
+                <div>
+                  <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Reviewed by</label>
+                  <input type="text" id="qsDecisionBy" required placeholder="e.g., Quantity Surveyor" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
+                </div>
+                <div>
+                  <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">${cfg.label}</label>
+                  <textarea id="qsDecisionReason" rows="3" ${cfg.req ? 'required' : ''} class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white"></textarea>
+                </div>
+                <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+                  <button type="button" id="qsDecisionCancelBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 font-bold cursor-pointer">Cancel</button>
+                  <button type="submit" class="px-4 py-1.5 rounded-lg ${cfg.btn} font-black uppercase cursor-pointer">Confirm</button>
+                </div>
+              </form>
+            </div>
+          </div>`;
+      }
+
+      function bindQsReviewEvents() {
+        document.querySelectorAll('[data-qs-decision]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (state.security.currentRole !== 'QS') return;
+            state.qsDecisionModal = { decision: btn.getAttribute('data-qs-decision'), subject: btn.getAttribute('data-qs-subject') };
+            renderApp();
+          });
+        });
+        const close = () => { state.qsDecisionModal = null; renderApp(); };
+        document.getElementById('qsDecisionCloseBtn')?.addEventListener('click', close);
+        document.getElementById('qsDecisionCancelBtn')?.addEventListener('click', close);
+
+        document.getElementById('qsDecisionForm')?.addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (state.security.currentRole !== 'QS') return;
+          const project = getCurrentProject();
+          const m = state.qsDecisionModal;
+          const subj = m && resolveQsSubject(project, m.subject);
+          if (!subj || !subj.obj.qsReview || subj.obj.qsReview.status !== 'WITH_QS') { close(); return; }
+          const by = document.getElementById('qsDecisionBy')?.value.trim() || '';
+          const reason = document.getElementById('qsDecisionReason')?.value.trim() || '';
+          if (m.decision !== 'accept' && !reason) { notify('⚠️ Please give your reasons — the PM needs them.'); return; }
+          const status = { accept: 'ACCEPTED', reject: 'REJECTED', back: 'SENT_BACK' }[m.decision];
+          const rv = subj.obj.qsReview;
+          rv.status = status;
+          rv.by = by;
+          rv.reason = reason;
+          rv.decidedAt = new Date().toISOString();
+          rv.history.push({ status, at: rv.decidedAt, by, reason });
+          appendImmutableAuditEntry(project, {
+            projectSection: subj.section,
+            fieldChanged: 'QS Review Decision',
+            oldValue: 'WITH_QS',
+            newValue: `${status} (by ${by})`,
+            reasonNote: reason || 'QS accepted.'
+          });
+          state.qsDecisionModal = null;
+          persistState();
+          notify(`${status === 'ACCEPTED' ? '✅' : status === 'REJECTED' ? '✕' : '↩'} ${subj.label}: ${status.replace('_', ' ').toLowerCase()} — the PM can see your decision.`);
+          renderApp();
+        });
+
+        document.querySelectorAll('[data-pm-send-to-qs]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const role = state.security.currentRole;
+            if (role && role !== 'PM') return;
+            const project = getCurrentProject();
+            const subj = resolveQsSubject(project, btn.getAttribute('data-pm-send-to-qs'));
+            if (!subj) return;
+            if (!window.confirm(`Send ${subj.label} to the QS for review?`)) return;
+            const now = new Date().toISOString();
+            const prev = subj.obj.qsReview;
+            subj.obj.qsReview = { status: 'WITH_QS', sentAt: now, decidedAt: '', by: '', reason: '', history: (prev && prev.history) || [] };
+            subj.obj.qsReview.history.push({ status: 'WITH_QS', at: now, by: 'PM', reason: prev ? 'Re-sent after PM update' : 'PM review complete' });
+            appendImmutableAuditEntry(project, {
+              projectSection: subj.section,
+              fieldChanged: 'Sent to QS for Review',
+              oldValue: prev ? prev.status : '—',
+              newValue: 'WITH_QS',
+              reasonNote: 'PM review complete — sent to QS.'
+            });
+            persistState();
+            notify(`📤 ${subj.label} sent to the QS for review.`);
+            renderApp();
+          });
+        });
+      }
+
+      // Read-only guard. A QS / Engineer / Procurement session may VIEW the BQ, Claims & IPC and
+      // Variations screens but must never edit, upload or issue anything there. This runs after every
+      // render and works on a default-deny basis: inside those screens every button, input, select,
+      // textarea and mail link is hidden/disabled unless it is explicitly view-only (tab switches,
+      // search/filter, flag details, exports) or marked data-ro-allow (the QS accept/reject/send-back
+      // controls). Anything added to those screens later is therefore locked for these roles by default.
+      // (Like the rest of the app's access control this is client-side — it keeps roles in their lane
+      // but is not a server-enforced permission system.)
+      const RO_ROLES = ['QS', 'ENGINEER', 'PROCUREMENT'];
+      const RO_TABS = ['bq_baseline', 'pre_audit', 'revisions', 'audit_trail', 'module2_claims', 'module3_variations'];
+      const RO_ALLOW =
+        '[data-ro-allow], [data-bq-subtab], [data-bq-heading-tab], [data-m2-subtab], [data-m3-subtab], [data-m2-ipc-sheet], [data-m2-flag-open], [data-inspect-vo-id], #bqPoolFilterSelect, #bqFilterTextInput, #m2ToggleFullBqBtn, #toggleFinancialSummaryBtn, [id*="export"], [id*="print"], aside, aside *, #roViewOnlyBanner';
+      const RO_KEEP_VISIBLE = '[data-cycle-category]';
+      function applyReadOnlyRoleGuard() {
+        // The BQ / revision / claim upload pickers live outside the page body; only PM screens use them.
+        const lockedRole = RO_ROLES.includes(state.security.currentRole);
+        ['bqImportFileInput', 'bqRevisionFileInput', 'm2ClaimFileInput'].forEach((id) => {
+          const f = document.getElementById(id);
+          if (f) f.disabled = lockedRole;
+        });
+        if (!lockedRole || !RO_TABS.includes(state.activeTab)) return;
+        const main = document.querySelector('main');
+        if (!main) return;
+        main.querySelectorAll('button, input, select, textarea, a[href^="mailto:"], [contenteditable="true"]').forEach((el) => {
+          if (el.matches(RO_ALLOW)) return;
+          const tag = el.tagName;
+          if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
+            el.disabled = true;
+            if ('readOnly' in el) el.readOnly = true;
+            el.title = 'View only';
+            if (el.type === 'file') el.style.display = 'none';
+          } else if (el.matches(RO_KEEP_VISIBLE)) {
+            el.disabled = true;
+            el.style.pointerEvents = 'none';
+          } else if (el.getAttribute('contenteditable') === 'true') {
+            el.setAttribute('contenteditable', 'false');
+          } else {
+            el.style.display = 'none';
+          }
+        });
+        if (!document.getElementById('roViewOnlyBanner')) {
+          const b = document.createElement('div');
+          b.id = 'roViewOnlyBanner';
+          b.className = 'rounded-lg border border-cyan-500/40 bg-cyan-950/30 text-cyan-200 text-[11px] font-bold px-3 py-2';
+          b.textContent =
+            state.security.currentRole === 'QS' && (state.activeTab === 'module2_claims' || state.activeTab === 'module3_variations')
+              ? '👁 View only — you can review, accept, reject or send back to the PM. Uploading and editing is done by the PM.'
+              : '👁 View only — this is the official record. Editing is done by the PM.';
+          main.insertBefore(b, main.firstChild);
+        }
+      }
+
+      // =========================================================================
       // MASTER APPLICATION RENDER & EVENT BINDING
       // =========================================================================
 
@@ -12150,6 +12498,13 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         __splashWasInitialized = Boolean(state.security.isInitialized);
       };
 
+      // View-only enforcement for QS / Engineer / Procurement on the BQ, Claims and Variations screens.
+      const __baseRenderApp3 = renderApp;
+      renderApp = function () {
+        __baseRenderApp3();
+        applyReadOnlyRoleGuard();
+      };
+
       // Tester access gate: a simple speed-bump while the preview is shared with testers.
       // (A code stored in a client-side file keeps casual visitors out; it is not real security.)
       const TESTER_CODE_HASH = '9af15b336e6a9619928537df30b2e6a2376569fcf9d7e773eccede65606529a0';
@@ -12302,6 +12657,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           ${renderM5Modals()}
           ${renderM6Modals(project)}
           ${renderM7Modals(project)}
+          ${renderQsDecisionModal(project)}
         `;
 
         bindEvents();
@@ -12489,6 +12845,19 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           });
         });
 
+        document.querySelectorAll('[data-team-field]').forEach((el) => {
+          el.addEventListener('change', () => {
+            const pr = (state.projects || []).find((x) => x.id === el.getAttribute('data-team-pid'));
+            if (!pr) return;
+            const k = el.getAttribute('data-team-field');
+            pr.team = pr.team || {};
+            const oldV = pr.team[k] || '';
+            pr.team[k] = el.value.trim();
+            try { appendImmutableAuditEntry(pr, { projectSection: 'Project Team', fieldChanged: 'Assigned ' + k.toUpperCase(), oldValue: oldV || '(none)', newValue: pr.team[k] || '(none)', reasonNote: 'PM assignment' }); } catch (e) {}
+            persistState();
+          });
+        });
+        bindRoleProjectPicker();
         // Portfolio Home: open any project (optionally straight into a module/sub-tab)
         document.querySelectorAll('[data-open-project]').forEach((el) => {
           el.addEventListener('click', () => {
@@ -13608,6 +13977,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         bindModule5Events();
         bindModule6Events();
         bindModule7Events();
+        bindQsReviewEvents();
       }
 
       function bindModule5Events() {
