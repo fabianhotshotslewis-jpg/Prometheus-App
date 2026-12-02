@@ -1196,6 +1196,11 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         module5SubTab: 'portfolio_command',
         m5AgingThresholdDays: 28,
         m5VoucherModal: null,
+        lastMonthlyReportMonth: savedSnapshot?.lastMonthlyReportMonth || null,
+        monthlyPortfolioReportArchive: Array.isArray(savedSnapshot?.monthlyPortfolioReportArchive)
+          ? savedSnapshot.monthlyPortfolioReportArchive
+          : [],
+        m5ReportViewerId: null,
         toast: '',
         aiHistory: [
           {
@@ -3393,7 +3398,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           'Monthly Executive Portfolio Brief — PROMETHEUS',
           `<h1>PROMETHEUS — Monthly Executive Portfolio Brief</h1>
            <div class="meta-box">
-             <strong>Reporting Date:</strong> 2026-11-28 | <strong>Jurisdiction:</strong> Jamaica GOJ / SMM2 (JMD)<br/>
+             <strong>Reporting Date:</strong> ${new Date().toISOString().slice(0, 10)} | <strong>Jurisdiction:</strong> Jamaica GOJ / SMM2 (JMD)<br/>
              <strong>Portfolio Original Sum:</strong> ${formatJMD(portfolio.totalOriginalContractSum)} |
              <strong>Portfolio Adjusted Sum:</strong> ${formatJMD(portfolio.totalAdjustedContractSum)}<br/>
              <strong>Portfolio True Physical Progress:</strong> ${portfolio.portfolioPhysicalPct.toFixed(2)}% |
@@ -3418,6 +3423,382 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
            </table>`,
           'PROMETHEUS_Monthly_Executive_Portfolio_Brief'
         );
+      }
+
+      // =========================================================================
+      // COMPREHENSIVE MONTHLY EXECUTIVE REPORTING (per-project + portfolio-wide)
+      // =========================================================================
+      const MONTH_NAMES_FULL = [
+        'January', 'February', 'March', 'April', 'May', 'June',
+        'July', 'August', 'September', 'October', 'November', 'December'
+      ];
+
+      function formatMonthLabel(monthKey) {
+        const parts = String(monthKey || '').split('-');
+        const y = Number(parts[0]);
+        const m = Number(parts[1]);
+        if (!y || !m) return monthKey || '—';
+        return `${MONTH_NAMES_FULL[m - 1] || ''} ${y}`;
+      }
+
+      function needsAttentionReportTableHtml(items) {
+        if (!items || items.length === 0) {
+          return '<p style="color:#059669;font-weight:bold;">No outstanding critical or attention items at the time this report was generated.</p>';
+        }
+        const levelColor = (lvl) => (lvl === 'CRITICAL' ? '#be123c' : lvl === 'ATTENTION' ? '#b45309' : '#0369a1');
+        const rows = items
+          .map(
+            (it) => `
+            <tr>
+              <td><span style="color:${levelColor(it.level)};font-weight:bold;">${escapeHTML(it.level)}</span></td>
+              <td>${escapeHTML(it.text)}</td>
+            </tr>`
+          )
+          .join('');
+        return `<table><thead><tr><th style="width:110px;">Priority</th><th>Item</th></tr></thead><tbody>${rows}</tbody></table>`;
+      }
+
+      /**
+       * Builds a comprehensive, point-in-time Executive Report for a single project —
+       * financial, physical/schedule, claims, variations, field operations, and BQ
+       * forensic pre-audit findings — all drawn from the same locked, BQ-General-Summary
+       * figures used everywhere else in the app. No figure here is ever shown as
+       * disagreeing with the signed BQ or General Summary.
+       */
+      function buildComprehensiveProjectReportHtml(project, monthKey) {
+        const h = buildHomeSummary(project);
+        const c = h.c;
+        const m2 = h.m2;
+        const m3 = h.m3;
+        const m4 = h.m4;
+        const monthLabel = formatMonthLabel(monthKey);
+        const generatedOn = new Date().toISOString().slice(0, 10);
+
+        const sectionRows = (c.sections || [])
+          .map((sec) => {
+            const basis =
+              sec.totalAmountSource === 'PM_OVERRIDE'
+                ? 'PM Override'
+                : sec.totalAmountSource === 'GENERAL_SUMMARY'
+                  ? 'BQ General Summary'
+                  : 'As Measured';
+            return `
+              <tr>
+                <td>${escapeHTML(sec.sectionName)}</td>
+                <td class="num">${formatJMD(sec.totalAmount)}</td>
+                <td class="num">${(sec.sectionWeightPct || 0).toFixed(2)}%</td>
+                <td class="num">${(sec.sectionVerifiedPct || 0).toFixed(2)}%</td>
+                <td>${escapeHTML(basis)}</td>
+              </tr>`;
+          })
+          .join('');
+
+        const voRows = (project.variationOrders || [])
+          .map(
+            (v) => `
+            <tr>
+              <td>${escapeHTML(v.voNumber)} (${escapeHTML(v.pmiRef || '—')})</td>
+              <td>${escapeHTML(v.title)}</td>
+              <td>${escapeHTML((v.fundingSource || 'CONTINGENCY').replace(/_/g, ' '))}</td>
+              <td>${escapeHTML(v.status)}</td>
+              <td class="num">${formatJMD(v.netAmount)}</td>
+            </tr>`
+          )
+          .join('');
+
+        const certRows = (project.certifiedCertificates || [])
+          .map(
+            (cert) => `
+            <tr>
+              <td>${escapeHTML(cert.ipcNumber || '—')}</td>
+              <td>${escapeHTML(cert.certDate || '—')}</td>
+              <td class="num">${formatJMD(cert.netPayableTotal)}</td>
+              <td>${escapeHTML((cert.payoutStage || '').replace(/_/g, ' '))}</td>
+              <td>${cert.payoutStage === 'PAID' ? `${escapeHTML(cert.paymentVoucherRef || '—')} / ${escapeHTML(cert.datePaid || '—')}` : '—'}</td>
+            </tr>`
+          )
+          .join('');
+
+        const activeClaimRow =
+          project.activeClaim && project.activeClaim.claimNumber
+            ? `<tr>
+                <td>${escapeHTML(project.activeClaim.claimNumber)} (Active)</td>
+                <td>${escapeHTML(project.activeClaim.valuationDate || '—')}</td>
+                <td class="num">${formatJMD(m2.netPayableToContractor)}</td>
+                <td>${h.claimLocked ? 'CERTIFIED & LOCKED' : 'DRAFT — NOT YET CERTIFIED'}</td>
+                <td>—</td>
+              </tr>`
+            : '';
+
+        const ncrRows = (project.ncrRegister || [])
+          .map(
+            (n) => `
+            <tr>
+              <td>${escapeHTML(n.ncrNumber || n.id || '—')}</td>
+              <td>${escapeHTML(n.status)}</td>
+              <td>${escapeHTML(n.cureDeadline || '—')}</td>
+              <td class="num">${formatJMD(n.backChargeAmount || 0)}</td>
+            </tr>`
+          )
+          .join('');
+
+        const siRows = (project.siteInstructions || [])
+          .map(
+            (s) => `
+            <tr>
+              <td>${escapeHTML(s.siNumber)}</td>
+              <td>${escapeHTML(s.date)}</td>
+              <td>${escapeHTML(s.subject)}</td>
+              <td>${s.verifiedLocked ? 'Verified / Locked' : escapeHTML(s.status || 'Open')}</td>
+            </tr>`
+          )
+          .join('');
+
+        const auditSevColor = (sev) => (sev === 'HIGH' ? '#be123c' : sev === 'MEDIUM' ? '#b45309' : '#0369a1');
+        const auditRows = (h.audit || [])
+          .slice(0, 15)
+          .map(
+            (a) => `
+            <tr>
+              <td><span style="font-weight:bold;color:${auditSevColor(a.severity)};">${escapeHTML(a.severity)}</span></td>
+              <td>${escapeHTML(a.category || '')}${a.itemCode ? ` [${escapeHTML(a.itemCode)}]` : ''}</td>
+              <td>${escapeHTML(a.detail || a.description || '')}</td>
+            </tr>`
+          )
+          .join('');
+
+        const bodyHtml = `
+          <h1>Comprehensive Monthly Executive Report</h1>
+          <div class="meta-box">
+            <strong>Project:</strong> ${escapeHTML(project.name)} (${escapeHTML(project.contractRef)})<br/>
+            <strong>Contractor:</strong> ${escapeHTML(project.contractorName)} | <strong>Client:</strong> ${escapeHTML(project.clientName || '—')}<br/>
+            <strong>Reporting Period:</strong> ${escapeHTML(monthLabel)} | <strong>Generated:</strong> ${escapeHTML(generatedOn)}<br/>
+            <strong>Contract Start:</strong> ${escapeHTML(project.contractStartDate || '—')} | <strong>Original Duration:</strong> ${project.originalDurationDays || 0} days |
+            <strong>Revised Completion:</strong> ${escapeHTML(m4.revisedCompletionDate || '—')} (+${m4.approvedEotDays || 0}d approved EOT)
+          </div>
+
+          <h2>1. Executive Snapshot</h2>
+          <table>
+            <thead><tr><th>Metric</th><th class="num">Value</th></tr></thead>
+            <tbody>
+              <tr><td>True Physical Progress</td><td class="num">${h.physicalPct.toFixed(2)}%</td></tr>
+              <tr><td>Certified Financial Progress</td><td class="num">${h.financialPct.toFixed(2)}%</td></tr>
+              <tr><td>Time Elapsed vs. Programme</td><td class="num">${h.timePct.toFixed(2)}%</td></tr>
+              <tr><td>Total Contract Value (Locked to BQ General Summary)</td><td class="num">${formatJMD(c.originalContractSum)}</td></tr>
+              <tr><td>Adjusted Contract Sum</td><td class="num">${formatJMD(h.adjustedSum)}</td></tr>
+              <tr><td>Gross Certified to Date</td><td class="num">${formatJMD(m2.grossCertifiedToDate)}</td></tr>
+              <tr><td>Net Payable (Current Certificate)</td><td class="num">${formatJMD(m2.netPayableToContractor)}</td></tr>
+              <tr><td>Retention Held to Date</td><td class="num">${formatJMD(m2.retentionHeldToDate)}</td></tr>
+              <tr><td>Unrecovered Mobilization Balance</td><td class="num">${formatJMD(m2.unrecoveredMobilizationBalance)}</td></tr>
+              <tr><td>Remaining Contingency</td><td class="num">${formatJMD(m3.remainingContingency)} (${escapeHTML(m3.alertLevel)})</td></tr>
+              <tr><td>Remaining Provisional Sums</td><td class="num">${formatJMD(m3.remainingProvisionalSums)}</td></tr>
+            </tbody>
+          </table>
+
+          <h2>2. Needs Attention / Risk Register</h2>
+          ${needsAttentionReportTableHtml(h.items)}
+
+          <h2>3. Bill of Quantities — Section Status</h2>
+          <table>
+            <thead><tr><th>Section</th><th class="num">Contract Amount (JMD)</th><th class="num">Weight</th><th class="num">Verified Progress</th><th>Total Basis</th></tr></thead>
+            <tbody>${sectionRows || '<tr><td colspan="5">No sections recorded.</td></tr>'}</tbody>
+          </table>
+
+          <h2>4. Variations &amp; Provisional Sum Orders</h2>
+          <table>
+            <thead><tr><th>VO / PMI Ref</th><th>Description</th><th>Funding Source</th><th>Status</th><th class="num">Net Amount (JMD)</th></tr></thead>
+            <tbody>${voRows || '<tr><td colspan="5">No Variation Orders logged.</td></tr>'}</tbody>
+          </table>
+
+          <h2>5. Claims &amp; Certification History</h2>
+          <table>
+            <thead><tr><th>Certificate</th><th>Date</th><th class="num">Net Payable (JMD)</th><th>Status</th><th>Voucher / Date Paid</th></tr></thead>
+            <tbody>${certRows}${activeClaimRow}${!certRows && !activeClaimRow ? '<tr><td colspan="5">No certificates issued.</td></tr>' : ''}</tbody>
+          </table>
+
+          <h2>6. Field Operations Summary</h2>
+          <table>
+            <thead><tr><th>Metric</th><th class="num">Value</th></tr></thead>
+            <tbody>
+              <tr><td>Open NCRs</td><td class="num">${m4.openNcrs}</td></tr>
+              <tr><td>Overdue NCRs (past cure deadline)</td><td class="num">${m4.overdueNcrCount}</td></tr>
+              <tr><td>Locked Back-Charges to Date</td><td class="num">${formatJMD(m4.lockedBackChargesTotal)}</td></tr>
+              <tr><td>Open Critical Snags (PC Blockers)</td><td class="num">${m4.openCriticalSnags}</td></tr>
+              <tr><td>Open Minor Snags</td><td class="num">${m4.openMinorSnags}</td></tr>
+              <tr><td>Approved EOT Days</td><td class="num">${m4.approvedEotDays}</td></tr>
+              <tr><td>Pending EOT Days (awaiting review)</td><td class="num">${m4.pendingEotDays}</td></tr>
+              <tr><td>Practical Completion Gate</td><td class="num">${m4.pcGateReady ? 'READY' : 'NOT READY'}</td></tr>
+            </tbody>
+          </table>
+          ${
+            (project.ncrRegister || []).length > 0
+              ? `<h2>6a. NCR Register</h2>
+                 <table>
+                   <thead><tr><th>NCR #</th><th>Status</th><th>Cure Deadline</th><th class="num">Back-Charge (JMD)</th></tr></thead>
+                   <tbody>${ncrRows}</tbody>
+                 </table>`
+              : ''
+          }
+          ${
+            (project.siteInstructions || []).length > 0
+              ? `<h2>6b. Site Instructions Register</h2>
+                 <table>
+                   <thead><tr><th>SI #</th><th>Date</th><th>Subject</th><th>Status</th></tr></thead>
+                   <tbody>${siRows}</tbody>
+                 </table>`
+              : ''
+          }
+
+          <h2>7. BQ Forensic Pre-Audit Findings</h2>
+          ${
+            h.audit.length === 0
+              ? '<p style="color:#059669;font-weight:bold;">No forensic pre-audit findings at the time this report was generated.</p>'
+              : `<table><thead><tr><th style="width:90px;">Severity</th><th>Category</th><th>Detail</th></tr></thead><tbody>${auditRows}</tbody></table>${
+                  h.audit.length > 15
+                    ? `<p style="font-size:11px;color:#64748b;">...and ${h.audit.length - 15} further finding(s) — see the full audit log in-app.</p>`
+                    : ''
+                }`
+          }
+
+          <p style="margin-top:20px;font-size:10px;color:#64748b;">This report is a point-in-time snapshot generated on ${escapeHTML(generatedOn)} for the ${escapeHTML(monthLabel)} reporting period and is archived unchanged thereafter. All contract and section totals shown are locked to the signed Bill of Quantities General Summary where one exists. Generated by PROMETHEUS.</p>
+        `;
+
+        return {
+          title: `Comprehensive Executive Report — ${project.name} (${monthLabel})`,
+          bodyHtml,
+          fileSlug: `Comprehensive_Report_${String(project.contractRef || project.id).replace(/[^a-z0-9]/gi, '_')}_${monthKey}`
+        };
+      }
+
+      /**
+       * Builds a comprehensive, combined portfolio-wide Executive Report — the
+       * portfolio KPI roll-up plus a fuller sub-section for every individual project
+       * (not just a single financial-figures row), for the whole active portfolio.
+       */
+      function buildComprehensivePortfolioReportHtml(projects, portfolio, monthKey) {
+        const monthLabel = formatMonthLabel(monthKey);
+        const generatedOn = new Date().toISOString().slice(0, 10);
+
+        const projectSections = (portfolio.projectRows || [])
+          .map((r) => {
+            const h = buildHomeSummary(r.project);
+            const topItems = (h.items || []).slice(0, 5);
+            return `
+              <h2>${escapeHTML(r.project.name)} (${escapeHTML(r.project.contractRef)})</h2>
+              <table>
+                <thead><tr><th>Metric</th><th class="num">Value</th></tr></thead>
+                <tbody>
+                  <tr><td>Original Contract Sum</td><td class="num">${formatJMD(r.originalContractSum)}</td></tr>
+                  <tr><td>Adjusted Contract Sum</td><td class="num">${formatJMD(r.adjustedContractSum)}</td></tr>
+                  <tr><td>True Physical Progress</td><td class="num">${r.truePhysicalPct.toFixed(2)}%</td></tr>
+                  <tr><td>Certified Financial Progress</td><td class="num">${r.certifiedFinancialPct.toFixed(2)}%</td></tr>
+                  <tr><td>Remaining Contingency</td><td class="num">${formatJMD(r.remainingContingency)} (${escapeHTML(r.contingencyAlertLevel)})</td></tr>
+                  <tr><td>Unrecovered Mobilization</td><td class="num">${formatJMD(r.unrecoveredMob)}</td></tr>
+                  <tr><td>Retention Held</td><td class="num">${formatJMD(r.retentionHeld)}</td></tr>
+                  <tr><td>Open Site Instructions / NCRs</td><td class="num">${r.openSisCount} / ${r.openNcrsCount}</td></tr>
+                  <tr><td>Revised Completion Date</td><td class="num">${escapeHTML(r.revisedCompletionDate)} (+${r.approvedEotDays}d EOT)</td></tr>
+                  <tr><td>Unpaid Certified Exposure</td><td class="num">${formatJMD(r.unpaidExposure)}</td></tr>
+                </tbody>
+              </table>
+              ${needsAttentionReportTableHtml(topItems)}
+              ${(h.items || []).length > 5 ? `<p style="font-size:11px;color:#64748b;">...and ${h.items.length - 5} further item(s) — see the full Comprehensive Executive Report for this project.</p>` : ''}
+            `;
+          })
+          .join('');
+
+        const bodyHtml = `
+          <h1>Comprehensive Monthly Executive Portfolio Report</h1>
+          <div class="meta-box">
+            <strong>Reporting Period:</strong> ${escapeHTML(monthLabel)} | <strong>Generated:</strong> ${escapeHTML(generatedOn)} | <strong>Jurisdiction:</strong> Jamaica GOJ / SMM2 (JMD)<br/>
+            <strong>Active Projects:</strong> ${(portfolio.projectRows || []).length}
+          </div>
+
+          <h2>Portfolio-Wide Summary</h2>
+          <table>
+            <thead><tr><th>Metric</th><th class="num">Value</th></tr></thead>
+            <tbody>
+              <tr><td>Portfolio Original Contract Sum</td><td class="num">${formatJMD(portfolio.totalOriginalContractSum)}</td></tr>
+              <tr><td>Portfolio Adjusted Contract Sum</td><td class="num">${formatJMD(portfolio.totalAdjustedContractSum)}</td></tr>
+              <tr><td>Portfolio True Physical Progress</td><td class="num">${portfolio.portfolioPhysicalPct.toFixed(2)}%</td></tr>
+              <tr><td>Portfolio Certified Financial Progress</td><td class="num">${portfolio.portfolioFinancialPct.toFixed(2)}%</td></tr>
+              <tr><td>Portfolio Remaining Contingency</td><td class="num">${formatJMD(portfolio.totalRemainingContingency)}</td></tr>
+              <tr><td>Portfolio Unrecovered Mobilization</td><td class="num">${formatJMD(portfolio.totalUnrecoveredMob)}</td></tr>
+              <tr><td>Portfolio Retention Held</td><td class="num">${formatJMD(portfolio.totalRetentionHeld)}</td></tr>
+              <tr><td>Open SIs &amp; NCRs Portfolio-Wide</td><td class="num">${portfolio.totalOpenSisAndNcrs}</td></tr>
+              <tr><td>Total Unpaid Certified Exposure</td><td class="num">${formatJMD(portfolio.totalUnpaidCertifiedExposure)} (${portfolio.overdueCertificatesCount} overdue)</td></tr>
+            </tbody>
+          </table>
+
+          <h1 style="margin-top:22px;">Per-Project Detail</h1>
+          ${projectSections || '<p>No active projects on the portfolio.</p>'}
+
+          <p style="margin-top:20px;font-size:10px;color:#64748b;">This report is a point-in-time snapshot generated on ${escapeHTML(generatedOn)} for the ${escapeHTML(monthLabel)} reporting period and is archived unchanged thereafter. All contract and section totals shown are locked to each project's signed Bill of Quantities General Summary where one exists. Generated by PROMETHEUS.</p>
+        `;
+
+        return {
+          title: `Comprehensive Executive Portfolio Report (${monthLabel})`,
+          bodyHtml,
+          fileSlug: `Comprehensive_Portfolio_Report_${monthKey}`
+        };
+      }
+
+      /**
+       * Client-side "automatic monthly" report generation. There is no server in this
+       * single-file app, so this cannot fire at a precise clock time — instead, every
+       * time the app loads it checks whether a new calendar month has started since the
+       * last generation and, if so, generates + archives both the per-project and the
+       * combined portfolio Comprehensive Executive Reports immediately, unprompted.
+       */
+      function checkAndGenerateMonthlyReports() {
+        try {
+          const now = new Date();
+          const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+          if (state.lastMonthlyReportMonth === monthKey) return;
+
+          const projects = state.projects || [];
+          if (projects.length === 0) {
+            state.lastMonthlyReportMonth = monthKey;
+            return;
+          }
+
+          const portfolio = computeModule5Portfolio(projects, state.m5AgingThresholdDays);
+          const generatedAtIso = now.toISOString();
+
+          projects.forEach((project) => {
+            const rep = buildComprehensiveProjectReportHtml(project, monthKey);
+            if (!project.monthlyReportArchive) project.monthlyReportArchive = [];
+            project.monthlyReportArchive.unshift({
+              id: `mr-${project.id}-${monthKey}`,
+              monthLabel: formatMonthLabel(monthKey),
+              monthKey,
+              generatedAtIso,
+              title: rep.title,
+              bodyHtml: rep.bodyHtml,
+              fileSlug: rep.fileSlug
+            });
+          });
+
+          const combined = buildComprehensivePortfolioReportHtml(projects, portfolio, monthKey);
+          if (!state.monthlyPortfolioReportArchive) state.monthlyPortfolioReportArchive = [];
+          state.monthlyPortfolioReportArchive.unshift({
+            id: `mpr-${monthKey}`,
+            monthLabel: formatMonthLabel(monthKey),
+            monthKey,
+            generatedAtIso,
+            title: combined.title,
+            bodyHtml: combined.bodyHtml,
+            fileSlug: combined.fileSlug
+          });
+
+          const wasFirstRun = !state.lastMonthlyReportMonth;
+          state.lastMonthlyReportMonth = monthKey;
+          persistState();
+          if (!wasFirstRun) {
+            notify(`📊 Monthly Executive Reports auto-generated for ${formatMonthLabel(monthKey)} — ${projects.length} project report(s) + 1 portfolio report. See Executive → Monthly Reports Archive.`);
+          }
+        } catch (e) {
+          // Report generation must never block app boot
+        }
       }
 
       function generateSiteProgressMinutesDocx(project) {
@@ -3585,7 +3966,9 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               },
               projects: state.projects,
               activeProjectId: state.activeProjectId,
-              deletedProjectIds: state.deletedProjectIds
+              deletedProjectIds: state.deletedProjectIds,
+              lastMonthlyReportMonth: state.lastMonthlyReportMonth,
+              monthlyPortfolioReportArchive: state.monthlyPortfolioReportArchive
             })
           );
         } catch (err) {
@@ -9610,6 +9993,26 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                       📄 Export PDF
                     </button>
                   </div>
+
+                  <div class="prom-subcard p-3 flex items-center justify-between gap-2 border-t-2 border-t-emerald-500/40">
+                    <div>
+                      <div class="font-bold text-white">5. Comprehensive Executive Report (This Project)</div>
+                      <div class="text-[11px] text-slate-400">Financial, physical/schedule, claims, variations, field ops & forensic audit — one project, in full.</div>
+                    </div>
+                    <button type="button" id="m5PdfComprehensiveProjectBtn" class="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black uppercase whitespace-nowrap cursor-pointer">
+                      📄 Export PDF
+                    </button>
+                  </div>
+
+                  <div class="prom-subcard p-3 flex items-center justify-between gap-2">
+                    <div>
+                      <div class="font-bold text-white">6. Comprehensive Portfolio Report (All Projects)</div>
+                      <div class="text-[11px] text-slate-400">The same full detail as #5, combined, for every active project portfolio-wide.</div>
+                    </div>
+                    <button type="button" id="m5PdfComprehensivePortfolioBtn" class="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black uppercase whitespace-nowrap cursor-pointer">
+                      📄 Export PDF
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -9661,6 +10064,94 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                       📝 Download .DOCX
                     </button>
                   </div>
+                </div>
+              </div>
+            </div>
+          `;
+        } else if (state.module5SubTab === 'monthly_archive') {
+          const projectArchiveHtml = (state.projects || [])
+            .map((p) => {
+              const arch = p.monthlyReportArchive || [];
+              const rows = arch
+                .map(
+                  (r) => `
+                  <tr>
+                    <td>${escapeHTML(r.monthLabel)}</td>
+                    <td class="font-mono-num text-[11px] text-slate-400">${escapeHTML((r.generatedAtIso || '').slice(0, 10))}</td>
+                    <td class="text-right">
+                      <button type="button" data-m5-view-project-report="${escapeHTML(r.id)}" data-m5-proj-id="${escapeHTML(p.id)}" class="px-2.5 py-1 rounded bg-cyan-500/20 border border-cyan-400/50 text-[10px] font-black text-cyan-200 cursor-pointer">
+                        📄 View / Print
+                      </button>
+                    </td>
+                  </tr>`
+                )
+                .join('');
+              return `
+                <div class="prom-subcard p-3 flex flex-col gap-2">
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="font-bold text-white text-xs">${escapeHTML(p.name)} <span class="text-slate-400 font-normal">(${escapeHTML(p.contractRef)})</span></div>
+                    <button type="button" data-m5-gen-now-project="${escapeHTML(p.id)}" class="px-2.5 py-1 rounded bg-emerald-500/20 border border-emerald-400/50 text-[10px] font-black text-emerald-200 cursor-pointer whitespace-nowrap">
+                      ⚡ Generate Now
+                    </button>
+                  </div>
+                  ${
+                    arch.length === 0
+                      ? `<p class="text-[11px] text-slate-500">No archived monthly reports yet for this project.</p>`
+                      : `<table class="w-full text-left border-collapse text-xs">
+                           <thead><tr class="text-[10px] font-bold uppercase text-slate-400 border-b border-slate-800"><th class="py-1.5">Reporting Month</th><th class="py-1.5">Generated</th><th class="py-1.5 text-right">Action</th></tr></thead>
+                           <tbody class="divide-y divide-slate-800/70">${rows}</tbody>
+                         </table>`
+                  }
+                </div>`;
+            })
+            .join('');
+
+          const portfolioArchive = state.monthlyPortfolioReportArchive || [];
+          const portfolioArchiveRows = portfolioArchive
+            .map(
+              (r) => `
+              <tr>
+                <td>${escapeHTML(r.monthLabel)}</td>
+                <td class="font-mono-num text-[11px] text-slate-400">${escapeHTML((r.generatedAtIso || '').slice(0, 10))}</td>
+                <td class="text-right">
+                  <button type="button" data-m5-view-portfolio-report="${escapeHTML(r.id)}" class="px-2.5 py-1 rounded bg-cyan-500/20 border border-cyan-400/50 text-[10px] font-black text-cyan-200 cursor-pointer">
+                    📄 View / Print
+                  </button>
+                </td>
+              </tr>`
+            )
+            .join('');
+
+          subPanelHtml = `
+            <div class="flex flex-col gap-4">
+              <div class="prom-card p-4 flex flex-col gap-3 border-t-2 border-t-violet-400">
+                <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
+                  <div>
+                    <div class="text-[10px] font-mono-num font-bold uppercase text-violet-300">Combined Portfolio — Comprehensive Monthly Report</div>
+                    <h3 class="text-sm font-black uppercase text-white">Monthly Reports Archive</h3>
+                    <p class="text-xs text-slate-400">PROMETHEUS checks on every app load whether a new calendar month has started and, if so, automatically generates and archives a Comprehensive Executive Report for every project plus one combined portfolio report — no manual step required. Because this is a browser-only app with no background server, generation happens the next time the app is opened after month-end, not at a precise clock time. Each archived report is a frozen snapshot: it never changes after generation, exactly as it read on that date.</p>
+                  </div>
+                  <button type="button" id="m5GenNowPortfolioBtn" class="px-3 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 text-slate-950 text-xs font-black uppercase cursor-pointer whitespace-nowrap">
+                    ⚡ Generate Portfolio Report Now
+                  </button>
+                </div>
+                ${
+                  portfolioArchive.length === 0
+                    ? `<p class="text-xs text-slate-500">No archived portfolio reports yet. One will be generated automatically at the start of next month, or click "Generate Portfolio Report Now" above.</p>`
+                    : `<table class="w-full text-left border-collapse text-xs">
+                         <thead><tr class="text-[10px] font-bold uppercase text-slate-400 border-b border-slate-800"><th class="py-1.5">Reporting Month</th><th class="py-1.5">Generated</th><th class="py-1.5 text-right">Action</th></tr></thead>
+                         <tbody class="divide-y divide-slate-800/70">${portfolioArchiveRows}</tbody>
+                       </table>`
+                }
+              </div>
+
+              <div class="prom-card p-4 flex flex-col gap-3 border-t-2 border-t-cyan-400">
+                <div class="pb-2 border-b border-slate-800">
+                  <div class="text-[10px] font-mono-num font-bold uppercase text-cyan-300">Per-Project — Comprehensive Monthly Reports</div>
+                  <h3 class="text-sm font-black uppercase text-white">Project Report Archives (${(state.projects || []).length})</h3>
+                </div>
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                  ${projectArchiveHtml || '<p class="text-xs text-slate-500">No projects on the portfolio.</p>'}
                 </div>
               </div>
             </div>
@@ -9803,6 +10294,13 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
               }">
                 3. 1-Click PDF & Editable Word (.DOCX) Suite
+              </button>
+              <button type="button" data-m5-subtab="monthly_archive" class="px-3 py-1.5 rounded-lg text-xs font-black uppercase cursor-pointer ${
+                state.module5SubTab === 'monthly_archive'
+                  ? 'bg-violet-500 text-slate-950'
+                  : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
+              }">
+                4. Monthly Reports Archive (${(state.monthlyPortfolioReportArchive || []).length})
               </button>
             </div>
 
@@ -11439,6 +11937,87 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         document.getElementById('m5PdfPortfolioBtn')?.addEventListener('click', triggerPortfolioPdf);
         document.getElementById('m5QuickPortfolioBriefPdfBtn')?.addEventListener('click', triggerPortfolioPdf);
 
+        // Comprehensive Monthly Executive Reports — on-demand generation/printing
+        document.getElementById('m5PdfComprehensiveProjectBtn')?.addEventListener('click', () => {
+          const project = getCurrentProject();
+          const now = new Date();
+          const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+          const rep = buildComprehensiveProjectReportHtml(project, monthKey);
+          openPrintPdfWindow(rep.title, rep.bodyHtml, rep.fileSlug);
+        });
+        document.getElementById('m5PdfComprehensivePortfolioBtn')?.addEventListener('click', () => {
+          const now = new Date();
+          const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+          const portfolio = computeModule5Portfolio(state.projects, state.m5AgingThresholdDays);
+          const rep = buildComprehensivePortfolioReportHtml(state.projects, portfolio, monthKey);
+          openPrintPdfWindow(rep.title, rep.bodyHtml, rep.fileSlug);
+        });
+
+        // Monthly Reports Archive — manual "Generate Now" + View/Print stored snapshots
+        document.getElementById('m5GenNowPortfolioBtn')?.addEventListener('click', () => {
+          const now = new Date();
+          const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+          const portfolio = computeModule5Portfolio(state.projects, state.m5AgingThresholdDays);
+          const rep = buildComprehensivePortfolioReportHtml(state.projects, portfolio, monthKey);
+          if (!state.monthlyPortfolioReportArchive) state.monthlyPortfolioReportArchive = [];
+          state.monthlyPortfolioReportArchive.unshift({
+            id: `mpr-${monthKey}-${Date.now()}`,
+            monthLabel: formatMonthLabel(monthKey),
+            monthKey,
+            generatedAtIso: now.toISOString(),
+            title: rep.title,
+            bodyHtml: rep.bodyHtml,
+            fileSlug: rep.fileSlug
+          });
+          persistState();
+          notify(`📊 Comprehensive Portfolio Report generated & archived for ${formatMonthLabel(monthKey)}.`);
+          renderApp();
+        });
+
+        document.querySelectorAll('[data-m5-gen-now-project]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const projId = btn.getAttribute('data-m5-gen-now-project');
+            const project = (state.projects || []).find((p) => p.id === projId);
+            if (!project) return;
+            const now = new Date();
+            const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+            const rep = buildComprehensiveProjectReportHtml(project, monthKey);
+            if (!project.monthlyReportArchive) project.monthlyReportArchive = [];
+            project.monthlyReportArchive.unshift({
+              id: `mr-${project.id}-${monthKey}-${Date.now()}`,
+              monthLabel: formatMonthLabel(monthKey),
+              monthKey,
+              generatedAtIso: now.toISOString(),
+              title: rep.title,
+              bodyHtml: rep.bodyHtml,
+              fileSlug: rep.fileSlug
+            });
+            persistState();
+            notify(`📊 Comprehensive Executive Report generated & archived for ${escapeHTML(project.name)} (${formatMonthLabel(monthKey)}).`);
+            renderApp();
+          });
+        });
+
+        document.querySelectorAll('[data-m5-view-project-report]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const projId = btn.getAttribute('data-m5-proj-id');
+            const repId = btn.getAttribute('data-m5-view-project-report');
+            const project = (state.projects || []).find((p) => p.id === projId);
+            const rep = project && (project.monthlyReportArchive || []).find((r) => r.id === repId);
+            if (!rep) return;
+            openPrintPdfWindow(rep.title, rep.bodyHtml, rep.fileSlug);
+          });
+        });
+
+        document.querySelectorAll('[data-m5-view-portfolio-report]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const repId = btn.getAttribute('data-m5-view-portfolio-report');
+            const rep = (state.monthlyPortfolioReportArchive || []).find((r) => r.id === repId);
+            if (!rep) return;
+            openPrintPdfWindow(rep.title, rep.bodyHtml, rep.fileSlug);
+          });
+        });
+
         // 1-Click Editable Word (.docx) Suite Triggers
         document.getElementById('m5DocxMinutesBtn')?.addEventListener('click', () => {
           generateSiteProgressMinutesDocx(getCurrentProject());
@@ -12420,6 +12999,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         }
       }, 1000);
 
+      checkAndGenerateMonthlyReports();
       renderApp();
       aiProbeBadge();
     </script>
