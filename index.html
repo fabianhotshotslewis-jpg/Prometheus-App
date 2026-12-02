@@ -49,6 +49,7 @@ body[data-module="m2"]{--accent:#8b5cf6;--accent2:#c084fc;--accent-ink:#ffffff;-
 body[data-module="m3"]{--accent:#f59e0b;--accent2:#fbbf24;--accent-ink:#1a1200;--glow:245,158,11}
 body[data-module="m4"]{--accent:#0ea5e9;--accent2:#38bdf8;--accent-ink:#031521;--glow:14,165,233}
 body[data-module="m5"]{--accent:#f43f5e;--accent2:#fb7185;--accent-ink:#ffffff;--glow:244,63,94}
+body[data-module="m6"]{--accent:#14b8a6;--accent2:#2dd4bf;--accent-ink:#022c22;--glow:20,184,166}
 html body{
   background-color:#0b1020;
   background-image:none;
@@ -1151,8 +1152,12 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           isAuthenticated: false,
           pmPasswordHash: savedSnapshot?.security?.pmPasswordHash || '',
           adminPinHash: savedSnapshot?.security?.adminPinHash || '',
+          qsPasswordHash: savedSnapshot?.security?.qsPasswordHash || '',
+          engineerPasswordHash: savedSnapshot?.security?.engineerPasswordHash || '',
+          currentRole: null,
           adminUnlockedUntil: 0
         },
+        accessGateRole: 'PM',
         projects:
           Array.isArray(savedSnapshot?.projects) && savedSnapshot.projects.length > 0
             ? savedSnapshot.projects
@@ -1196,6 +1201,10 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           ? savedSnapshot.monthlyPortfolioReportArchive
           : [],
         m5ReportViewerId: null,
+        module6SubTab: 'engineer_submissions',
+        m6DrawingModal: false,
+        m6ReconcileModalId: null,
+        m6QueryModalId: null,
         toast: '',
         aiHistory: [
           {
@@ -3950,6 +3959,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
       }
 
       function persistState(opts) {
+        let saved = true;
         try {
           localStorage.setItem(
             MODULE1_STORAGE_KEY,
@@ -3957,7 +3967,9 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               security: {
                 isInitialized: state.security.isInitialized,
                 pmPasswordHash: state.security.pmPasswordHash,
-                adminPinHash: state.security.adminPinHash
+                adminPinHash: state.security.adminPinHash,
+                qsPasswordHash: state.security.qsPasswordHash,
+                engineerPasswordHash: state.security.engineerPasswordHash
               },
               projects: state.projects,
               activeProjectId: state.activeProjectId,
@@ -3967,9 +3979,13 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             })
           );
         } catch (err) {
-          // Ignore storage quota errors in restricted frames
+          // Browser storage is full (or blocked in a restricted frame). Flagged to the caller
+          // so anything that just added a large attachment (e.g. a PDF drawing) can warn the
+          // person immediately instead of silently losing data on the next refresh.
+          saved = false;
         }
         if (!(opts && opts.skipCloud)) cloudPush(false);
+        return saved;
       }
 
       function isAdminEditUnlocked() {
@@ -5807,7 +5823,52 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   : ''
               }
               ${
-                isFirstRun
+                !isFirstRun
+                  ? `<div class="flex items-center gap-1 bg-slate-900 border border-slate-800 rounded-lg p-1">
+                      ${[
+                        { id: 'PM', label: 'Project Manager' },
+                        { id: 'QS', label: 'Quantity Surveyor' },
+                        { id: 'ENGINEER', label: 'Site Engineer' }
+                      ]
+                        .map(
+                          (r) => `<button type="button" data-access-gate-role="${r.id}" class="flex-1 px-2 py-1.5 rounded-lg text-[11px] font-black uppercase cursor-pointer transition ${
+                            state.accessGateRole === r.id ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                          }">${r.label}</button>`
+                        )
+                        .join('')}
+                    </div>`
+                  : ''
+              }
+              ${
+                !isFirstRun && state.accessGateRole !== 'PM'
+                  ? (() => {
+                      const roleKey = state.accessGateRole === 'QS' ? 'qsPasswordHash' : 'engineerPasswordHash';
+                      const roleLabel = state.accessGateRole === 'QS' ? 'Quantity Surveyor' : 'Site Engineer';
+                      const formId = state.accessGateRole === 'QS' ? 'qsLoginForm' : 'engineerLoginForm';
+                      const inputId = state.accessGateRole === 'QS' ? 'qsLoginPasswordInput' : 'engineerLoginPasswordInput';
+                      if (!state.security[roleKey]) {
+                        return `<div class="bg-amber-500/10 border border-amber-400/40 rounded-lg p-3 text-xs text-amber-200">
+                          ${roleLabel} access hasn't been set up yet. Ask your Project Manager to set a ${roleLabel} access password under Settings → Security / PIN.
+                        </div>`;
+                      }
+                      return `
+                        <form id="${formId}" class="flex flex-col gap-3">
+                          <div>
+                            <label class="block text-[11px] font-bold uppercase text-slate-300 mb-1">${roleLabel} Access Password</label>
+                            <input type="password" id="${inputId}" required placeholder="Enter ${roleLabel} access password..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-400" />
+                          </div>
+                          <div id="accessGateErrorText" class="text-xs font-bold text-rose-400 hidden"></div>
+                          <button type="submit" class="w-full py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase tracking-wider cursor-pointer transition">
+                            Enter ${roleLabel} Workspace
+                          </button>
+                        </form>
+                      `;
+                    })()
+                  : ''
+              }
+              ${
+                isFirstRun || state.accessGateRole === 'PM'
+                  ? isFirstRun
                   ? `
                 <div class="bg-amber-500/10 border border-amber-400/40 rounded-lg p-3 text-xs text-amber-200">
                   <strong>First-time setup — you will create two separate passwords:</strong>
@@ -5866,6 +5927,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   </form>
                 </details>
               `
+                  : ''
               }
 
               <div class="text-[11px] text-slate-400 border-t border-slate-800 pt-3 flex items-center justify-between">
@@ -5930,9 +5992,13 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                     .join('')}
                 </select>`}
 
-                <button type="button" id="openNewProjectBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-emerald-300 cursor-pointer">
-                  + New Project
-                </button>
+                ${
+                  state.security.currentRole === 'PM' || !state.security.currentRole
+                    ? `<button type="button" id="openNewProjectBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-emerald-300 cursor-pointer">
+                        + New Project
+                      </button>`
+                    : ''
+                }
               </div>
 
               <div class="flex flex-wrap items-center gap-2">
@@ -5972,8 +6038,24 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                     id: 'module5_executive',
                     label: `Module 5: Executive (${computeModule5Portfolio(state.projects, state.m5AgingThresholdDays).overdueCertificatesCount} Overdue)`,
                     alert: computeModule5Portfolio(state.projects, state.m5AgingThresholdDays).overdueCertificatesCount > 0
+                  },
+                  {
+                    id: 'module6_qs_eng',
+                    label: `Module 6: QS & Engineering (${computeModule6Summary(project).pendingCount} Pending)`,
+                    alert: computeModule6Summary(project).pendingCount > 0
                   }
                 ]
+                  .filter((tab) => {
+                    const role = state.security.currentRole;
+                    if (!role || role === 'PM') return true;
+                    if (role === 'QS') {
+                      return ['home', 'project_home', 'bq_baseline', 'module2_claims', 'module3_variations', 'module6_qs_eng'].includes(tab.id);
+                    }
+                    if (role === 'ENGINEER') {
+                      return ['home', 'project_home', 'bq_baseline', 'module4_field_ops', 'module6_qs_eng'].includes(tab.id);
+                    }
+                    return true;
+                  })
                   .map(
                     (tab) => `
                   <button type="button" data-module1-tab="${tab.id}" class="px-3 py-1 rounded-lg font-bold text-xs cursor-pointer transition ${
@@ -6875,9 +6957,13 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 `
                 }
 
-                <button type="button" id="openPinSettingsBtn" class="px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer text-left">
-                  🔑 Security / PIN
-                </button>
+                ${
+                  state.security.currentRole === 'PM' || !state.security.currentRole
+                    ? `<button type="button" id="openPinSettingsBtn" class="px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer text-left">
+                        🔑 Security / PIN
+                      </button>`
+                    : ''
+                }
                 <button type="button" id="lockSessionLogoutBtn" class="px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-rose-950 border border-slate-700 hover:border-rose-500/50 text-xs font-bold text-slate-300 hover:text-rose-300 cursor-pointer text-left">
                   🚪 Log out
                 </button>
@@ -6934,6 +7020,41 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               </div>
               <button type="submit" class="py-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs uppercase cursor-pointer">
                 Update Admin Master PIN
+              </button>
+            </form>
+
+            <div class="pb-2 pt-1 border-b border-slate-800">
+              <h2 class="text-sm font-black uppercase tracking-wider text-white">Role Access — QS &amp; Engineer Logins</h2>
+              <p class="text-xs text-slate-400 mt-0.5">Set a separate access password for Quantity Surveyors and Site Engineers. Each password opens only that role's own workspace (QS and Engineering, Module 6, plus the modules relevant to their work) — not the full PM session.</p>
+            </div>
+
+            <form id="setQsPasswordForm" class="flex flex-col gap-3">
+              <div class="text-[11px] font-bold uppercase text-cyan-300">Quantity Surveyor Access Password ${state.security.qsPasswordHash ? '<span class="text-emerald-400">(currently set)</span>' : '<span class="text-slate-500">(not set up yet)</span>'}</div>
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-300 mb-1">New QS Access Password (min 4 chars)</label>
+                <input type="password" id="newQsPasswordInput" required minlength="4" class="w-full bg-slate-950 border border-cyan-500/50 rounded-lg px-3 py-2 text-sm text-white outline-none focus:border-cyan-400" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-300 mb-1">Confirm New QS Access Password</label>
+                <input type="password" id="newQsPasswordConfirmInput" required minlength="4" class="w-full bg-slate-950 border border-cyan-500/50 rounded-lg px-3 py-2 text-sm text-white outline-none focus:border-cyan-400" />
+              </div>
+              <button type="submit" class="py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-xs uppercase cursor-pointer">
+                ${state.security.qsPasswordHash ? 'Update' : 'Set'} QS Access Password
+              </button>
+            </form>
+
+            <form id="setEngineerPasswordForm" class="flex flex-col gap-3 pt-1">
+              <div class="text-[11px] font-bold uppercase text-emerald-300">Site Engineer Access Password ${state.security.engineerPasswordHash ? '<span class="text-emerald-400">(currently set)</span>' : '<span class="text-slate-500">(not set up yet)</span>'}</div>
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-300 mb-1">New Engineer Access Password (min 4 chars)</label>
+                <input type="password" id="newEngineerPasswordInput" required minlength="4" class="w-full bg-slate-950 border border-emerald-500/50 rounded-lg px-3 py-2 text-sm text-white outline-none focus:border-emerald-400" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold uppercase text-slate-300 mb-1">Confirm New Engineer Access Password</label>
+                <input type="password" id="newEngineerPasswordConfirmInput" required minlength="4" class="w-full bg-slate-950 border border-emerald-500/50 rounded-lg px-3 py-2 text-sm text-white outline-none focus:border-emerald-400" />
+              </div>
+              <button type="submit" class="py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase cursor-pointer">
+                ${state.security.engineerPasswordHash ? 'Update' : 'Set'} Engineer Access Password
               </button>
             </form>
           </div>
@@ -10343,12 +10464,599 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       }
 
       // =========================================================================
+      // MODULE 6: QS & ENGINEERING WORKSPACE — DRAWING SUBMISSION → TAKEOFF
+      // RECONCILIATION HANDOFF (Engineer uploads a drawing; QS reconciles the
+      // quantities against it, with a full audit trail. No AI quantity-reading
+      // yet — that needs a server-side component to hold an API key safely,
+      // which this single-file, client-only app doesn't have. This workflow
+      // gets the handoff itself down to minutes instead of weeks either way.)
+      // =========================================================================
+      function ensureModule6ProjectData(project) {
+        if (!project) return;
+        if (!Array.isArray(project.drawingSubmissions)) {
+          project.drawingSubmissions = [];
+        }
+        project.drawingSubmissions.forEach((d, idx) => {
+          if (!d.id) d.id = `${project.id}-dwg-${idx + 1}`;
+          if (!d.status) d.status = 'PENDING_QS_REVIEW';
+        });
+      }
+
+      function computeModule6Summary(project) {
+        ensureModule6ProjectData(project);
+        const subs = project.drawingSubmissions || [];
+        const pendingCount = subs.filter((d) => d.status === 'PENDING_QS_REVIEW').length;
+        const queriedCount = subs.filter((d) => d.status === 'QUERIED').length;
+        const reconciledCount = subs.filter((d) => d.status === 'RECONCILED').length;
+        return { subs, pendingCount, queriedCount, reconciledCount, totalCount: subs.length };
+      }
+
+      // Resizes/compresses an uploaded image client-side (max 1400px on the long edge,
+      // JPEG ~0.72 quality) before it's stored as a data URL. There's no backend here to
+      // hold large files, so this keeps a drawing attachment small enough for localStorage
+      // (and whatever cloud sync is configured) without needing a server upload endpoint.
+      function compressImageFileToDataUrl(file, maxDim = 1400, quality = 0.72) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(new Error('Could not read the selected file.'));
+          reader.onload = () => {
+            const img = new Image();
+            img.onerror = () => reject(new Error('Could not decode the selected image.'));
+            img.onload = () => {
+              let { width, height } = img;
+              if (width > maxDim || height > maxDim) {
+                const scale = maxDim / Math.max(width, height);
+                width = Math.round(width * scale);
+                height = Math.round(height * scale);
+              }
+              const canvas = document.createElement('canvas');
+              canvas.width = width;
+              canvas.height = height;
+              const ctx = canvas.getContext('2d');
+              ctx.drawImage(img, 0, 0, width, height);
+              resolve(canvas.toDataURL('image/jpeg', quality));
+            };
+            img.src = reader.result;
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+
+      // Renders page 1 of a PDF to a compressed JPEG data URL for inline preview, reusing the
+      // same pdf.js setup already used elsewhere in this file for reading BQ PDFs.
+      async function renderPdfFirstPageToDataUrl(file, maxDim = 1400, quality = 0.72) {
+        if (typeof pdfjsLib === 'undefined') {
+          throw new Error('The PDF preview engine failed to load — check your internet connection and try again.');
+        }
+        pdfjsLib.GlobalWorkerOptions.workerSrc =
+          'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        const arrayBuffer = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+        const page = await pdf.getPage(1);
+        const baseViewport = page.getViewport({ scale: 1 });
+        const scale = Math.min(2.5, maxDim / Math.max(baseViewport.width, baseViewport.height));
+        const viewport = page.getViewport({ scale: Math.max(0.5, scale) });
+        const canvas = document.createElement('canvas');
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        const ctx = canvas.getContext('2d');
+        // White background first — a PDF page has no inherent background, and scanned/CAD
+        // exports are frequently transparent, which would otherwise render as black on JPEG.
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvasContext: ctx, viewport }).promise;
+        return { dataUrl: canvas.toDataURL('image/jpeg', quality), pageCount: pdf.numPages };
+      }
+
+      function readFileAsDataUrl(file) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(new Error('Could not read the selected file.'));
+          reader.onload = () => resolve(reader.result);
+          reader.readAsDataURL(file);
+        });
+      }
+
+      // The size above which the original PDF itself won't be kept (only the rendered preview
+      // image) — there's no backend file store here, so a large PDF stored as base64 in
+      // localStorage risks silently exceeding the browser's storage quota for the whole app,
+      // taking every other project's data down with it. 5MB is conservative on purpose.
+      const DRAWING_PDF_FULL_STORE_LIMIT_BYTES = 5 * 1024 * 1024;
+
+      // Processes a drawing attachment of either kind (image or PDF) into what Module 6 stores:
+      // always a small compressed preview image, and — for a PDF under the size limit — the
+      // original file too, so the full multi-page drawing can still be opened in full fidelity.
+      async function processDrawingFile(file) {
+        if (!file) return { imageDataUrl: '', pdfDataUrl: '', pdfPageCount: 0, pdfTooLargeToStore: false };
+
+        const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
+        const isImage = file.type && file.type.startsWith('image/');
+
+        if (isPdf) {
+          const { dataUrl: imageDataUrl, pageCount } = await renderPdfFirstPageToDataUrl(file);
+          const tooLarge = file.size > DRAWING_PDF_FULL_STORE_LIMIT_BYTES;
+          const pdfDataUrl = tooLarge ? '' : await readFileAsDataUrl(file);
+          return { imageDataUrl, pdfDataUrl, pdfPageCount: pageCount, pdfTooLargeToStore: tooLarge };
+        }
+
+        if (isImage) {
+          const imageDataUrl = await compressImageFileToDataUrl(file);
+          return { imageDataUrl, pdfDataUrl: '', pdfPageCount: 0, pdfTooLargeToStore: false };
+        }
+
+        throw new Error('Please attach an image (JPG/PNG) or PDF of the drawing.');
+      }
+
+      function renderModule6QsEngTab(project) {
+        ensureModule6ProjectData(project);
+        const m6 = computeModule6Summary(project);
+        const sections = (project.computed?.sections || []).map((s) => s.sectionName);
+
+        const statusBadge = (status) => {
+          if (status === 'RECONCILED') {
+            return `<span class="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-[10px] font-black text-emerald-300">✅ RECONCILED</span>`;
+          }
+          if (status === 'QUERIED') {
+            return `<span class="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-[10px] font-black text-amber-300">❓ QUERIED BACK TO ENGINEER</span>`;
+          }
+          return `<span class="px-2 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-[10px] font-black text-cyan-300">⏳ PENDING QS REVIEW</span>`;
+        };
+
+        let subPanelHtml = '';
+
+        if (state.module6SubTab === 'qs_reconciliation') {
+          const sortedSubs = [...m6.subs].sort((a, b) => {
+            const order = { PENDING_QS_REVIEW: 0, QUERIED: 1, RECONCILED: 2 };
+            return (order[a.status] ?? 3) - (order[b.status] ?? 3) || String(b.uploadedDate || '').localeCompare(String(a.uploadedDate || ''));
+          });
+
+          subPanelHtml = `
+            <div class="prom-card p-4 flex flex-col gap-3">
+              <div class="pb-2 border-b border-slate-800">
+                <h3 class="text-sm font-black uppercase text-white">QS — Takeoff Reconciliation Queue</h3>
+                <p class="text-xs text-slate-400">Every drawing the Engineer submits lands here the moment it's uploaded. Review it against the BQ section it's tagged to, enter the reconciled quantity, and lock it — or send it back with a query if the drawing doesn't answer the question.</p>
+              </div>
+
+              ${
+                sortedSubs.length === 0
+                  ? `<p class="text-xs text-slate-500">No drawing submissions yet. Once the Engineer uploads one, it will appear here for reconciliation.</p>`
+                  : `<div class="flex flex-col gap-2.5">
+                      ${sortedSubs
+                        .map(
+                          (d) => `
+                          <div class="prom-subcard p-3 flex flex-col gap-2 ${d.status === 'PENDING_QS_REVIEW' ? 'border-l-4 border-l-cyan-400' : d.status === 'QUERIED' ? 'border-l-4 border-l-amber-400' : 'border-l-4 border-l-emerald-400'}">
+                            <div class="flex flex-wrap items-start justify-between gap-2">
+                              <div>
+                                <div class="font-bold text-white text-xs">${escapeHTML(d.drawingRef || '—')} — ${escapeHTML(d.title || '')}</div>
+                                <div class="text-[11px] text-slate-400">Section: ${escapeHTML(d.linkedSection || '—')}${d.linkedBqCode ? ` [${escapeHTML(d.linkedBqCode)}]` : ''} | Uploaded by ${escapeHTML(d.uploadedBy || '—')} on ${escapeHTML(d.uploadedDate || '—')}</div>
+                              </div>
+                              ${statusBadge(d.status)}
+                            </div>
+                            ${d.note ? `<div class="text-xs text-slate-300"><strong class="text-slate-400">Engineer's note:</strong> ${escapeHTML(d.note)}</div>` : ''}
+                            ${
+                              d.imageDataUrl
+                                ? `<img src="${d.imageDataUrl}" alt="Drawing attachment" class="max-h-72 w-auto rounded-lg border border-slate-700 object-contain bg-slate-950" />`
+                                : `<div class="text-[11px] text-slate-500 italic">No image attached — reference only.</div>`
+                            }
+                            ${
+                              d.pdfDataUrl
+                                ? `<a href="${d.pdfDataUrl}" download="${escapeHTML((d.drawingRef || 'drawing') + '.pdf')}" class="self-start px-2.5 py-1 rounded-lg bg-rose-500/20 border border-rose-400/50 text-rose-200 text-[10px] font-black uppercase">📄 View / Download Full PDF${d.pdfPageCount > 1 ? ` (${d.pdfPageCount} pages)` : ''}</a>`
+                                : d.pdfTooLargeToStore
+                                  ? `<div class="text-[11px] text-amber-400 italic">Original PDF was too large to store here (over 5MB) — only the page-1 preview above was kept. Ask the Engineer to share the full file separately if needed.</div>`
+                                  : ''
+                            }
+                            ${
+                              d.status === 'RECONCILED'
+                                ? `<div class="text-xs bg-emerald-950/30 border border-emerald-500/40 rounded-lg p-2.5">
+                                    <strong class="text-emerald-300">Reconciled Quantity:</strong> ${escapeHTML(String(d.reconciledQty ?? '—'))} ${escapeHTML(d.reconciledUnit || '')}<br/>
+                                    ${d.reconciledNote ? `<strong class="text-emerald-300">QS Note:</strong> ${escapeHTML(d.reconciledNote)}<br/>` : ''}
+                                    <span class="text-[11px] text-slate-400">By ${escapeHTML(d.reconciledBy || '—')} on ${escapeHTML((d.reconciledAt || '').slice(0, 10))}</span>
+                                  </div>`
+                                : d.status === 'QUERIED'
+                                  ? `<div class="text-xs bg-amber-950/30 border border-amber-500/40 rounded-lg p-2.5">
+                                      <strong class="text-amber-300">Query sent back to Engineer:</strong> ${escapeHTML(d.queryNote || '')}
+                                    </div>`
+                                  : ''
+                            }
+                            ${
+                              d.status === 'PENDING_QS_REVIEW'
+                                ? `<div class="flex justify-end gap-2 pt-1">
+                                    <button type="button" data-m6-query="${escapeHTML(d.id)}" class="px-3 py-1.5 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[10px] font-black uppercase cursor-pointer">
+                                      ❓ Send Query
+                                    </button>
+                                    <button type="button" data-m6-reconcile="${escapeHTML(d.id)}" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-black uppercase cursor-pointer">
+                                      ✓ Reconcile Quantity
+                                    </button>
+                                  </div>`
+                                : ''
+                            }
+                          </div>`
+                        )
+                        .join('')}
+                    </div>`
+              }
+            </div>
+          `;
+        } else {
+          // Default sub-tab: Engineer — Drawing Submissions
+          subPanelHtml = `
+            <div class="prom-card p-4 flex flex-col gap-3">
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
+                <div>
+                  <h3 class="text-sm font-black uppercase text-white">Engineer — Drawing Submissions</h3>
+                  <p class="text-xs text-slate-400">Upload a drawing/blueprint as soon as you've reviewed it on site, tag the BQ section it affects, and the QS sees it immediately — no waiting for it to physically reach them.</p>
+                </div>
+                <button type="button" id="openM6DrawingModalBtn" class="px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase cursor-pointer">
+                  + Submit Drawing for QS Review
+                </button>
+              </div>
+
+              ${
+                m6.subs.length === 0
+                  ? `<p class="text-xs text-slate-500">No drawings submitted yet.</p>`
+                  : `<div class="flex flex-col gap-2.5">
+                      ${[...m6.subs]
+                        .sort((a, b) => String(b.uploadedDate || '').localeCompare(String(a.uploadedDate || '')))
+                        .map(
+                          (d) => `
+                          <div class="prom-subcard p-3 flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <div class="font-bold text-white text-xs">${escapeHTML(d.drawingRef || '—')} — ${escapeHTML(d.title || '')}</div>
+                              <div class="text-[11px] text-slate-400">Section: ${escapeHTML(d.linkedSection || '—')} | Submitted ${escapeHTML(d.uploadedDate || '—')}</div>
+                            </div>
+                            ${statusBadge(d.status)}
+                          </div>`
+                        )
+                        .join('')}
+                    </div>`
+              }
+            </div>
+          `;
+        }
+
+        return `
+          <div class="flex flex-col gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div class="prom-card p-3.5 border-l-4 border-l-cyan-400">
+                <div class="text-[10px] font-bold uppercase text-cyan-300">Pending QS Review</div>
+                <div class="text-xl font-mono-num font-black text-white mt-1">${m6.pendingCount}</div>
+              </div>
+              <div class="prom-card p-3.5 border-l-4 border-l-amber-400">
+                <div class="text-[10px] font-bold uppercase text-amber-300">Queried Back to Engineer</div>
+                <div class="text-xl font-mono-num font-black text-white mt-1">${m6.queriedCount}</div>
+              </div>
+              <div class="prom-card p-3.5 border-l-4 border-l-emerald-400">
+                <div class="text-[10px] font-bold uppercase text-emerald-300">Reconciled</div>
+                <div class="text-xl font-mono-num font-black text-white mt-1">${m6.reconciledCount}</div>
+              </div>
+            </div>
+
+            <div class="prom-card p-3 flex flex-wrap items-center gap-1.5">
+              <button type="button" data-m6-subtab="engineer_submissions" class="px-3 py-1.5 rounded-lg text-xs font-black uppercase cursor-pointer ${
+                state.module6SubTab === 'engineer_submissions'
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
+              }">
+                1. Engineer — Drawing Submissions (${m6.totalCount})
+              </button>
+              <button type="button" data-m6-subtab="qs_reconciliation" class="px-3 py-1.5 rounded-lg text-xs font-black uppercase cursor-pointer ${
+                state.module6SubTab === 'qs_reconciliation'
+                  ? 'bg-cyan-500 text-slate-950'
+                  : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
+              }">
+                2. QS — Takeoff Reconciliation Queue (${m6.pendingCount})
+              </button>
+            </div>
+
+            ${subPanelHtml}
+          </div>
+        `;
+      }
+
+      function renderM6Modals(project) {
+        ensureModule6ProjectData(project);
+        const sections = (project.computed?.sections || []).map((s) => s.sectionName);
+        let html = '';
+
+        if (state.m6DrawingModal) {
+          html += `
+            <div class="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+              <div class="prom-card max-w-lg w-full p-5 border-emerald-400/60 flex flex-col gap-3 my-auto">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                  <span class="text-xs font-black uppercase text-emerald-300">+ Submit Drawing for QS Review</span>
+                  <button type="button" data-close-m6-modal="m6DrawingModal" class="text-slate-400 hover:text-white text-sm font-bold cursor-pointer">✕</button>
+                </div>
+                <form id="m6CreateDrawingForm" class="flex flex-col gap-3 text-xs">
+                  <div class="grid grid-cols-2 gap-2">
+                    <div>
+                      <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Drawing Ref / Revision</label>
+                      <input type="text" id="m6DrawingRefInput" required placeholder="e.g., A-101 Rev C" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono-num text-white" />
+                    </div>
+                    <div>
+                      <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Date</label>
+                      <input type="date" id="m6DrawingDateInput" value="${new Date().toISOString().slice(0, 10)}" required class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono-num text-white" />
+                    </div>
+                  </div>
+                  <div>
+                    <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Drawing Title</label>
+                    <input type="text" id="m6DrawingTitleInput" required placeholder="e.g., Ground Floor Plan — Classroom Block" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
+                  </div>
+                  <div class="grid grid-cols-2 gap-2">
+                    <div>
+                      <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">BQ Section Tag</label>
+                      <select id="m6DrawingSectionSelect" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white">
+                        ${sections.map((s) => `<option value="${escapeHTML(s)}">${escapeHTML(s)}</option>`).join('')}
+                      </select>
+                    </div>
+                    <div>
+                      <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">BQ Item Code (optional)</label>
+                      <input type="text" id="m6DrawingBqCodeInput" placeholder="e.g., 3.04" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono-num text-white" />
+                    </div>
+                  </div>
+                  <div>
+                    <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Submitted By (Engineer)</label>
+                    <input type="text" id="m6DrawingEngineerInput" required placeholder="e.g., Site Engineer" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
+                  </div>
+                  <div>
+                    <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Note to QS (what to check / why)</label>
+                    <textarea id="m6DrawingNoteInput" rows="2" placeholder="e.g., Verify blockwork quantity against revised wall layout..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white"></textarea>
+                  </div>
+                  <div>
+                    <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Drawing File (PDF, JPG or PNG, optional)</label>
+                    <input type="file" id="m6DrawingFileInput" accept="image/*,application/pdf" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white text-[11px]" />
+                    <p class="text-[10px] text-slate-500 mt-1">PDF drawings are supported — page 1 is shown as a preview to the QS, and the full PDF is kept for download (originals under 5MB). Images are resized/compressed automatically before saving.</p>
+                  </div>
+                  <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+                    <button type="button" data-close-m6-modal="m6DrawingModal" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 font-bold cursor-pointer">Cancel</button>
+                    <button type="submit" class="px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black uppercase cursor-pointer">Submit to QS</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          `;
+        }
+
+        const reconcileSub = state.m6ReconcileModalId
+          ? (project.drawingSubmissions || []).find((d) => d.id === state.m6ReconcileModalId)
+          : null;
+        if (reconcileSub) {
+          html += `
+            <div class="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+              <div class="prom-card max-w-md w-full p-5 border-emerald-400/60 flex flex-col gap-3">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                  <span class="text-xs font-black uppercase text-emerald-300">✓ Reconcile Takeoff Quantity</span>
+                  <button type="button" data-close-m6-modal="m6ReconcileModalId" class="text-slate-400 hover:text-white text-sm font-bold cursor-pointer">✕</button>
+                </div>
+                <div class="text-xs text-slate-300">
+                  <strong>${escapeHTML(reconcileSub.drawingRef || '—')}</strong> — ${escapeHTML(reconcileSub.title || '')} (Section: ${escapeHTML(reconcileSub.linkedSection || '—')})
+                </div>
+                <form id="m6ReconcileForm" class="flex flex-col gap-3 text-xs">
+                  <div class="grid grid-cols-2 gap-2">
+                    <div>
+                      <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Reconciled Quantity</label>
+                      <input type="number" step="any" id="m6ReconcileQtyInput" required class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono-num text-white" />
+                    </div>
+                    <div>
+                      <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Unit</label>
+                      <input type="text" id="m6ReconcileUnitInput" placeholder="e.g., m², m³, No." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
+                    </div>
+                  </div>
+                  <div>
+                    <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">QS Note (optional)</label>
+                    <textarea id="m6ReconcileNoteInput" rows="2" placeholder="Any basis-of-measurement notes..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white"></textarea>
+                  </div>
+                  <div>
+                    <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Reconciled By (QS)</label>
+                    <input type="text" id="m6ReconcileByInput" required placeholder="e.g., Quantity Surveyor" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
+                  </div>
+                  <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+                    <button type="button" data-close-m6-modal="m6ReconcileModalId" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 font-bold cursor-pointer">Cancel</button>
+                    <button type="submit" class="px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black uppercase cursor-pointer">Lock Reconciliation</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          `;
+        }
+
+        const querySub = state.m6QueryModalId
+          ? (project.drawingSubmissions || []).find((d) => d.id === state.m6QueryModalId)
+          : null;
+        if (querySub) {
+          html += `
+            <div class="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+              <div class="prom-card max-w-md w-full p-5 border-amber-400/60 flex flex-col gap-3">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                  <span class="text-xs font-black uppercase text-amber-300">❓ Send Query Back to Engineer</span>
+                  <button type="button" data-close-m6-modal="m6QueryModalId" class="text-slate-400 hover:text-white text-sm font-bold cursor-pointer">✕</button>
+                </div>
+                <div class="text-xs text-slate-300">
+                  <strong>${escapeHTML(querySub.drawingRef || '—')}</strong> — ${escapeHTML(querySub.title || '')}
+                </div>
+                <form id="m6QueryForm" class="flex flex-col gap-3 text-xs">
+                  <div>
+                    <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">What's missing or unclear?</label>
+                    <textarea id="m6QueryNoteInput" rows="3" required placeholder="e.g., Dimensions illegible on the uploaded image, please re-submit a clearer copy..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white"></textarea>
+                  </div>
+                  <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+                    <button type="button" data-close-m6-modal="m6QueryModalId" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 font-bold cursor-pointer">Cancel</button>
+                    <button type="submit" class="px-4 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black uppercase cursor-pointer">Send Query</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          `;
+        }
+
+        return html;
+      }
+
+      function bindModule6Events() {
+        document.querySelectorAll('[data-m6-subtab]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.module6SubTab = btn.getAttribute('data-m6-subtab');
+            renderApp();
+          });
+        });
+
+        document.getElementById('openM6DrawingModalBtn')?.addEventListener('click', () => {
+          state.m6DrawingModal = true;
+          renderApp();
+        });
+
+        document.querySelectorAll('[data-close-m6-modal]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const key = btn.getAttribute('data-close-m6-modal');
+            state[key] = key === 'm6DrawingModal' ? false : null;
+            renderApp();
+          });
+        });
+
+        document.querySelectorAll('[data-m6-reconcile]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.m6ReconcileModalId = btn.getAttribute('data-m6-reconcile');
+            renderApp();
+          });
+        });
+
+        document.querySelectorAll('[data-m6-query]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.m6QueryModalId = btn.getAttribute('data-m6-query');
+            renderApp();
+          });
+        });
+
+        document.getElementById('m6CreateDrawingForm')?.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const project = getCurrentProject();
+          ensureModule6ProjectData(project);
+
+          const submitBtn = e.target.querySelector('button[type="submit"]');
+          const fileInput = document.getElementById('m6DrawingFileInput');
+          const file = fileInput && fileInput.files && fileInput.files[0];
+
+          let imageDataUrl = '';
+          let pdfDataUrl = '';
+          let pdfPageCount = 0;
+          let pdfTooLargeToStore = false;
+          try {
+            if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Processing...'; }
+            if (file) {
+              const processed = await processDrawingFile(file);
+              imageDataUrl = processed.imageDataUrl;
+              pdfDataUrl = processed.pdfDataUrl;
+              pdfPageCount = processed.pdfPageCount;
+              pdfTooLargeToStore = processed.pdfTooLargeToStore;
+            }
+          } catch (err) {
+            notify(`⚠️ ${err.message || 'Could not process the attached drawing file — saving the submission without it.'}`);
+          }
+
+          const entry = {
+            id: `${project.id}-dwg-${Date.now()}`,
+            drawingRef: document.getElementById('m6DrawingRefInput')?.value.trim() || '',
+            title: document.getElementById('m6DrawingTitleInput')?.value.trim() || '',
+            linkedSection: document.getElementById('m6DrawingSectionSelect')?.value || '',
+            linkedBqCode: document.getElementById('m6DrawingBqCodeInput')?.value.trim() || '',
+            uploadedBy: document.getElementById('m6DrawingEngineerInput')?.value.trim() || '',
+            uploadedDate: document.getElementById('m6DrawingDateInput')?.value || new Date().toISOString().slice(0, 10),
+            note: document.getElementById('m6DrawingNoteInput')?.value.trim() || '',
+            imageDataUrl,
+            pdfDataUrl,
+            pdfPageCount,
+            pdfTooLargeToStore,
+            status: 'PENDING_QS_REVIEW',
+            reconciledQty: null,
+            reconciledUnit: '',
+            reconciledNote: '',
+            reconciledBy: '',
+            reconciledAt: '',
+            queryNote: ''
+          };
+          project.drawingSubmissions.push(entry);
+
+          appendImmutableAuditEntry(project, {
+            projectSection: `Module 6 • ${entry.drawingRef || entry.id}`,
+            fieldChanged: 'Drawing Submitted for QS Takeoff Review',
+            oldValue: '—',
+            newValue: `Submitted by ${entry.uploadedBy} for section "${entry.linkedSection}"`,
+            reasonNote: entry.note || 'Drawing submitted for QS reconciliation.'
+          });
+
+          state.m6DrawingModal = false;
+          const saved = persistState();
+          if (!saved) {
+            notify(`⚠️ Saved locally, but this device's storage is full/nearly full — the drawing may not have persisted. Consider removing older large attachments or exporting projects.`);
+          }
+          notify(`📐 Drawing ${entry.drawingRef || ''} submitted to QS for reconciliation.`);
+          renderApp();
+        });
+
+        document.getElementById('m6ReconcileForm')?.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const project = getCurrentProject();
+          const sub = (project.drawingSubmissions || []).find((d) => d.id === state.m6ReconcileModalId);
+          if (!sub) return;
+
+          const qty = document.getElementById('m6ReconcileQtyInput')?.value;
+          const unit = document.getElementById('m6ReconcileUnitInput')?.value.trim() || '';
+          const note = document.getElementById('m6ReconcileNoteInput')?.value.trim() || '';
+          const by = document.getElementById('m6ReconcileByInput')?.value.trim() || '';
+          const now = new Date().toISOString();
+
+          sub.status = 'RECONCILED';
+          sub.reconciledQty = Number(qty);
+          sub.reconciledUnit = unit;
+          sub.reconciledNote = note;
+          sub.reconciledBy = by;
+          sub.reconciledAt = now;
+
+          appendImmutableAuditEntry(project, {
+            projectSection: `Module 6 • ${sub.drawingRef || sub.id}`,
+            fieldChanged: 'Takeoff Quantity Reconciled',
+            oldValue: 'PENDING_QS_REVIEW',
+            newValue: `${qty} ${unit} (by ${by})`,
+            reasonNote: note || `QS reconciled the takeoff quantity against drawing ${sub.drawingRef || sub.id}.`
+          });
+
+          state.m6ReconcileModalId = null;
+          persistState();
+          notify(`✅ ${sub.drawingRef || 'Drawing'} reconciled: ${qty} ${unit}`);
+          renderApp();
+        });
+
+        document.getElementById('m6QueryForm')?.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const project = getCurrentProject();
+          const sub = (project.drawingSubmissions || []).find((d) => d.id === state.m6QueryModalId);
+          if (!sub) return;
+
+          const queryNote = document.getElementById('m6QueryNoteInput')?.value.trim() || '';
+          sub.status = 'QUERIED';
+          sub.queryNote = queryNote;
+
+          appendImmutableAuditEntry(project, {
+            projectSection: `Module 6 • ${sub.drawingRef || sub.id}`,
+            fieldChanged: 'Takeoff Query Sent to Engineer',
+            oldValue: 'PENDING_QS_REVIEW',
+            newValue: 'QUERIED',
+            reasonNote: queryNote
+          });
+
+          state.m6QueryModalId = null;
+          persistState();
+          notify(`❓ Query sent back to Engineer for ${sub.drawingRef || 'drawing'}.`);
+          renderApp();
+        });
+      }
+
+      // =========================================================================
       // MASTER APPLICATION RENDER & EVENT BINDING
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
       const THEME_KEY = 'prometheus_theme';
-      const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module4_field_ops: 'm4', module5_executive: 'm5' };
+      const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6' };
       function getSavedTheme() {
         try { return localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark'; } catch (err) { return 'dark'; }
       }
@@ -10563,6 +11271,17 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           state.activeTab = 'home';
         }
 
+        // Safety net: if a QS/Engineer session ever ends up on a tab outside their role
+        // (e.g. left over from a prior PM session in this browser), redirect to their
+        // own workspace rather than rendering a PM-only screen.
+        if (project && state.security.currentRole === 'QS') {
+          const qsAllowed = ['home', 'project_home', 'bq_baseline', 'pre_audit', 'revisions', 'audit_trail', 'module2_claims', 'module3_variations', 'module6_qs_eng'];
+          if (!qsAllowed.includes(state.activeTab)) state.activeTab = 'module6_qs_eng';
+        } else if (project && state.security.currentRole === 'ENGINEER') {
+          const engineerAllowed = ['home', 'project_home', 'bq_baseline', 'pre_audit', 'revisions', 'audit_trail', 'module4_field_ops', 'module6_qs_eng'];
+          if (!engineerAllowed.includes(state.activeTab)) state.activeTab = 'module6_qs_eng';
+        }
+
         let mainPanelHtml = '';
         const __bqSubNav = BQ_TAB_GROUP.includes(state.activeTab) ? renderBqSubNav(project) : '';
         if (state.activeTab === 'home') {
@@ -10585,6 +11304,8 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           mainPanelHtml = renderModule4FieldOpsTab(project);
         } else if (state.activeTab === 'module5_executive') {
           mainPanelHtml = renderModule5ExecutiveTab(project);
+        } else if (state.activeTab === 'module6_qs_eng') {
+          mainPanelHtml = renderModule6QsEngTab(project);
         } else {
           mainPanelHtml = renderBqBaselineTab(project);
         }
@@ -10624,6 +11345,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           ${renderM2Modals(project)}
           ${renderM4Modals(project)}
           ${renderM5Modals()}
+          ${renderM6Modals(project)}
         `;
 
         bindEvents();
@@ -10653,6 +11375,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           state.security.adminPinHash = await sha256Hex(adminPin);
           state.security.isInitialized = true;
           state.security.isAuthenticated = true;
+          state.security.currentRole = 'PM';
           persistState();
           cloudPull();
           notify('✅ Security credentials saved & PM session unlocked');
@@ -10674,6 +11397,55 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           }
 
           state.security.isAuthenticated = true;
+          state.security.currentRole = 'PM';
+          renderApp();
+          cloudPull();
+        });
+
+        // Role selector tabs on the access gate screen (PM / QS / Engineer)
+        document.querySelectorAll('[data-access-gate-role]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.accessGateRole = btn.getAttribute('data-access-gate-role');
+            renderApp();
+          });
+        });
+
+        document.getElementById('qsLoginForm')?.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const pass = document.getElementById('qsLoginPasswordInput')?.value || '';
+          const errEl = document.getElementById('accessGateErrorText');
+          const enteredHash = await sha256Hex(pass);
+          if (!state.security.qsPasswordHash || enteredHash !== state.security.qsPasswordHash) {
+            if (errEl) {
+              errEl.textContent = 'Invalid Quantity Surveyor access password.';
+              errEl.classList.remove('hidden');
+            }
+            return;
+          }
+          state.security.isAuthenticated = true;
+          state.security.currentRole = 'QS';
+          state.activeTab = 'module6_qs_eng';
+          state.module6SubTab = 'qs_reconciliation';
+          renderApp();
+          cloudPull();
+        });
+
+        document.getElementById('engineerLoginForm')?.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const pass = document.getElementById('engineerLoginPasswordInput')?.value || '';
+          const errEl = document.getElementById('accessGateErrorText');
+          const enteredHash = await sha256Hex(pass);
+          if (!state.security.engineerPasswordHash || enteredHash !== state.security.engineerPasswordHash) {
+            if (errEl) {
+              errEl.textContent = 'Invalid Site Engineer access password.';
+              errEl.classList.remove('hidden');
+            }
+            return;
+          }
+          state.security.isAuthenticated = true;
+          state.security.currentRole = 'ENGINEER';
+          state.activeTab = 'module6_qs_eng';
+          state.module6SubTab = 'engineer_submissions';
           renderApp();
           cloudPull();
         });
@@ -10693,6 +11465,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           }
           state.security.pmPasswordHash = await sha256Hex(newPass);
           state.security.isAuthenticated = true;
+          state.security.currentRole = 'PM';
           persistState();
           renderApp();
           cloudPull();
@@ -10704,7 +11477,17 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           e.preventDefault();
           if ((document.getElementById('eraseConfirmInput')?.value || '').trim() !== 'ERASE') return;
           try { localStorage.removeItem(MODULE1_STORAGE_KEY); } catch (err) { /* storage unavailable */ }
-          state.security = { isInitialized: false, isAuthenticated: false, pmPasswordHash: '', adminPinHash: '', adminUnlockedUntil: 0 };
+          state.security = {
+            isInitialized: false,
+            isAuthenticated: false,
+            pmPasswordHash: '',
+            adminPinHash: '',
+            qsPasswordHash: '',
+            engineerPasswordHash: '',
+            currentRole: null,
+            adminUnlockedUntil: 0
+          };
+          state.accessGateRole = 'PM';
           state.projects = createSeedProjects();
           state.activeProjectId = 'proj-hwt-hub';
           renderApp();
@@ -10828,6 +11611,8 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           state.settingsPanelOpen = false;
           state.security.isAuthenticated = false;
           state.security.adminUnlockedUntil = 0;
+          state.security.currentRole = null;
+          state.accessGateRole = 'PM';
           state.activeTab = 'home';
           renderApp();
         });
@@ -10921,6 +11706,34 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           state.security.adminUnlockedUntil = 0;
           persistState();
           notify('✅ Admin Master PIN updated & relocked');
+        });
+
+        document.getElementById('setQsPasswordForm')?.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const pass = document.getElementById('newQsPasswordInput')?.value || '';
+          const confirm = document.getElementById('newQsPasswordConfirmInput')?.value || '';
+          if (pass !== confirm) {
+            notify('⚠️ QS access password confirmation does not match.');
+            return;
+          }
+          state.security.qsPasswordHash = await sha256Hex(pass);
+          persistState();
+          notify('✅ Quantity Surveyor access password set');
+          renderApp();
+        });
+
+        document.getElementById('setEngineerPasswordForm')?.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const pass = document.getElementById('newEngineerPasswordInput')?.value || '';
+          const confirm = document.getElementById('newEngineerPasswordConfirmInput')?.value || '';
+          if (pass !== confirm) {
+            notify('⚠️ Engineer access password confirmation does not match.');
+            return;
+          }
+          state.security.engineerPasswordHash = await sha256Hex(pass);
+          persistState();
+          notify('✅ Site Engineer access password set');
+          renderApp();
         });
 
         // Baseline Lock / Unlock
@@ -11802,6 +12615,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         bindModule2Events();
         bindModule4Events();
         bindModule5Events();
+        bindModule6Events();
       }
 
       function bindModule5Events() {
