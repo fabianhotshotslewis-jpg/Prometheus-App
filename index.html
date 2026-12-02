@@ -10073,9 +10073,12 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   <tr>
                     <td>${escapeHTML(r.monthLabel)}</td>
                     <td class="font-mono-num text-[11px] text-slate-400">${escapeHTML((r.generatedAtIso || '').slice(0, 10))}</td>
-                    <td class="text-right">
+                    <td class="text-right whitespace-nowrap">
                       <button type="button" data-m5-view-project-report="${escapeHTML(r.id)}" data-m5-proj-id="${escapeHTML(p.id)}" class="px-2.5 py-1 rounded bg-cyan-500/20 border border-cyan-400/50 text-[10px] font-black text-cyan-200 cursor-pointer">
                         📄 View / Print
+                      </button>
+                      <button type="button" data-m5-delete-project-report="${escapeHTML(r.id)}" data-m5-proj-id="${escapeHTML(p.id)}" class="ml-1 px-2.5 py-1 rounded bg-rose-500/20 border border-rose-400/50 text-[10px] font-black text-rose-300 cursor-pointer" title="Delete this archived report">
+                        🗑
                       </button>
                     </td>
                   </tr>`
@@ -10108,9 +10111,12 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               <tr>
                 <td>${escapeHTML(r.monthLabel)}</td>
                 <td class="font-mono-num text-[11px] text-slate-400">${escapeHTML((r.generatedAtIso || '').slice(0, 10))}</td>
-                <td class="text-right">
+                <td class="text-right whitespace-nowrap">
                   <button type="button" data-m5-view-portfolio-report="${escapeHTML(r.id)}" class="px-2.5 py-1 rounded bg-cyan-500/20 border border-cyan-400/50 text-[10px] font-black text-cyan-200 cursor-pointer">
                     📄 View / Print
+                  </button>
+                  <button type="button" data-m5-delete-portfolio-report="${escapeHTML(r.id)}" class="ml-1 px-2.5 py-1 rounded bg-rose-500/20 border border-rose-400/50 text-[10px] font-black text-rose-300 cursor-pointer" title="Delete this archived report">
+                    🗑
                   </button>
                 </td>
               </tr>`
@@ -12010,6 +12016,35 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             const rep = (state.monthlyPortfolioReportArchive || []).find((r) => r.id === repId);
             if (!rep) return;
             openPrintPdfWindow(rep.title, rep.bodyHtml, rep.fileSlug);
+          });
+        });
+
+        document.querySelectorAll('[data-m5-delete-project-report]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const projId = btn.getAttribute('data-m5-proj-id');
+            const repId = btn.getAttribute('data-m5-delete-project-report');
+            const project = (state.projects || []).find((p) => p.id === projId);
+            if (!project) return;
+            const rep = (project.monthlyReportArchive || []).find((r) => r.id === repId);
+            if (!rep) return;
+            if (!window.confirm(`Delete the archived "${rep.monthLabel}" report for ${project.name}? This only removes the saved copy — you can always generate a fresh one again.`)) return;
+            project.monthlyReportArchive = (project.monthlyReportArchive || []).filter((r) => r.id !== repId);
+            persistState();
+            notify(`🗑 Deleted archived report: ${project.name} (${rep.monthLabel})`);
+            renderApp();
+          });
+        });
+
+        document.querySelectorAll('[data-m5-delete-portfolio-report]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const repId = btn.getAttribute('data-m5-delete-portfolio-report');
+            const rep = (state.monthlyPortfolioReportArchive || []).find((r) => r.id === repId);
+            if (!rep) return;
+            if (!window.confirm(`Delete the archived portfolio report for ${rep.monthLabel}? This only removes the saved copy — you can always generate a fresh one again.`)) return;
+            state.monthlyPortfolioReportArchive = (state.monthlyPortfolioReportArchive || []).filter((r) => r.id !== repId);
+            persistState();
+            notify(`🗑 Deleted archived portfolio report: ${rep.monthLabel}`);
+            renderApp();
           });
         });
 
