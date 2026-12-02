@@ -4,6 +4,10 @@
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <meta name="theme-color" content="#0f172a" />
+    <link rel="icon" type="image/png" href="icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="icons/icon-192.png" />
     <title>PROMETHEUS — Module 1: BQ Baseline & Two-Tier Security Engine</title>
     <script src="https://cdn.tailwindcss.com/3.4.17"></script>
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -1154,6 +1158,10 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
       // =========================================================================
       // STATE INITIALIZATION & SECURITY HELPERS
       // =========================================================================
+      // Installable app: register the service worker (http/https only — skipped for file:// and the .exe)
+      if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+        window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+      }
       let savedSnapshot = null;
       try {
         savedSnapshot = JSON.parse(localStorage.getItem(MODULE1_STORAGE_KEY) || 'null');
@@ -7503,6 +7511,16 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               </button>
             </form>
 
+            <div id="backupCard" class="flex flex-col gap-2 pt-3 border-t border-slate-800">
+              <div class="text-[11px] font-bold uppercase text-sky-300">Backup &amp; move data <span class="text-slate-500 normal-case font-normal">(to another computer or the installed app)</span></div>
+              <p class="text-[11px] text-slate-400">Saves every project, drawing and password to one file. Import it on the other computer to carry on exactly where you left off. Your AI key is never included.</p>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" id="backupExportBtn" class="px-3 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs uppercase cursor-pointer">Export backup file</button>
+                <button type="button" id="backupImportBtn" class="px-3 py-2 rounded-lg border border-sky-500/60 text-sky-200 hover:bg-sky-500/10 font-black text-xs uppercase cursor-pointer">Import backup file</button>
+                <input type="file" id="backupImportInput" accept=".json,application/json" class="hidden" />
+              </div>
+            </div>
+
             ${(() => { const ac = getAiProviderConfig() || {}; return `
             <form id="aiProviderForm" class="flex flex-col gap-2 pt-3 border-t border-slate-800">
               <div class="text-[11px] font-bold uppercase text-emerald-300">AI connection <span class="text-slate-500 normal-case font-normal">(used when the app is not running inside Claude)</span></div>
@@ -12114,6 +12132,46 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.getElementById('m7AiBriefCopy')?.addEventListener('click', () => {
           copyTextToClipboardSafe(document.getElementById('m7AiBriefText')?.textContent || '');
           notify('Brief copied');
+        });
+
+        // Backup export / import (carry all data to another computer or the installed app)
+        document.getElementById('backupExportBtn')?.addEventListener('click', () => {
+          try {
+            const raw = localStorage.getItem(MODULE1_STORAGE_KEY);
+            if (!raw) { notify('Nothing saved yet to back up.'); return; }
+            const payload = {
+              format: 'prometheus-backup', version: 1, exportedAt: new Date().toISOString(),
+              storageKey: MODULE1_STORAGE_KEY, data: JSON.parse(raw),
+              cloudCode: (function () { try { return localStorage.getItem(CLOUD_CODE_KEY) || ''; } catch (e) { return ''; } })(),
+              roleUserName: (function () { try { return localStorage.getItem('prom_role_user_name') || ''; } catch (e) { return ''; } })()
+            };
+            const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'prometheus-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+            notify('Backup file downloaded');
+          } catch (err) { notify('⚠️ Backup failed: ' + (err && err.message ? err.message : err)); }
+        });
+        document.getElementById('backupImportBtn')?.addEventListener('click', () => document.getElementById('backupImportInput')?.click());
+        document.getElementById('backupImportInput')?.addEventListener('change', (e) => {
+          const f = e.target.files && e.target.files[0];
+          if (!f) return;
+          const rd = new FileReader();
+          rd.onload = () => {
+            try {
+              const obj = JSON.parse(String(rd.result));
+              if (!obj || obj.format !== 'prometheus-backup' || !obj.data || !Array.isArray(obj.data.projects)) throw new Error('This is not a PROMETHEUS backup file.');
+              if (!window.confirm('Import "' + f.name + '" (' + obj.data.projects.length + ' project(s))?\n\nThis REPLACES everything currently saved in this copy of PROMETHEUS.')) return;
+              localStorage.setItem(MODULE1_STORAGE_KEY, JSON.stringify(obj.data));
+              if (obj.cloudCode) localStorage.setItem(CLOUD_CODE_KEY, obj.cloudCode);
+              if (obj.roleUserName) localStorage.setItem('prom_role_user_name', obj.roleUserName);
+              location.reload();
+            } catch (err) { notify('⚠️ Import failed: ' + (err && err.message ? err.message : err)); }
+          };
+          rd.readAsText(f);
+          e.target.value = '';
         });
 
         // AI connection settings

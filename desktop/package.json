@@ -1,0 +1,32 @@
+{
+  "name": "prometheus-desktop",
+  "productName": "PROMETHEUS",
+  "version": "1.0.0",
+  "description": "PROMETHEUS construction control platform — Windows desktop app",
+  "main": "main.js",
+  "author": "PROMETHEUS",
+  "scripts": {
+    "prepare-app": "node prepare.js",
+    "start": "npm run prepare-app && electron .",
+    "dist": "npm run prepare-app && electron-builder --win --x64"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.prometheus.controlplatform",
+    "productName": "PROMETHEUS",
+    "files": ["main.js", "app/**/*"],
+    "directories": { "output": "dist" },
+    "win": {
+      "icon": "app/icons/icon.ico",
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ]
+    },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true },
+    "portable": { "artifactName": "PROMETHEUS-portable.exe" }
+  }
+}
