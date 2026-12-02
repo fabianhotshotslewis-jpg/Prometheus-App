@@ -713,7 +713,17 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         // signed, and go investigate (missing/duplicated/misgrouped items) if it doesn't.
         const gsVariance = gsContractSum > 0 ? Math.round((parsedItemsTotal - gsContractSum) * 100) / 100 : 0;
 
+        // Integrity check: the weights are each item's amount divided by the physical pool. If the pool
+        // (contract sum - PS - contingency) is smaller than the physical items it is meant to contain,
+        // the contract sum on file is wrong or the items were mis-parsed, and the % would run past 100.
+        const physicalItemsSum = Math.round(sections.reduce((t, x) => t + (x.physicalAmount || 0), 0) * 100) / 100;
+        const poolMismatch = physicalItemsSum > 0 && (physicalPoolTotal <= 0 || physicalItemsSum > physicalPoolTotal * 1.01 || totalWeightedProgressPct > 100.01);
+        const rawProgressPct = totalWeightedProgressPct;
+        if (poolMismatch) totalWeightedProgressPct = Math.min(100, Math.max(0, totalWeightedProgressPct));
         project.computed = {
+          poolMismatch,
+          rawProgressPct,
+          physicalItemsSum,
           physicalPoolTotal,
           provisionalSumsTotal,
           contingencyTotal,
@@ -6668,6 +6678,9 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
 
       function renderTwoPoolSummaryCards(project) {
         const c = project.computed;
+        const poolWarn = c.poolMismatch
+          ? `<div class="mb-2 rounded-lg border border-rose-500/60 bg-rose-950/40 p-3 text-xs text-rose-200"><strong>⚠ BQ totals do not agree — progress % is not reliable.</strong> The physical items add up to ${formatJMD(c.physicalItemsSum)}, but the contract sum on file (${formatJMD(c.originalContractSum)}) less Provisional Sums (${formatJMD(c.provisionalSumsTotal)}) and Contingency (${formatJMD(c.contingencyTotal)}) leaves a physical pool of only ${formatJMD(c.physicalPoolTotal)}. Check the contract sum read from the General Summary, or whether Provisional Sums / Contingency items were tagged wrongly, then correct it in the BQ section. The progress shown is capped at 100% until this is fixed.</div>`
+          : '';
         const hasGs = c.generalSummaryContractSum > 0;
         const exactMatch = hasGs && Math.abs(c.generalSummaryVariance) < 1;
         const collapsed = !!state.financialSummaryCollapsed;
@@ -6713,6 +6726,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               <div class="w-full h-1.5 rounded-full bg-slate-900 overflow-hidden mt-1.5">
                 <div class="h-full bg-emerald-400" style="width: ${Math.min(100, c.truePhysicalProgressPct)}%;"></div>
               </div>
+              <div class="text-[11px] text-slate-400 mt-1">Value of work verified to date, out of ${formatJMD(c.physicalPoolTotal)}</div>
             </div>
         `;
         return `
@@ -6726,7 +6740,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             ${
               collapsed
                 ? ''
-                : `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 px-3.5 pb-3.5">${cardsHtml}</div>`
+                : `<div class="px-3.5 pb-3.5">${poolWarn}<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">${cardsHtml}</div></div>`
             }
           </section>
         `;
@@ -12749,7 +12763,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         root.innerHTML = `
           ${renderHeaderBar(project)}
           <main class="max-w-[1600px] w-full mx-auto px-3 sm:px-5 py-4 flex-1 flex flex-col gap-4">
-            ${['bq_baseline', 'pre_audit', 'revisions'].includes(state.activeTab) ? renderTwoPoolSummaryCards(project) : ''}
+            ${['bq_baseline', 'pre_audit', 'revisions'].includes(state.activeTab) && state.security.currentRole !== 'ENGINEER' ? renderTwoPoolSummaryCards(project) : ''}
             ${state.activeTab === 'home' || state.activeTab === 'project_home'
               ? `<div class="flex flex-col gap-3">${mainPanelHtml}</div>`
               : `<div class="flex flex-col gap-4">
