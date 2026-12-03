@@ -2394,6 +2394,70 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         return out;
       }
 
+      /**
+       * Reads a claim that states its progress as percentages (e.g. "Supervision 2,800,000.00 30% 840,000.00") and
+       * pairs each such row with one BQ line. The claim follows the BQ's order, so it walks the BQ forward, taking
+       * the next unused line with the same amount (and the best matching wording when several share an amount).
+       */
+      function assignPercentClaim(lines, rows) {
+        const PCT = /^\d+(\.\d+)?%$/;
+        const toNum = (t) => { const n = parseNumericToken(String(t).replace(/^\$/, '').trim()); return isNaN(n) ? null : n; };
+        const words = (t) => new Set(String(t || '').toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/).filter((w) => w.length >= 4));
+        const sim = (a, b) => {
+          const A = words(a), B = words(b);
+          if (!A.size || !B.size) return 0;
+          let hit = 0; A.forEach((w) => { if (B.has(w)) hit += 1; });
+          return hit / Math.min(A.size, B.size);
+        };
+        const recs = [];
+        const ctx = [];
+        let inSummary = false;
+        rows.forEach((r) => {
+          const cells = r.cells || [];
+          const text = cells.join(' ');
+          if (/^\s*general\s+summary\s*$/i.test(text)) inSummary = true;
+          if (inSummary) return;
+          const pi = cells.map((c, i) => (PCT.test(c) ? i : -1)).filter((i) => i >= 0);
+          const isSummary = /^\s*(total|grand|carried|from page|claim\s*#|amount due|% claim)/i.test(text) || /carried to|total value of work|general summary|total\s*-?\s*sheet/i.test(text);
+          if (pi.length && !isSummary) {
+            const i = pi[pi.length - 1];
+            const pct = parseNumericToken(cells[i].replace(/%$/, ''));
+            let amount = null;
+            for (let k = i - 1; k >= 0; k--) { const n = toNum(cells[k]); if (n !== null && n > 0) { amount = n; break; } }
+            if (amount === null && pct === 100) {
+              // amount sits after the % on this line (wrapped wording): at 100% the claim total equals the amount
+              for (let k = i + 1; k < cells.length; k++) { const n = toNum(cells[k]); if (n !== null && n > 0) { amount = n; break; } }
+            }
+            // a lone digit before the % is the "2" of m2, not an amount
+            if (amount !== null && amount >= 100 && !isNaN(pct)) {
+              recs.push({ pct, amount, desc: ctx.slice(-3).join(' ') + ' ' + cells.filter((c) => isNaN(toNum(c)) && !PCT.test(c)).join(' ') });
+            }
+          }
+          ctx.push(cells.filter((c) => isNaN(toNum(c)) && !PCT.test(c)).join(' '));
+        });
+        const out = new Map();
+        const used = new Set();
+        const unmatched = [];
+        let ptr = 0;
+        recs.forEach((rc) => {
+          const cands = [];
+          lines.forEach((l, idx) => {
+            if (used.has(idx)) return;
+            const amt = (Number(l.contractQty) || 0) * (Number(l.contractRate) || 0);
+            if (Math.abs(amt - rc.amount) <= 1) cands.push({ idx, dist: idx >= ptr - 5 ? idx - ptr : 100000 + (ptr - idx) });
+          });
+          if (!cands.length) { unmatched.push(rc); return; }
+          cands.sort((a, b) => a.dist - b.dist);
+          const near = cands.slice(0, 4);
+          const best = near.map((c) => ({ c, s: sim(lines[c.idx].description, rc.desc) })).sort((a, b) => b.s - a.s || a.c.dist - b.c.dist)[0];
+          const pick = best.s >= 0.15 || near.length === 1 ? best.c : near[0];
+          used.add(pick.idx);
+          out.set(lines[pick.idx].bqItemId, rc.pct);
+          ptr = pick.idx;
+        });
+        return { map: out, unmatched, total: recs.length };
+      }
+
       async function ingestContractorClaimFile(file, project, mode) {
         ensureModule2ProjectData(project);
         const ext = (file.name.split('.').pop() || '').toLowerCase();
@@ -2458,6 +2522,20 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             });
         }
 
+        // A percentage sheet (columns "% Claim" / "Claim Total") read as quantities gives nonsense such as
+        // 280,003,000%. If the rows carry percent figures, treat the file as a percentage claim whatever mode was picked.
+        let autoMode = null;
+        if (!rows.some((r) => r.cm) && mode !== 'MODE_B') {
+          const numCount = (r) => r.cells.filter((c) => c !== '' && !isNaN(parseNumericToken(String(c).replace(/%$/, '')))).length;
+          const itemish = rows.filter((r) => numCount(r) >= 2);
+          const pctRows = itemish.filter((r) => r.cells.some((c) => /^\d+(\.\d+)?%$/.test(c)));
+          if (pctRows.length >= 8 && pctRows.length / Math.max(1, itemish.length) >= 0.1) {
+            autoMode = { from: mode, to: 'MODE_B' };
+            mode = 'MODE_B';
+          }
+        }
+        const sheetWritesPercents =
+          !rows.some((r) => r.cm) && rows.filter((r) => r.cells.some((c) => /^\d+(\.\d+)?%$/.test(c))).length >= 8;
         const claim = project.activeClaim;
         claim.ingestionMode = mode;
         claim.sourceFileName = file.name;
@@ -2479,7 +2557,21 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
 
         const structuredAssign = rows.some((r) => r.cm) ? assignClaimRowsToLines(claim.lines, rows) : null;
 
+        const pctAssign = sheetWritesPercents ? assignPercentClaim(claim.lines, rows) : null;
+
         claim.lines.forEach((line) => {
+          if (pctAssign) {
+            // percentage sheet: take the percentage the claim states for this line (no row -> not claimed yet)
+            if (pctAssign.map.has(line.bqItemId)) {
+              const pct = pctAssign.map.get(line.bqItemId);
+              matchedCount += 1;
+              line.claimedPct = pct;
+              line.totalClaimedQty = Math.round(((line.contractQty * pct) / 100) * 1000) / 1000;
+              line.presentQty = Math.max(0, Math.round((line.totalClaimedQty - (Number(line.prevCertifiedQty) || 0)) * 1000) / 1000);
+              line.claimRef = 'claim file';
+            }
+            return;
+          }
           const codeLower = String(line.itemCode || '').trim().toLowerCase();
           const descLower = String(line.description || '').trim().toLowerCase();
           const secLower = String(line.billSection || '').trim().toLowerCase();
@@ -2635,7 +2727,14 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               line.contractQty > 0 ? Math.round((line.totalClaimedQty / line.contractQty) * 10000) / 100 : 0;
           } else if (mode === 'MODE_B') {
             // Mode B: Percentage-Based Sheet Claim
-            const pctCandidate = nums.find((n) => n >= 0 && n <= 250);
+            // prefer the figure that is actually written as a percentage (e.g. 30%) over any other number on the row
+            const pctCells = matchedRow.cells.filter((c) => /^\d+(\.\d+)?%$/.test(c));
+            // when the sheet writes its progress as percentages, a row with no percentage is simply not claimed yet
+            const pctCandidate = pctCells.length
+              ? parseNumericToken(pctCells[pctCells.length - 1].replace(/%$/, ''))
+              : sheetWritesPercents
+                ? undefined
+                : nums.find((n) => n >= 0 && n <= 250);
             if (pctCandidate !== undefined) {
               line.claimedPct = pctCandidate;
               line.totalClaimedQty =
@@ -2657,6 +2756,27 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               line.contractQty > 0 ? Math.round((line.totalClaimedQty / line.contractQty) * 10000) / 100 : 0;
           }
         });
+
+        if (pctAssign) pctAssign.unmatched.forEach((u) => unmatchedLines.push(`claim row ${String(u.desc).trim().slice(0, 40)} (${u.pct}% of ${Math.round(u.amount).toLocaleString()}) matches no BQ line`));
+        // Nothing above 100% can come from a sensible reading: leave those lines unclaimed and say so
+        const implausible = [];
+        claim.lines.forEach((line) => {
+          if ((Number(line.claimedPct) || 0) > 100.5) {
+            implausible.push(`${line.itemCode} ${String(line.description || '').slice(0, 30)} (read as ${Math.round(line.claimedPct)}%)`);
+            line.totalClaimedQty = 0; line.presentQty = 0; line.claimedPct = 0; line.claimedRate = line.contractRate;
+            matchedCount = Math.max(0, matchedCount - 1);
+          }
+        });
+        const claimedRowEstimate = rows.filter((r) => r.cells.some((c) => /^\d+(\.\d+)?%$/.test(c))).length;
+        const suspectWrongProject =
+          !rows.some((r) => r.cm) && claimedRowEstimate >= 8 && matchedCount < Math.max(3, Math.floor(claimedRowEstimate * 0.4));
+
+        if (suspectWrongProject) {
+          // almost nothing fits this project's BQ: do not leave coincidental matches behind as if they were real
+          claim.lines.forEach((line) => { line.totalClaimedQty = 0; line.presentQty = 0; line.claimedPct = 0; line.claimedRate = line.contractRate; line.claimRef = ''; });
+          matchedCount = 0;
+          claim.shownLineIds = [];
+        }
 
         // Mobilization payment / repayment lines on the claim's cover sheet feed the Mobilization tracker automatically
         const mobFound = { advance: null, repayment: null };
@@ -2702,7 +2822,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           }
         }
 
-        return { matchedCount, totalRows: rows.length, unmatchedLines, mobilization: mobFound };
+        return { matchedCount, totalRows: rows.length, unmatchedLines, mobilization: mobFound, autoMode, implausible, suspectWrongProject, claimedRowEstimate };
       }
 
       /**
@@ -16126,7 +16246,14 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           const res = await ingestContractorClaimFile(file, project, mode);
           e.target.value = '';
           persistState();
-          notify(`📥 Ingested "${file.name}" (${mode}): matched ${res.matchedCount} BQ line item(s)${res.unmatchedLines && res.unmatchedLines.length ? `; ${res.unmatchedLines.length} not found in the claim (left at 0)` : ''}${res.mobilization && (res.mobilization.advance !== null || res.mobilization.repayment !== null) ? '; mobilization figures sent to the Mobilization tab' : ''}`);
+          const usedMode = (res.autoMode && res.autoMode.to) || project.activeClaim.ingestionMode || mode;
+          const notes = [];
+          if (res.autoMode) notes.push('this file is a percentage sheet, so it was read as Mode B (percentage) instead of ' + res.autoMode.from.replace('MODE_', 'Mode '));
+          if (res.implausible && res.implausible.length) notes.push(res.implausible.length + ' line(s) read as more than 100% were left at 0');
+          notify(`📥 Ingested "${file.name}" (${usedMode}): matched ${res.matchedCount} BQ line item(s)${res.unmatchedLines && res.unmatchedLines.length ? `; ${res.unmatchedLines.length} not found in the claim (left at 0)` : ''}${res.mobilization && (res.mobilization.advance !== null || res.mobilization.repayment !== null) ? '; mobilization figures sent to the Mobilization tab' : ''}${notes.length ? ' — Note: ' + notes.join('; ') : ''}`);
+          if (res.suspectWrongProject) {
+            setTimeout(() => window.alert('Check the project: this claim has about ' + res.claimedRowEstimate + ' lines with a % claimed, but very few of them fit this project\'s BQ. This claim looks like it belongs to a different project, so NOTHING was loaded from it (all lines left at 0). Switch to the right project and upload it there.'), 300);
+          }
         });
 
         // Inline edits on Claimed Total Qty (Mode A), Claimed % (Mode B), Period Qty (Mode C), and PM Verified %
