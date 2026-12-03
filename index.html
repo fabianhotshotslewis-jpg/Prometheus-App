@@ -8000,8 +8000,10 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             qty,
             rate,
             amount,
-            package: voNormHeading(i.areaHeading || i.billSection || ''),
-            trade: voNormHeading(i.subHeading || ''),
+            // Group exactly as the BQ is laid out: one heading per bill (Preliminaries once; each Hurricane MELISSA area once),
+            // lines in file order. Inner words such as "Walls" or "Ceiling" are not made into headings.
+            package: voNormHeading(i.billSection || i.areaHeading || ''),
+            trade: '',
             laborCost: 0, materialCost: 0, plantCost: 0,
             adjQty: 0, prevQty: 0, presentQty: 0,
             arithmeticOk: qty > 0 && rate > 0 ? Math.abs(qty * rate - amount) <= 1 : true
@@ -13604,7 +13606,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-c';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-d';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
