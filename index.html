@@ -7493,7 +7493,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   📥 Upload BQ (.xlsx / .csv / .pdf)
                 </button>
 
-                ${project.headingsRefreshed ? '' : `<button type="button" id="openBqHeadingsBtn" title="Reads the same BQ file again and only adds the Substructure / Superstructure headings to the items already loaded. Nothing else changes." class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-400/60 text-amber-300 text-xs font-bold cursor-pointer">
+                ${project.headingsRefreshed === 'v3' ? '' : `<button type="button" id="openBqHeadingsBtn" title="Reads the same BQ file again and only adds the Substructure / Superstructure headings to the items already loaded. Nothing else changes." class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-400/60 text-amber-300 text-xs font-bold cursor-pointer">
                   🏷 Refresh headings &amp; wording from BQ file
                 </button>`}
               </div>
@@ -14914,7 +14914,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
               matched += 1;
             }
           });
-          project.headingsRefreshed = true;
+          project.headingsRefreshed = 'v3';
           ensureModule2ProjectData(project);
           persistState();
           notify(`🏷 Headings added to ${matched} of ${total} BQ lines${fixedDesc ? ` · ${fixedDesc} descriptions completed` : ''}${matched < total ? ' — the rest did not match this file' : ''}`);
@@ -14941,7 +14941,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           const applyImportedBq = () => {
             const carry = carryOverBqProgress(project.bqItems, parsedRows);
             project.bqItems = parsedRows;
-            project.headingsRefreshed = true;
+            project.headingsRefreshed = 'v3';
             project.generalSummaryBenchmark = parsed.generalSummaryBenchmark || [];
             project.generalSummaryContractSum = parsed.generalSummaryContractSum || 0;
             project.revisionCode = `Rev 0 (${file.name})`;
