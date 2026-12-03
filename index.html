@@ -5556,6 +5556,22 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           let activePart = '';
           let activePartLabel = '';
           let pendingLeadText = [];
+          let lastItemRef = null;
+          let lastWasItem = false;
+          // Unpriced wording row: either the tail of the item just above (starts lower-case and
+          // that item's wording is unfinished) or the lead-in of the priced item just below.
+          const takeTextRow = (text) => {
+            const t = String(text || '').replace(/\s+/g, ' ').trim();
+            if (!t) return;
+            if (lastWasItem && lastItemRef && /^[a-z]/.test(t) && !/[.:]$/.test(String(lastItemRef.description || '').trim())) {
+              lastItemRef.description = `${String(lastItemRef.description || '').trim()} ${t}`.trim();
+              return;
+            }
+            lastWasItem = false;
+            if (pendingLeadText.length && /[:.]$/.test(pendingLeadText[pendingLeadText.length - 1])) pendingLeadText = [];
+            pendingLeadText.push(t);
+            if (pendingLeadText.length > 3) pendingLeadText.shift();
+          };
           let structureTitleTries = 0;
           let recentItemsInSection = [];
           // True at the very start of a sheet and immediately after any subtotal/footer line
@@ -5640,15 +5656,15 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             }
             const heading = classifyHeadingRow(cells, canonicalSectionLabels);
             if (heading && heading.type !== 'MAJOR' && heading.type !== 'COLLECTION' && heading.type !== 'GENERAL_SUMMARY' &&
-                String(heading.label).length > 45 && (String(heading.label).match(/\b[a-z]{2,}\b/g) || []).length >= 6) {
+                String(rowText).length > 45 && (String(rowText).match(/\b[a-z]{2,}\b/g) || []).length >= 6) {
               // A long lower-case sentence is the start of an item's wording, not an Area heading.
-              pendingLeadText.push(String(rowText).trim());
-              if (pendingLeadText.length > 3) pendingLeadText.shift();
+              takeTextRow(rowText);
               skippedRollupRows += 1;
               return;
             }
             if (heading) {
               pendingLeadText = [];
+              lastWasItem = false;
               stillInSheetLetterhead = false;
               const isTrade = TRADE_HEADING_REGEX.test(heading.label);
               // A bare trade label ("External Works", "Electrical", "Roofing") is short — just the
@@ -5782,12 +5798,14 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
                 const d = String(item.description || '').trim();
                 if (pendingLeadText.length && (d.length < 40 || /^[a-z]/.test(d))) {
                   const lead = pendingLeadText.join(' ').replace(/\s+/g, ' ').trim();
-                  if (lead && !/[:.]$/.test(lead) && lead.toLowerCase() !== d.toLowerCase()) {
+                  if (lead && !/:$/.test(lead) && (!/\.$/.test(lead) || (pendingLeadText.length > 1 && !/[:.]$/.test(pendingLeadText[0]))) && lead.toLowerCase() !== d.toLowerCase()) {
                     item.description = `${lead} ${d}`.trim();
                   }
                 }
                 pendingLeadText = [];
               }
+              lastItemRef = item;
+              lastWasItem = true;
               stillInSheetLetterhead = false;
               item.areaHeading = activeAreaHeading || '';
               item.structureHeading = activeStructureHeading || '';
@@ -5811,10 +5829,10 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               skippedRollupRows += 1;
               const ne2 = cells.map((c) => String(c ?? '').trim()).filter(Boolean);
               if (ne2.length === 1 && /[A-Za-z]{3}/.test(ne2[0]) && ne2[0].length > 10) {
-                pendingLeadText.push(ne2[0]);
-                if (pendingLeadText.length > 3) pendingLeadText.shift();
+                takeTextRow(ne2[0]);
               } else {
                 pendingLeadText = [];
+                lastWasItem = false;
               }
             }
           });
@@ -14027,7 +14045,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-r';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-s';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
