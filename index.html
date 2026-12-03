@@ -562,6 +562,21 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         });
 
         provisionalSumsTotal = Math.round(provisionalSumsTotal * 100) / 100;
+        // Some BQs state the contingency only as a line on the General Summary (after "Total Value of
+        // Work"), not as a priced item in the bills. When no contingency item exists, take it from the
+        // General Summary so the True Physical Pool excludes it (contract - PS - contingency).
+        if (contingencyTotal === 0 && Array.isArray(project.generalSummaryBenchmark)) {
+          let gsCont = 0;
+          project.generalSummaryBenchmark.forEach((g) => {
+            if (!g || g.isSubTotal || g.isGctOrTax) return;
+            const lbl = String(g.sectionLabel || '');
+            // The parser can flag a contingency sentence as a "grand total" when it mentions "the contract
+            // sum" — so a flagged row only counts if it is clearly an allowance sentence, not a real total.
+            if (g.isGrandTotal && (lbl.length < 25 || /grand\s+total|total\s+contract|general\s+summary/i.test(lbl))) return;
+            if (classifyBqCategory(lbl, lbl) === 'CONTINGENCY') gsCont += Number(g.statedAmount) || 0;
+          });
+          contingencyTotal = gsCont;
+        }
         contingencyTotal = Math.round(contingencyTotal * 100) / 100;
         const shadowBudgetTotal = Math.round((provisionalSumsTotal + contingencyTotal) * 100) / 100;
         const parsedItemsTotal = Math.round((rawPhysicalTotal + shadowBudgetTotal) * 100) / 100;
