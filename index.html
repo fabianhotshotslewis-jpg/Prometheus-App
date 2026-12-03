@@ -4510,7 +4510,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           else if (layout.unitCol === -1 && /^(unit|units|u\/m|uom)$/.test(c)) layout.unitCol = idx;
           else if (layout.qtyCol === -1 && /^(qty|q'ty|quantity|quant\.?)$/.test(c)) layout.qtyCol = idx;
           else if (layout.rateCol === -1 && /\b(rate|unit\s*rate|price)\b/.test(c)) layout.rateCol = idx;
-          else if (layout.amountCol === -1 && /\b(amount|total|extension|cost|value)\b/.test(c)) layout.amountCol = idx;
+          else if (layout.amountCol === -1 && (/\b(amount|total|extension|cost|value)\b/.test(c) || /^(j?\$|\(j?\$\))$/.test(c))) layout.amountCol = idx;
         });
 
         return layout.descCol !== -1 ? layout : null;
@@ -4832,6 +4832,9 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         let hasExplicitUnit = false;
         if (colLayout && colLayout.unitCol >= 0) {
           unit = String(cells[colLayout.unitCol] ?? '').trim();
+          // A bare page number sitting in the Unit column ("CARPENTRY | 14 | 270,000") is a page-total
+          // line, not a unit of measure.
+          if (/^\d+$/.test(unit)) unit = '';
           hasExplicitUnit = Boolean(unit);
         }
         if (!unit) {
@@ -4851,9 +4854,34 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
 
         const poolCategory = classifyBqCategory(activeMajorHeading, description, activeSubHeading, unit);
 
+        // A real priced clause is a full sentence ("The Contractor shall provide all scaffolding...");
+        // a subtotal line is never one. Round Preliminaries sums (500,000 + 250,000 = 750,000) can
+        // coincide with the next clause's price, so prose descriptions are exempt from Guard 1.
+        const proseLike = /[a-z]/.test(description) && description.trim().split(/\s+/).length >= 6;
+
         // Guard 1: Mathematical subtotal of preceding rows in this section
-        if (!hasExplicitUnit && !hasExplicitQtyOrRate && isMathematicalSubtotal(amount, recentItemsInSection)) {
+        if (!proseLike && !hasExplicitUnit && !hasExplicitQtyOrRate && isMathematicalSubtotal(amount, recentItemsInSection)) {
           return null;
+        }
+
+        // Guard 4: a row holding nothing but a bare amount (no description, qty, unit or rate) that repeats
+        // the previous line or the running total above it is that page's printed subtotal.
+        if (/^Line Item \d+$/.test(description) && cells.filter((c) => String(c ?? '').trim()).length === 1) {
+          const lastItem = recentItemsInSection[recentItemsInSection.length - 1];
+          if ((lastItem && Math.abs((Number(lastItem.amount) || 0) - amount) < 0.5) || isMathematicalSubtotal(amount, recentItemsInSection)) {
+            return null;
+          }
+        }
+
+        // Guard 3: page-total line — an ALL-CAPS trade label, a small page number and an amount, with no
+        // unit or rate ("SHELVING | 15 | 500,000"). It repeats a total already built from the items above.
+        if (!hasExplicitUnit && /^[^a-z]+$/.test(description) && description.length <= 60) {
+          const nums = cells.map((c) => parseNumericToken(c)).filter((v) => !isNaN(v) && v !== 0);
+          if (nums.length === 2) {
+            const lo = Math.min(...nums);
+            const hi = Math.max(...nums);
+            if (Number.isInteger(lo) && lo < 1000 && hi >= 1000 && description.trim().split(/\s+/).length <= 6) return null;
+          }
         }
 
         // Guard 2: Block Element Summary / Section Summary lines lacking unit & Qty*Rate
@@ -5367,8 +5395,14 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               }
             }
 
+            // Anything to the right of the BQ's own amount column is the estimator's scratch working
+            // (stray numbers in J/K/L on some sheets) — never part of the priced bill.
+            const billCells =
+              colLayout && colLayout.amountCol >= 0 && cells.length > colLayout.amountCol + 1
+                ? cells.slice(0, colLayout.amountCol + 1)
+                : cells;
             const item = parseNumericCellsToItem(
-              cells,
+              billCells,
               activeMajorHeading,
               activeSubHeading,
               extracted.length,
