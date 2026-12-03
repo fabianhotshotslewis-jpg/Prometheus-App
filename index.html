@@ -4324,7 +4324,11 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
       function fmtQty(v) {
         const n = Number(v);
         if (!isFinite(n)) return String(v ?? '');
-        return String(Math.round(n * 1000) / 1000);
+        const r3 = Math.round(n * 1000) / 1000;
+        // Take-off formulas leave long tails (424.59133199999997): show those to one decimal,
+        // as the BQ itself does; ordinary quantities keep up to three decimals.
+        if (Math.abs(n - r3) > 1e-9) return String(Math.round(n * 10) / 10);
+        return String(r3);
       }
 
       function notify(message) {
@@ -7660,7 +7664,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                                           ${item.poolCategory === 'PROVISIONAL_SUM' ? 'PROV. SUM' : item.poolCategory}
                                         </button>
                                       </td>
-                                      <td class="py-2 px-2 text-right font-mono-num text-slate-200">${item.contractQty}</td>
+                                      <td class="py-2 px-2 text-right font-mono-num text-slate-200">${fmtQty(item.contractQty)}</td>
                                       <td class="py-2 px-2 text-center text-slate-400">${escapeHTML(item.unit)}</td>
                                       <td class="py-2 px-2 text-right font-mono-num text-slate-200">${formatNumber2(item.rate)}</td>
                                       <td class="py-2 px-2 text-right font-mono-num font-bold text-white">${formatNumber2(item.amount)}</td>
@@ -14023,7 +14027,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-p';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-q';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
