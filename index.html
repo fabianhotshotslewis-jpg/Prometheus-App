@@ -451,6 +451,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
       // ("CLASSROOM BLOCK"), it is the superstructure part of that building, so say so.
       function bqPartLabel(item) {
         if (!item || !item.structurePart) return '';
+        if (item.partLabel) return String(item.partLabel).toUpperCase();
         return item.structurePart === 'SUPERSTRUCTURE' && item.partName ? 'SUPERSTRUCTURE — ' + item.partName : item.structurePart;
       }
       function bqStructureLabel(item) {
@@ -2279,6 +2280,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               structureHeading: bq.structureHeading || '',
               structurePart: bq.structurePart || '',
               partName: bq.partName || '',
+              partLabel: bq.partLabel || '',
               description: bq.description,
               unit: bq.unit,
               poolCategory: bq.poolCategory,
@@ -5537,6 +5539,8 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           let activeStructureHeading = '';
           let expectStructureTitle = false;
           let activePart = '';
+          let activePartLabel = '';
+          let structureTitleTries = 0;
           let recentItemsInSection = [];
           // True at the very start of a sheet and immediately after any subtotal/footer line
           // ("Total - Sheet 2", "Total Carried to Collection", "Carried to Summary", etc.), until
@@ -5585,22 +5589,39 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             if (detectedHeader) {
               colLayout = detectedHeader;
               expectStructureTitle = true;
+              structureTitleTries = 0;
               return;
             }
-            if (expectStructureTitle) {
-              expectStructureTitle = false;
-              const nonEmpty = cells.map((c) => String(c ?? '').trim()).filter(Boolean);
-              if (nonEmpty.length === 1 && !/^\d+(\.\d+)?$/.test(nonEmpty[0])) {
-                const t = nonEmpty[0];
-                const letters = t.replace(/[^A-Za-z]/g, '');
-                const upper = t.replace(/[^A-Z]/g, '');
-                // Page titles are printed in capitals; mixed-case lines are the project name.
-                if (letters.length >= 3 && upper.length / letters.length >= 0.7 && t.length <= 80) {
-                  activeStructureHeading = t.replace(/\s+/g, ' ');
+            {
+              const ne = cells.map((c) => String(c ?? '').trim()).filter(Boolean);
+              // Literal banner printed on the page ("SUB-STRUCTURE - GROUND FLOOR",
+              // "SUPERSTRUCTURE - GROUND FLOOR"): this is the real part heading.
+              if (ne.length === 1 && /^(sub-?\s*structure|super-?\s*structure)\s*[-–:]\s*\S/i.test(ne[0])) {
+                activePart = /^sub/i.test(ne[0]) ? 'SUBSTRUCTURE' : 'SUPERSTRUCTURE';
+                activePartLabel = ne[0].replace(/\s+/g, ' ');
+                structureTitleTries = 0;
+                expectStructureTitle = true;
+                activeStructureHeading = '';
+              }
+              if (expectStructureTitle) {
+                if (ne.length === 1 && !/^\d+(\.\d+)?$/.test(ne[0])) {
+                  const t = ne[0];
+                  const letters = t.replace(/[^A-Za-z]/g, '');
+                  const upper = t.replace(/[^A-Z]/g, '');
+                  const isBanner = /^(sub-?\s*structure|super-?\s*structure)\s*[-–:]\s*\S/i.test(t);
+                  const isProjectLine = /^project\b/i.test(t);
+                  // Page titles are printed in capitals; mixed-case lines are the project / address.
+                  if (!isBanner && !isProjectLine && letters.length >= 3 && upper.length / letters.length >= 0.7 && t.length <= 80) {
+                    activeStructureHeading = t.replace(/\s+/g, ' ');
+                    expectStructureTitle = false;
+                  } else if (++structureTitleTries > 6) {
+                    expectStructureTitle = false;
+                  }
+                } else {
+                  expectStructureTitle = false;
                 }
               }
             }
-
             const heading = classifyHeadingRow(cells, canonicalSectionLabels);
             if (heading) {
               stillInSheetLetterhead = false;
@@ -5734,13 +5755,16 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               item.structureHeading = activeStructureHeading || '';
               {
                 const n = String(activeStructureHeading || '').toLowerCase();
-                if (/demolition|site clear/.test(n)) activePart = 'DEMOLITION';
-                else if (/sub-?structure|foundation/.test(n)) activePart = 'SUBSTRUCTURE';
-                else if (/retaining/.test(n)) activePart = 'RETAINING WALL';
-                else if (/external works/.test(n)) activePart = 'EXTERNAL WORKS';
-                else if (n && (!activePart || activePart === 'SUBSTRUCTURE' || activePart === 'DEMOLITION')) activePart = 'SUPERSTRUCTURE';
-                item.structurePart = n ? activePart : '';
-                item.partName = n ? cleanSheet : '';
+                if (!activePartLabel) {
+                  if (/demolition|site clear/.test(n)) activePart = 'DEMOLITION';
+                  else if (/sub-?structure|foundation/.test(n)) activePart = 'SUBSTRUCTURE';
+                  else if (/retaining/.test(n)) activePart = 'RETAINING WALL';
+                  else if (/external works/.test(n)) activePart = 'EXTERNAL WORKS';
+                  else if (n && (activePart === 'SUBSTRUCTURE' || activePart === 'DEMOLITION')) activePart = 'SUPERSTRUCTURE';
+                }
+                item.structurePart = activePart && (n || activePartLabel) ? activePart : '';
+                item.partName = item.structurePart ? cleanSheet : '';
+                item.partLabel = activePartLabel || '';
               }
               extracted.push(item);
               recentItemsInSection.push(item);
@@ -13958,7 +13982,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-m';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-n';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
@@ -14787,7 +14811,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             if (src) {
               it.structureHeading = src.structureHeading || '';
               it.structurePart = src.structurePart || '';
-              it.partName = src.partName || '';
+              it.partName = src.partName || ''; it.partLabel = src.partLabel || '';
               matched += 1;
             }
           });
