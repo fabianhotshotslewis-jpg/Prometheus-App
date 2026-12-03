@@ -8027,6 +8027,18 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         const isCode = (t) => /^[A-Z]\d{0,2}$/.test(t) && !/^(No|PS)$/.test(t);
         const UNIT = /^(m|M|No\.?|no\.?|nr|kg|lot|Lot|PS|ps|Sum|sum|item|Item|LS|ls|sm|m2|M2|m3|M3|m²|M²|m³|M³|l\.m|hrs?|days?|nos?\.?)$/;
         const out = [];
+        let pc = null;
+        const claimOf = (tail, amount) => {
+          const t = (tail || []).map((x) => String(x));
+          const pi = t.findIndex((x) => /^\d+(\.\d+)?%$/.test(x));
+          const pct = pi >= 0 ? parseFloat(t[pi]) : 0;
+          const tot = t.map(num).filter((n) => !isNaN(n))[0];
+          let claim = pct > 0 ? (tot > 0 ? tot : Math.round(amount * pct) / 100) : (tot > 0 ? tot : 0);
+          let pctOut = pct;
+          if (!pctOut && !(claim > 0) && pc) { pctOut = pc.pct; claim = pc.tot > 0 ? pc.tot : Math.round(amount * pc.pct) / 100; }
+          pc = null;
+          return { pct: pctOut, claim };
+        };
         let heading = '';
         let buf = [];
         let code = '';
@@ -8069,7 +8081,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               if (head.length && isCode(head[0])) { c = head[0]; head.shift(); }
               const desc = buf.concat(head).join(' ').replace(/\s+/g, ' ').trim();
               if (!/contingenc/i.test(desc) && amount > 0) {
-                out.push({ itemRef: c || String(out.length + 1), description: desc, unit: u, qty, rate, amount, package: heading });
+                out.push(Object.assign({ itemRef: c || String(out.length + 1), description: desc, unit: u, qty, rate, amount, package: heading }, claimOf(tk.slice(j + 2), amount)));
               }
               buf = []; code = ''; sup = ''; afterHeading = false;
               return;
@@ -8079,13 +8091,21 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               const sc = (arr) => (arr.length > 1 && isCode(arr[0]) ? [arr[0], arr.slice(1)] : ['', arr]);
               const [cc, rest] = sc(tk);
               const rn = rest.map(num);
-              const finish = (descTail, rate, amount) => {
+              const finish = (descTail, rate, amount, tail) => {
                 const desc = buf.concat(descTail).join(' ').replace(/\s+/g, ' ').trim();
                 if (amount > 0 && !/contingenc/i.test(desc)) {
-                  out.push({ itemRef: code || cc || String(out.length + 1), description: desc, unit: pend.unit, qty: pend.qty, rate, amount, package: heading });
+                  out.push(Object.assign({ itemRef: code || cc || String(out.length + 1), description: desc, unit: pend.unit, qty: pend.qty, rate, amount, package: heading }, claimOf(tail, amount)));
                 }
                 buf = []; code = ''; sup = ''; pend = { qty: null, unit: '' }; afterHeading = false;
               };
+              // %claim and total printed on the row above the priced row
+              if (cc && rest.some((t) => /^\d+(\.\d+)?%$/.test(t)) && rn.filter((n) => !isNaN(n)).length === 1 && rn.some((n) => n >= 1000) && !rest.some((t) => UNIT.test(t))) {
+                const p = rest.find((t) => /^\d+(\.\d+)?%$/.test(t));
+                const tt = rn.filter((n) => !isNaN(n))[0];
+                pc = { pct: parseFloat(p), tot: tt > 0 ? tt : 0 };
+                if (cc) code = cc;
+                return;
+              }
               // qty + unit only
               if (rest.length >= 2 && rest.length <= 3 && !isNaN(rn[0]) && UNIT.test(rest[1]) && (rest.length === 2 || /^[23]$/.test(rest[2]))) {
                 pend = { qty: rn[0], unit: rest[1] + (rest[2] || '') };
@@ -8110,7 +8130,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   let k = u + 1, un = rest[u];
                   if (/^[23]$/.test(rest[k] || '') && /^[mM]$/.test(un)) { un += rest[k]; k += 1; }
                   else if (/^[mM]$/.test(un) && /^[23]$/.test(sup)) un += sup;
-                  if (!isNaN(rn[k]) && !isNaN(rn[k + 1])) { pend.unit = pend.unit || un; finish(rest.slice(0, u), rn[k], rn[k + 1]); return; }
+                  if (!isNaN(rn[k]) && !isNaN(rn[k + 1])) { pend.unit = pend.unit || un; finish(rest.slice(0, u), rn[k], rn[k + 1], rest.slice(k + 2)); return; }
                 }
               }
               // qty + rate + amount with the unit on an earlier row
@@ -8118,13 +8138,13 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 if (isNaN(rn[q]) || isNaN(rn[q + 1]) || isNaN(rn[q + 2])) continue;
                 if (Math.abs(rn[q] * rn[q + 1] - rn[q + 2]) > Math.max(1, rn[q + 2] * 0.005)) continue;
                 pend = { qty: rn[q], unit: pend.unit || 'No' };
-                finish(rest.slice(0, q), rn[q + 1], rn[q + 2]);
+                finish(rest.slice(0, q), rn[q + 1], rn[q + 2], rest.slice(q + 3));
                 return;
               }
               // rate + amount (possibly after the tail of the description)
               if (pend.qty !== null && pend.unit) {
                 let k = rn.findIndex((n, i) => !isNaN(n) && !isNaN(rn[i + 1]) && rest.slice(0, i).every((t) => isNaN(num(t))));
-                if (k >= 0) { finish(rest.slice(0, k), rn[k], rn[k + 1]); return; }
+                if (k >= 0) { finish(rest.slice(0, k), rn[k], rn[k + 1], rest.slice(k + 2)); return; }
               }
               // description row that ends with the quantity
               if (rest.length >= 2 && /^\d{1,6}$/.test(rest[rest.length - 1]) && rn.slice(0, -1).every((n) => isNaN(n)) && !/^[23]$/.test(rest[rest.length - 1]) ) {
@@ -8139,7 +8159,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               const t = voNormHeading(tk.join(' '));
               if (MAJOR.test(t) && t.length <= 200 && !/\b(remove|supply|install|carefully|prepare|labour|demolish|include)\b/i.test(t)) {
                 heading = /^preliminar/i.test(t) ? 'PRELIMINARIES' : t;
-                buf = []; code = ''; sup = ''; pend = { qty: null, unit: '' }; afterHeading = true; return;
+                buf = []; code = ''; sup = ''; pc = null; pend = { qty: null, unit: '' }; afterHeading = true; return;
               }
               // the heading wrapped onto a second line (e.g. "OFFICE, HEART CENTRE and WORK EXPERIENCE OFFICE")
               const letters = t.replace(/[^A-Za-z]/g, '');
@@ -8163,7 +8183,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 let c = '';
                 if (head.length && isCode(head[0])) { c = head[0]; head.shift(); }
                 const desc = head.join(' ').replace(/\s+/g, ' ').trim();
-                out.push({ itemRef: c || String(out.length + 1), description: desc || 'Preliminary item', unit: 'Sum', qty: 1, rate: nums[ai], amount: nums[ai], package: 'PRELIMINARIES' });
+                out.push({ itemRef: c || String(out.length + 1), description: desc || 'Preliminary item', unit: 'Sum', qty: 1, rate: nums[ai], amount: nums[ai], package: 'PRELIMINARIES', pct: parseFloat(tk[pi]), claim: nums[pi + 1] > 0 ? nums[pi + 1] : Math.round(nums[ai] * parseFloat(tk[pi])) / 100 });
                 buf = []; code = ''; return;
               }
             }
@@ -8183,7 +8203,15 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       async function voLinesFromFile(file) {
         const parsed = await parseBqFile(file);
         const rows = (parsed.items || []).filter((i) => i.poolCategory !== 'CONTINGENCY');
-        const direct = voParseClaimLike(parsed.rawSheets);
+        let direct = voParseClaimLike(parsed.rawSheets);
+        // A claim-style sheet carries a %Claim column: the contractor is only claiming against the lines that have a percentage,
+        // so only those lines come in, valued at what is being claimed (not at the full contract amount).
+        if (direct.filter((d) => d.pct > 0 || d.claim > 0).length >= 3) {
+          direct = direct.filter((d) => d.pct > 0 || d.claim > 0).map((d) => {
+            const f = d.pct > 0 ? d.pct / 100 : (d.amount ? d.claim / d.amount : 1);
+            return Object.assign({}, d, { qty: Math.round(d.qty * f * 1000) / 1000, amount: d.claim, rate: d.rate, claimedPct: d.pct });
+          });
+        }
         if (direct.length >= 3) {
           return direct.map((d, k) => ({
             id: `voi-${Date.now()}-${k + 1}`,
@@ -13820,7 +13848,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-g';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-h';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
