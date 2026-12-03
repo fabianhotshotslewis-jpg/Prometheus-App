@@ -7538,9 +7538,9 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                                       : '';
                                   if (item.structurePart && item.structurePart !== lastPart) { lastPart = item.structurePart; lastStructure = ''; lastAreaLabel = ''; lastSubHeading = ''; }
                                   const structureRow =
-                                    item.structureHeading && item.structureHeading !== lastStructure
-                                      ? `<tr class="bg-slate-800">
-                                          <td colspan="10" class="py-2.5 px-3 text-[13px] font-black uppercase tracking-wider text-amber-300 border-y border-amber-400/40">
+                                    item.structureHeading && item.structureHeading !== lastStructure && String(item.structureHeading).trim().toUpperCase() !== String(item.structurePart || '').trim().toUpperCase()
+                                      ? `<tr class="bg-yellow-300">
+                                          <td colspan="10" class="py-2 px-5 text-[13px] font-black uppercase tracking-wider text-slate-950 border-y-2 border-yellow-600">
                                             ■ ${escapeHTML(bqStructureLabel(item))}
                                           </td>
                                         </tr>`
@@ -7568,8 +7568,8 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                                   }
                                   const subHeaderRow =
                                     item.subHeading && item.subHeading !== lastSubHeading
-                                      ? `<tr class="bg-slate-900/60">
-                                          <td colspan="10" class="py-1.5 px-3 text-[11px] font-bold uppercase tracking-wider text-cyan-300">
+                                      ? `<tr class="bg-yellow-500/25">
+                                          <td colspan="10" class="py-1.5 px-8 text-[11px] font-black uppercase tracking-wider text-yellow-200 border-y border-yellow-400/40">
                                             ▸ ${escapeHTML(item.subHeading)}
                                           </td>
                                         </tr>`
@@ -11008,7 +11008,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                         }
                         if (l.structureHeading && l.structureHeading !== gStruct) {
                           gStruct = l.structureHeading;
-                          groupRows += `<tr class="bg-slate-800"><td colspan="20" class="py-2 px-3 text-[12px] font-black uppercase tracking-wider text-amber-300 border-y border-amber-400/40">■ ${escapeHTML(bqStructureLabel(l))}</td></tr>`;
+                          if (String(l.structureHeading).trim().toUpperCase() !== String(l.structurePart || '').trim().toUpperCase()) groupRows += `<tr class="bg-yellow-300"><td colspan="20" class="py-2 px-5 text-[12px] font-black uppercase tracking-wider text-slate-950 border-y-2 border-yellow-600">■ ${escapeHTML(bqStructureLabel(l))}</td></tr>`;
                         }
                         return groupRows + `
                           <tr class="${l.hasRedFlag ? 'bg-rose-950/20' : 'hover:bg-slate-800/35'}">
@@ -13958,7 +13958,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-l';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-m';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
