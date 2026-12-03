@@ -449,6 +449,17 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
        */
       // Label for a BQ structure title. When the printed title is just the building's own name
       // ("CLASSROOM BLOCK"), it is the superstructure part of that building, so say so.
+      const BQ_PART_OPTIONS = ['DEMOLITION', 'SUBSTRUCTURE', 'SUPERSTRUCTURE', 'RETAINING WALL', 'EXTERNAL WORKS'];
+      // Dropdown on a heading bar: re-labels this line and every line below it that is in the
+      // same part, so the PM can correct a BQ whose layout the reader could not work out.
+      function bqPartSelectHtml(item) {
+        const cur = item.structurePart || '';
+        return `<select data-set-part="${escapeHTML(item.id)}" title="Change the part from this line downward" class="ml-4 align-middle text-[11px] font-bold rounded border border-slate-700 bg-slate-950 text-amber-300 px-1 py-0.5 cursor-pointer normal-case tracking-normal">
+          <option value="__KEEP__">Part: ${escapeHTML(cur || 'none')} ▾</option>
+          ${BQ_PART_OPTIONS.filter((o) => o !== cur).map((o) => `<option value="${o}">Set to ${o}</option>`).join('')}
+          ${cur ? '<option value="__NONE__">Remove part heading</option>' : ''}
+        </select>`;
+      }
       function bqPartLabel(item) {
         if (!item || !item.structurePart) return '';
         if (item.partLabel) return String(item.partLabel).toUpperCase();
@@ -7558,14 +7569,14 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                                   const isShadow = item.poolType === 'SHADOW';
                                   const partRow =
                                     item.structurePart && item.structurePart !== lastPart
-                                      ? `<tr class="bg-amber-500/90"><td colspan="10" class="py-2.5 px-3 text-[14px] font-black uppercase tracking-widest text-slate-950">▌ ${escapeHTML(bqPartLabel(item))}</td></tr>`
+                                      ? `<tr class="bg-amber-500/90"><td colspan="10" class="py-2.5 px-3 text-[14px] font-black uppercase tracking-widest text-slate-950">▌ ${escapeHTML(bqPartLabel(item))}${bqPartSelectHtml(item)}</td></tr>`
                                       : '';
                                   if (item.structurePart && item.structurePart !== lastPart) { lastPart = item.structurePart; lastStructure = ''; lastAreaLabel = ''; lastSubHeading = ''; }
                                   const structureRow =
                                     item.structureHeading && item.structureHeading !== lastStructure && String(item.structureHeading).trim().toUpperCase() !== String(item.structurePart || '').trim().toUpperCase()
                                       ? `<tr class="bg-yellow-300">
                                           <td colspan="10" class="py-2 px-5 text-[13px] font-black uppercase tracking-wider text-slate-950 border-y-2 border-yellow-600">
-                                            ■ ${escapeHTML(bqStructureLabel(item))}
+                                            ■ ${escapeHTML(bqStructureLabel(item))}${item.structurePart ? bqPartSelectHtml(item) : ''}
                                           </td>
                                         </tr>`
                                       : '';
@@ -13982,7 +13993,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-n';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-o';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
@@ -14788,6 +14799,32 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           });
         });
 
+        document.querySelectorAll('select[data-set-part]').forEach((sel) => {
+          sel.addEventListener('change', () => {
+            const val = sel.value;
+            if (val === '__KEEP__') return;
+            const project = getCurrentProject();
+            const list = (project.bqItems || []).filter((i) => !i.isOmitted);
+            const startIdx = list.findIndex((i) => i.id === sel.getAttribute('data-set-part'));
+            if (startIdx < 0) return;
+            const first = list[startIdx];
+            const oldPart = first.structurePart || '';
+            let n = 0;
+            for (let k = startIdx; k < list.length; k++) {
+              const it = list[k];
+              if (it.billSection !== first.billSection || (it.structurePart || '') !== oldPart) break;
+              if (val === '__NONE__') { it.structurePart = ''; it.partLabel = ''; it.partName = ''; }
+              else { it.structurePart = val; it.partLabel = ''; it.partName = it.billSection; }
+              it.partManual = true;
+              n += 1;
+            }
+            ensureModule2ProjectData(project);
+            persistState();
+            notify(`Part changed on ${n} lines`);
+            renderApp();
+          });
+        });
+
         // Add structure headings to the BQ already loaded (no re-import, no loss of progress).
         document.getElementById('openBqHeadingsBtn')?.addEventListener('click', () => {
           document.getElementById('bqHeadingsFileInput')?.click();
@@ -14808,7 +14845,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             total += 1;
             const q = pool.get(keyOf(it));
             const src = q && q.length ? q.shift() : null;
-            if (src) {
+            if (src && !it.partManual) {
               it.structureHeading = src.structureHeading || '';
               it.structurePart = src.structurePart || '';
               it.partName = src.partName || ''; it.partLabel = src.partLabel || '';
