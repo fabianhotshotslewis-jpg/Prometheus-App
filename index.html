@@ -448,6 +448,10 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
        */
       // Label for a BQ structure title. When the printed title is just the building's own name
       // ("CLASSROOM BLOCK"), it is the superstructure part of that building, so say so.
+      function bqPartLabel(item) {
+        if (!item || !item.structurePart) return '';
+        return item.structurePart === 'SUPERSTRUCTURE' && item.partName ? 'SUPERSTRUCTURE — ' + item.partName : item.structurePart;
+      }
       function bqStructureLabel(item) {
         const t = String((item && item.structureHeading) || '').trim();
         if (!t) return '';
@@ -2272,6 +2276,8 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               itemCode: bq.itemCode,
               billSection: bq.billSection,
               structureHeading: bq.structureHeading || '',
+              structurePart: bq.structurePart || '',
+              partName: bq.partName || '',
               description: bq.description,
               unit: bq.unit,
               poolCategory: bq.poolCategory,
@@ -5529,6 +5535,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           // the single bold line printed right under each page's ITEM/DESCRIPTION header row.
           let activeStructureHeading = '';
           let expectStructureTitle = false;
+          let activePart = '';
           let recentItemsInSection = [];
           // True at the very start of a sheet and immediately after any subtotal/footer line
           // ("Total - Sheet 2", "Total Carried to Collection", "Carried to Summary", etc.), until
@@ -5724,6 +5731,16 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               stillInSheetLetterhead = false;
               item.areaHeading = activeAreaHeading || '';
               item.structureHeading = activeStructureHeading || '';
+              {
+                const n = String(activeStructureHeading || '').toLowerCase();
+                if (/demolition|site clear/.test(n)) activePart = 'DEMOLITION';
+                else if (/sub-?structure|foundation/.test(n)) activePart = 'SUBSTRUCTURE';
+                else if (/retaining/.test(n)) activePart = 'RETAINING WALL';
+                else if (/external works/.test(n)) activePart = 'EXTERNAL WORKS';
+                else if (n && (!activePart || activePart === 'SUBSTRUCTURE' || activePart === 'DEMOLITION')) activePart = 'SUPERSTRUCTURE';
+                item.structurePart = n ? activePart : '';
+                item.partName = n ? cleanSheet : '';
+              }
               extracted.push(item);
               recentItemsInSection.push(item);
               freshSinceBoundary = false;
@@ -7429,6 +7446,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                       let lastSubHeading = '';
                       let lastAreaLabel = '';
                       let lastStructure = '';
+                      let lastPart = '';
                       return `
                       <div class="prom-card overflow-hidden border-t-2 ${
                         isShadowSec ? 'border-t-amber-400' : 'border-t-emerald-400'
@@ -7509,6 +7527,11 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                               ${sec.matchingItems
                                 .map((item) => {
                                   const isShadow = item.poolType === 'SHADOW';
+                                  const partRow =
+                                    item.structurePart && item.structurePart !== lastPart
+                                      ? `<tr class="bg-amber-500/90"><td colspan="10" class="py-2.5 px-3 text-[14px] font-black uppercase tracking-widest text-slate-950">▌ ${escapeHTML(bqPartLabel(item))}</td></tr>`
+                                      : '';
+                                  if (item.structurePart && item.structurePart !== lastPart) { lastPart = item.structurePart; lastStructure = ''; lastAreaLabel = ''; lastSubHeading = ''; }
                                   const structureRow =
                                     item.structureHeading && item.structureHeading !== lastStructure
                                       ? `<tr class="bg-slate-800">
@@ -7556,7 +7579,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                                         : 'bg-emerald-500/15 border border-emerald-400/40 text-emerald-300';
 
                                   return `
-                                    ${structureRow}
+                                    ${partRow}${structureRow}
                                     ${areaHeaderRow}
                                     ${subHeaderRow}
                                     <tr class="hover:bg-slate-800/35">
@@ -10965,14 +10988,18 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-slate-800/70 font-mono-num">
-                    ${(() => { let gBill = null; let gStruct = null; return ipc.evaluatedLines
+                    ${(() => { let gBill = null; let gStruct = null; let gPart = null; return ipc.evaluatedLines
                       .filter((l) => state.m2ShowFullBq || l.inClaim)
                       .map((l) => {
                         const rateAltered = Math.abs(l.claimedRate - l.contractRate) > 0.01;
                         let groupRows = '';
                         if (l.billSection !== gBill) {
-                          gBill = l.billSection; gStruct = null;
+                          gBill = l.billSection; gStruct = null; gPart = null;
                           groupRows += `<tr class="bg-emerald-900/50"><td colspan="20" class="py-2 px-3 text-[12px] font-black uppercase tracking-wider text-white">◆ ${escapeHTML(l.billSection || '')}</td></tr>`;
+                        }
+                        if (l.structurePart && l.structurePart !== gPart) {
+                          gPart = l.structurePart; gStruct = null;
+                          groupRows += `<tr class="bg-amber-500/90"><td colspan="20" class="py-2.5 px-3 text-[14px] font-black uppercase tracking-widest text-slate-950">▌ ${escapeHTML(bqPartLabel(l))}</td></tr>`;
                         }
                         if (l.structureHeading && l.structureHeading !== gStruct) {
                           gStruct = l.structureHeading;
@@ -13926,7 +13953,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-j';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-k';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
