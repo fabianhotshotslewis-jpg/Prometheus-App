@@ -7989,7 +7989,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       // and tells which one each priced item sits under. Needed because a contractor's variation/claim sheet usually has
       // no "Total carried to summary" lines, so the BQ reader cannot tell where one area ends and the next begins.
       function voHeadingsByItem(rawSheets, items) {
-        const MAJOR = /^preliminar|^bill.*preliminar|melissa|^hurricane|^damaged|^bill\s*(no|#|\d)|^building\b|^block\s+[a-z0-9]\b|^external works|^variation/i;
+        const MAJOR = /^preliminar|^bill.*preliminar|melissa|^hurricane|^damaged|^bill\s*(no|#|\d)|^building\b|^block\s+[a-z0-9]\b|^external works|^variation orders?\b/i;
         const isNum = (c) => /\d/.test(String(c)) && /^[\s$%(),.\-\d]+$/.test(String(c));
         const out = new Array(items.length).fill('');
         let any = false;
@@ -8017,9 +8017,189 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         for (let i = 0; i < out.length; i++) { if (out[i]) last = out[i]; else out[i] = last; }
         return any ? out : null;
       }
+      // Reads a contractor's priced sheet that is laid out like the BQ (ITEM / DESCRIPTION / QTY / UNIT / RATE / AMOUNT, plus
+      // optional %Claim / Total) straight from its rows, whether they came from Excel or from a PDF. PDF rows scatter an item's
+      // letter and description lines over several rows, so each priced row ("qty unit rate amount") is the anchor and the text
+      // gathered just before it is that item's description.
+      function voParseClaimLike(rawSheets) {
+        const MAJOR = /^preliminar|^bill.*preliminar|melissa|^hurricane|^damaged|^bill\s*(no|#|\d)|^building\b|^block\s+[a-z0-9]\b|^external works|^variation orders?\b/i;
+        const num = (t) => /^-?\d[\d,]*(\.\d+)?$/.test(t) ? parseFloat(t.replace(/,/g, '')) : NaN;
+        const isCode = (t) => /^[A-Z]\d{0,2}$/.test(t) && !/^(No|PS)$/.test(t);
+        const UNIT = /^(m|M|No\.?|no\.?|nr|kg|lot|Lot|PS|ps|Sum|sum|item|Item|LS|ls|sm|m2|M2|m3|M3|m²|M²|m³|M³|l\.m|hrs?|days?|nos?\.?)$/;
+        const out = [];
+        let heading = '';
+        let buf = [];
+        let code = '';
+        let sup = '';
+        let afterHeading = false;
+        let pend = { qty: null, unit: '' };
+        let stop = false;
+        (rawSheets || []).forEach((sh) => {
+          (sh.rows || []).forEach((cells) => {
+            if (stop) return;
+            let tk = (cells || []).map((c) => String(c ?? '').trim()).filter(Boolean);
+            // "$48,000.00" -> "48,000.00"; bare "$" and "-" dropped
+            tk = tk.map((t) => t.replace(/^\$\s*/, '')).filter((t) => t && t !== '-' && t !== '$');
+            if (!tk.length) return;
+            const text = tk.join(' ');
+            if (/^general summary/i.test(text)) { stop = true; return; }
+            if (/^(item\b.*description|description\b|\d{1,2}\/\d+$|total\b|carried\b|c\s*o\s*l\s*l\s*e\s*c\s*t\s*i\s*o\s*n|from page|monday|tuesday|wednesday|thursday|friday|saturday|sunday|name of parties|quote #|tel\s*#)/i.test(text)) { buf = []; code = ''; return; }
+            if (/^\d{1,4}$/.test(text) && !/^[23]$/.test(text)) return; // page number
+            if (/^[23]$/.test(text)) { sup = text; return; } // superscript of m2 / m3 sitting on its own row
+            tk = tk.filter((t) => !/^%?\s*claim$/i.test(t) && !/^total$/i.test(t) && !/^amount$/i.test(t));
+            if (!tk.length) return;
+            const nums = tk.map(num);
+            const hasNum = nums.some((n) => !isNaN(n));
+            // ---- priced measured row: qty unit [sup] rate amount [pct] [total]
+            let hit = -1;
+            for (let i = 0; i < tk.length - 2; i++) {
+              if (isNaN(nums[i]) || !UNIT.test(tk[i + 1])) continue;
+              let j = i + 2;
+              let u = tk[i + 1];
+              if (/^[23]$/.test(tk[j] || '') && /^[mM]$/.test(u)) { u += tk[j]; j += 1; }
+              if (!isNaN(nums[j]) && !isNaN(nums[j + 1])) { hit = i; break; }
+            }
+            if (hit >= 0 && heading) {
+              let j = hit + 2, u = tk[hit + 1];
+              if (/^[23]$/.test(tk[j] || '') && /^[mM]$/.test(u)) { u += tk[j]; j += 1; }
+              else if (/^[mM]$/.test(u) && /^[23]$/.test(sup)) u += sup;
+              const qty = nums[hit], rate = nums[j], amount = nums[j + 1];
+              const head = tk.slice(0, hit);
+              let c = code;
+              if (head.length && isCode(head[0])) { c = head[0]; head.shift(); }
+              const desc = buf.concat(head).join(' ').replace(/\s+/g, ' ').trim();
+              if (!/contingenc/i.test(desc) && amount > 0) {
+                out.push({ itemRef: c || String(out.length + 1), description: desc, unit: u, qty, rate, amount, package: heading });
+              }
+              buf = []; code = ''; sup = ''; afterHeading = false;
+              return;
+            }
+            // ---- rows where a priced line is split over several rows (qty+unit on one row, rate+amount on the next ...)
+            if (heading && heading !== 'PRELIMINARIES') {
+              const sc = (arr) => (arr.length > 1 && isCode(arr[0]) ? [arr[0], arr.slice(1)] : ['', arr]);
+              const [cc, rest] = sc(tk);
+              const rn = rest.map(num);
+              const finish = (descTail, rate, amount) => {
+                const desc = buf.concat(descTail).join(' ').replace(/\s+/g, ' ').trim();
+                if (amount > 0 && !/contingenc/i.test(desc)) {
+                  out.push({ itemRef: code || cc || String(out.length + 1), description: desc, unit: pend.unit, qty: pend.qty, rate, amount, package: heading });
+                }
+                buf = []; code = ''; sup = ''; pend = { qty: null, unit: '' }; afterHeading = false;
+              };
+              // qty + unit only
+              if (rest.length >= 2 && rest.length <= 3 && !isNaN(rn[0]) && UNIT.test(rest[1]) && (rest.length === 2 || /^[23]$/.test(rest[2]))) {
+                pend = { qty: rn[0], unit: rest[1] + (rest[2] || '') };
+                if (cc) code = cc;
+                return;
+              }
+              // description followed by qty + unit, with rate and amount arriving on the next row
+              if (rest.length >= 3 && !isNaN(rn[rest.length - 2]) && UNIT.test(rest[rest.length - 1]) && rn.slice(0, rest.length - 2).every((x) => isNaN(x))) {
+                if (cc) code = cc;
+                buf.push(rest.slice(0, -2).join(' '));
+                pend = { qty: rn[rest.length - 2], unit: rest[rest.length - 1] };
+                return;
+              }
+              // unit alone ("No", "PS") sitting on its own row
+              if (rest.length === 1 && UNIT.test(rest[0])) { pend.unit = rest[0]; if (cc) code = cc; return; }
+              // qty with its m2/m3 superscript on its own row ("2  3")
+              if (rest.length === 2 && !isNaN(rn[0]) && /^[23]$/.test(rest[1])) { pend.qty = rn[0]; sup = rest[1]; return; }
+              // unit (+ rate + amount) when the qty sat on an earlier row
+              if (pend.qty !== null) {
+                for (let u = 0; u < rest.length; u++) {
+                  if (!UNIT.test(rest[u])) continue;
+                  let k = u + 1, un = rest[u];
+                  if (/^[23]$/.test(rest[k] || '') && /^[mM]$/.test(un)) { un += rest[k]; k += 1; }
+                  else if (/^[mM]$/.test(un) && /^[23]$/.test(sup)) un += sup;
+                  if (!isNaN(rn[k]) && !isNaN(rn[k + 1])) { pend.unit = pend.unit || un; finish(rest.slice(0, u), rn[k], rn[k + 1]); return; }
+                }
+              }
+              // qty + rate + amount with the unit on an earlier row
+              for (let q = 0; q < rest.length - 2; q++) {
+                if (isNaN(rn[q]) || isNaN(rn[q + 1]) || isNaN(rn[q + 2])) continue;
+                if (Math.abs(rn[q] * rn[q + 1] - rn[q + 2]) > Math.max(1, rn[q + 2] * 0.005)) continue;
+                pend = { qty: rn[q], unit: pend.unit || 'No' };
+                finish(rest.slice(0, q), rn[q + 1], rn[q + 2]);
+                return;
+              }
+              // rate + amount (possibly after the tail of the description)
+              if (pend.qty !== null && pend.unit) {
+                let k = rn.findIndex((n, i) => !isNaN(n) && !isNaN(rn[i + 1]) && rest.slice(0, i).every((t) => isNaN(num(t))));
+                if (k >= 0) { finish(rest.slice(0, k), rn[k], rn[k + 1]); return; }
+              }
+              // description row that ends with the quantity
+              if (rest.length >= 2 && /^\d{1,6}$/.test(rest[rest.length - 1]) && rn.slice(0, -1).every((n) => isNaN(n)) && !/^[23]$/.test(rest[rest.length - 1]) ) {
+                if (cc) code = cc;
+                buf.push(rest.slice(0, -1).join(' '));
+                pend = { qty: rn[rn.length - 1], unit: '' };
+                return;
+              }
+            }
+            // ---- text-only rows
+            if (!hasNum || tk.every((t) => isNaN(num(t)) )) {
+              const t = voNormHeading(tk.join(' '));
+              if (MAJOR.test(t) && t.length <= 200 && !/\b(remove|supply|install|carefully|prepare|labour|demolish|include)\b/i.test(t)) {
+                heading = /^preliminar/i.test(t) ? 'PRELIMINARIES' : t;
+                buf = []; code = ''; sup = ''; pend = { qty: null, unit: '' }; afterHeading = true; return;
+              }
+              // the heading wrapped onto a second line (e.g. "OFFICE, HEART CENTRE and WORK EXPERIENCE OFFICE")
+              const letters = t.replace(/[^A-Za-z]/g, '');
+              if (afterHeading && heading !== 'PRELIMINARIES' && letters.length > 4 && letters.replace(/[^A-Z]/g, '').length / letters.length > 0.7 && !isCode(tk[0])) {
+                heading = voNormHeading(heading + ' ' + t); return;
+              }
+              afterHeading = false;
+              if (tk.length === 1 && isCode(tk[0])) { code = tk[0]; return; }
+              // inner trade labels ("Electrical Works", "Ceiling", "Foundation") are not headings and not part of an item
+              if (!buf.length && !isCode(tk[0]) && t.split(' ').length <= 3 && !/[.,;:]$/.test(t) && /^[A-Z]/.test(t)) return;
+              if (isCode(tk[0]) && tk.length > 1) { code = tk[0]; buf.push(tk.slice(1).join(' ')); }
+              else buf.push(t);
+              return;
+            }
+            // ---- preliminaries style row: description, amount, %, total (no qty / unit)
+            if (heading === 'PRELIMINARIES') {
+              const pi = tk.findIndex((t) => /^\d+(\.\d+)?%$/.test(t));
+              const ai = pi > 0 ? pi - 1 : -1;
+              if (ai >= 0 && !isNaN(nums[ai]) && nums[ai] >= 1000) {
+                const head = tk.slice(0, ai);
+                let c = '';
+                if (head.length && isCode(head[0])) { c = head[0]; head.shift(); }
+                const desc = head.join(' ').replace(/\s+/g, ' ').trim();
+                out.push({ itemRef: c || String(out.length + 1), description: desc || 'Preliminary item', unit: 'Sum', qty: 1, rate: nums[ai], amount: nums[ai], package: 'PRELIMINARIES' });
+                buf = []; code = ''; return;
+              }
+            }
+            // numbers but not a priced row: stray text
+          });
+        });
+        // Item letters follow A..Z, A1..A22 within each bill; PDF rows scatter them, so number them in order instead of trusting the scatter
+        const seq = {};
+        out.forEach((it) => {
+          if (it.package === 'PRELIMINARIES') return;
+          const k = (seq[it.package] = (seq[it.package] || 0) + 1);
+          const letter = String.fromCharCode(65 + ((k - 1) % 26));
+          it.itemRef = k <= 26 ? letter : 'A' + (k - 26);
+        });
+        return out;
+      }
       async function voLinesFromFile(file) {
         const parsed = await parseBqFile(file);
         const rows = (parsed.items || []).filter((i) => i.poolCategory !== 'CONTINGENCY');
+        const direct = voParseClaimLike(parsed.rawSheets);
+        if (direct.length >= 3) {
+          return direct.map((d, k) => ({
+            id: `voi-${Date.now()}-${k + 1}`,
+            itemRef: String(d.itemRef),
+            description: d.description,
+            unit: d.unit,
+            qty: d.qty,
+            rate: d.rate,
+            amount: d.amount,
+            package: d.package,
+            trade: '',
+            laborCost: 0, materialCost: 0, plantCost: 0,
+            adjQty: 0, prevQty: 0, presentQty: 0,
+            arithmeticOk: d.qty > 0 && d.rate > 0 ? Math.abs(d.qty * d.rate - d.amount) <= 1 : true
+          }));
+        }
         const heads = voHeadingsByItem(parsed.rawSheets, rows);
         let n = 0;
         return rows.map((i) => {
@@ -13640,7 +13820,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-e';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-f';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
