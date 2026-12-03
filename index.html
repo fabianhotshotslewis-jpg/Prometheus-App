@@ -2881,6 +2881,9 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           const isStatutoryLs = isPrelim && /insurance|mobili[sz]ation/i.test(line.description || '');
           // PM may knowingly approve a preliminaries item ahead of physical progress (small / recoverable sums)
           const prelimOverride = isPrelim && bq && bq.prelimOverride ? bq.prelimOverride : null;
+          // PM override on ANY claimed line: the PM knowingly certifies the line at the % they set; its red flags are recorded but cleared
+          const pmOverride = bq && bq.pmOverride && line.poolCategory !== 'PROVISIONAL_SUM' && line.poolCategory !== 'CONTINGENCY' ? bq.pmOverride : null;
+          const flagsBefore = redFlags.length;
           const isShadow = line.poolCategory === 'PROVISIONAL_SUM' || line.poolCategory === 'CONTINGENCY';
 
           // Synchronize Qty / % based on active ingestion mode
@@ -2919,7 +2922,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             // Recurring statutory item: once paid it stays paid on every later claim (this period = 0 unless PM raises it)
             const prevPct = line.contractQty > 0 ? Math.min(100, ((Number(line.prevCertifiedQty) || 0) / line.contractQty) * 100) : 0;
             effectiveCertifiedPct = Math.max(effectiveCertifiedPct, Math.round(prevPct * 100) / 100);
-          } else if (isPrelim && !prelimOverride && effectiveCertifiedPct > overallPhysicalPct && line.itemCode !== '1.01') {
+          } else if (isPrelim && !prelimOverride && !(bq && bq.pmOverride) && effectiveCertifiedPct > overallPhysicalPct && line.itemCode !== '1.01') {
             effectiveCertifiedPct = Math.round(overallPhysicalPct * 100) / 100;
           }
 
@@ -3013,6 +3016,13 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             lineReasons.push(msg);
           }
 
+          let overriddenReasons = [];
+          if (pmOverride) {
+            // keep what was flagged for the record, but it no longer counts as an open red flag
+            overriddenReasons = lineReasons.splice(0, lineReasons.length);
+            redFlags.splice(flagsBefore, redFlags.length - flagsBefore);
+            lineReasons.push(`PM override: certified at ${effectiveCertifiedPct.toFixed(1)}% (${pmOverride.reason || 'no reason given'}).${overriddenReasons.length ? ' Overrides: ' + overriddenReasons.join(' ') : ''}`);
+          }
           if (Math.abs(lineVarianceAmt) > 0.5 || lineReasons.length > 0) {
             adjustmentNotes.push({
               itemCode: line.itemCode,
@@ -3041,13 +3051,16 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             pmCertifiedPresAmt,
             lineVarianceAmt,
             prelimOverride,
+            pmOverride,
+            overriddenReasons,
             inClaim:
               totalClaimedQty > 0 ||
               (Number(line.prevCertifiedQty) || 0) > 0 ||
               (Number(line.presentQty) || 0) > 0 ||
               !!prelimOverride ||
+              !!pmOverride ||
               (claim.shownLineIds || []).includes(line.bqItemId),
-            hasRedFlag: lineReasons.length > 0,
+            hasRedFlag: !pmOverride && lineReasons.length > 0,
             adjustmentSummary: lineReasons.join(' ')
           });
         });
@@ -10947,9 +10960,14 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                               ${
                                 l.hasRedFlag
                                   ? `<button type="button" data-m2-flag-open="${escapeHTML(l.bqItemId)}" title="Click to see why this was flagged" class="px-2 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/40 border border-rose-400/50 text-[10px] font-black text-rose-300 cursor-pointer">🚩 RED FLAG — why?</button>`
-                                  : l.prelimOverride
+                                  : (l.pmOverride || l.prelimOverride)
                                     ? `<button type="button" data-m2-flag-open="${escapeHTML(l.bqItemId)}" title="PM approved ahead of physical progress — click for details" class="px-2 py-0.5 rounded bg-violet-500/20 hover:bg-violet-500/40 border border-violet-400/50 text-[10px] font-black text-violet-300 cursor-pointer">✋ PM OVERRIDE</button>`
                                     : `<span class="px-2 py-0.5 rounded bg-emerald-500/15 text-[10px] font-bold text-emerald-300">✓ VERIFIED</span>`
+                              }
+                              ${
+                                l.poolCategory === 'PHYSICAL' && !(l.pmOverride || l.prelimOverride)
+                                  ? `<button type="button" data-m2-flag-open="${escapeHTML(l.bqItemId)}" title="PM override — certify this item at the % you decide" class="ml-1 px-1.5 py-0.5 rounded bg-violet-500/15 hover:bg-violet-500/40 border border-violet-400/40 text-[10px] font-black text-violet-300 cursor-pointer">✋ Override</button>`
+                                  : ''
                               }
                             </td>
                           </tr>
@@ -11103,23 +11121,24 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 ${row('Difference vs claim', formatNumber2(l.lineVarianceAmt), l.lineVarianceAmt < 0 ? 'text-rose-400' : 'text-emerald-300')}
               </div>
               ${
-                /prelim/i.test(l.billSection) && (flags.some((f) => f.type === 'PRELIMINARIES > PHYSICAL PROGRESS %') || l.prelimOverride)
-                  ? `<div class="prom-subcard p-3 flex flex-col gap-2 border-l-4 border-l-violet-400">
-                      <div class="text-[10px] font-black uppercase text-violet-300">✋ PM override — approve ahead of physical progress</div>
+                l.poolCategory === 'PROVISIONAL_SUM' || l.poolCategory === 'CONTINGENCY'
+                  ? `<div class="prom-subcard p-3 text-xs text-slate-300 border-l-4 border-l-slate-500">Provisional Sum / Contingency lines cannot be overridden here — they are only paid through an approved Variation or PS Expenditure Order.</div>`
+                  : `<div class="prom-subcard p-3 flex flex-col gap-2 border-l-4 border-l-violet-400">
+                      <div class="text-[10px] font-black uppercase text-violet-300">✋ PM override — certify this claimed item at the % you decide</div>
                       ${
-                        l.prelimOverride
-                          ? `<div class="text-xs text-slate-200">Approved at <strong>${escapeHTML(String(l.pmVerifiedPct))}%</strong> by PM override. Reason: ${escapeHTML(l.prelimOverride.reason || '—')}</div>
-                             <div><button type="button" id="m2RemovePrelimOverrideBtn" data-bq="${escapeHTML(l.bqItemId)}" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-violet-500/50 text-xs font-bold text-violet-300 cursor-pointer">Remove override (back to progress cap)</button></div>`
-                          : `<div class="text-xs text-slate-300">Preliminaries are normally capped at overall physical progress. You can approve this item at a higher % because it is small or can be recovered later. The override is logged in the System Audit.</div>
+                        l.pmOverride
+                          ? `<div class="text-xs text-slate-200">Certified at <strong>${escapeHTML(String(l.pmVerifiedPct))}%</strong> by PM override${l.pmOverride.by ? ' (' + escapeHTML(l.pmOverride.by) + ')' : ''}. Reason: ${escapeHTML(l.pmOverride.reason || '—')}</div>
+                             ${(l.overriddenReasons || []).length ? `<div class="text-[11px] text-amber-300">Flags overridden: ${(l.overriddenReasons || []).map((r) => escapeHTML(r)).join(' • ')}</div>` : ''}
+                             <div><button type="button" id="m2RemovePrelimOverrideBtn" data-bq="${escapeHTML(l.bqItemId)}" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-violet-500/50 text-xs font-bold text-violet-300 cursor-pointer">Remove override</button></div>`
+                          : `<div class="text-xs text-slate-300">Use this when you have checked the item yourself and accept it despite the flag (or want it certified at a different %). Your % replaces the PM Verified %, the flag is cleared, and the override and reason are logged in the System Audit. A different contractor rate is still reverted to the BQ rate.</div>
                              <div class="flex flex-wrap items-center gap-2">
                                <label class="text-[11px] text-slate-400">Approve at</label>
-                               <input id="m2PrelimOverridePct" type="number" min="0" max="100" step="1" value="${Math.min(100, Math.round(l.claimedPct))}" class="w-16 bg-slate-950 border border-violet-500/50 rounded px-1.5 py-1 text-right text-violet-200 font-bold text-xs" /> <span class="text-xs text-slate-400">%</span>
-                               <input id="m2PrelimOverrideReason" type="text" value="Small / recoverable preliminaries sum — approved ahead of progress" class="flex-1 min-w-[200px] bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-white" />
+                               <input id="m2PrelimOverridePct" type="number" min="0" max="100" step="1" value="${Math.min(100, Math.round(l.claimedPct))}" class="w-16 bg-slate-950 border border-violet-500/50 rounded px-1.5 py-1 text-right text-violet-200 font-bold" /><span class="text-slate-400 text-xs">%</span>
+                               <input id="m2PrelimOverrideReason" type="text" placeholder="Reason (required)" value="" class="flex-1 min-w-[200px] bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-white" />
                                <button type="button" id="m2ApplyPrelimOverrideBtn" data-bq="${escapeHTML(l.bqItemId)}" class="px-3 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 text-slate-950 text-xs font-black uppercase cursor-pointer">Approve</button>
                              </div>`
                       }
                     </div>`
-                  : ''
               }
               <div class="flex justify-end gap-2"><button type="button" id="draftM2ItemBtn" data-item="${escapeHTML(l.bqItemId)}" class="px-4 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-cyan-500/50 text-xs font-bold text-cyan-300 cursor-pointer">✍️ Draft query for this item</button><button type="button" id="closeM2FlagModalBtn2" class="px-4 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer">Close</button></div>
             </div>
@@ -13848,7 +13867,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-h';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-i';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
@@ -16695,14 +16714,17 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           const bq = (project.bqItems || []).find((i) => i.id === ev.currentTarget.getAttribute('data-bq'));
           if (!bq) return;
           const pct = Math.max(0, Math.min(100, Number(document.getElementById('m2PrelimOverridePct')?.value) || 0));
-          const reason = (document.getElementById('m2PrelimOverrideReason')?.value || '').trim() || 'PM override of preliminaries progress cap';
+          const reason = (document.getElementById('m2PrelimOverrideReason')?.value || '').trim();
+          if (!reason) { notify('⚠️ Please type a reason for the override — it is logged in the audit trail.'); return; }
           const oldPct = Number(bq.pmVerifiedPct) || 0;
           bq.pmVerifiedPct = pct;
-          bq.prelimOverride = { pct, reason, at: new Date().toISOString() };
+          const ov = { pct, reason, by: (state.roleUserName || '').trim(), at: new Date().toISOString() };
+          bq.pmOverride = ov;
+          if (/prelim/i.test(bq.billSection || '')) bq.prelimOverride = ov;
           appendImmutableAuditEntry(project, {
-            projectSection: `Module 2 • Preliminaries [${bq.itemCode}]`,
-            fieldChanged: 'PM Override — Preliminaries Progress Cap',
-            oldValue: `${oldPct}% verified (capped at overall physical progress)`,
+            projectSection: `Module 2 • Claim line [${bq.itemCode}]`,
+            fieldChanged: 'PM Override — claimed line certified by PM',
+            oldValue: `${oldPct}% verified`,
             newValue: `${pct}% approved by PM override`,
             reasonNote: reason
           });
@@ -16714,11 +16736,12 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           const bq = (project.bqItems || []).find((i) => i.id === ev.currentTarget.getAttribute('data-bq'));
           if (!bq) return;
           bq.prelimOverride = null;
+          bq.pmOverride = null;
           appendImmutableAuditEntry(project, {
-            projectSection: `Module 2 • Preliminaries [${bq.itemCode}]`,
-            fieldChanged: 'PM Override Removed — Preliminaries Progress Cap',
+            projectSection: `Module 2 • Claim line [${bq.itemCode}]`,
+            fieldChanged: 'PM Override Removed — claimed line',
             oldValue: 'PM override active',
-            newValue: 'Capped at overall physical progress',
+            newValue: 'Back to normal rules (flags re-evaluated)',
             reasonNote: 'PM override removed'
           });
           persistState();
