@@ -2325,6 +2325,13 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           });
           project.activeClaim.lines = syncedLines;
         }
+        // Sanitize garbage from older claim uploads (impossible percentages)
+        (project.activeClaim.lines || []).forEach((l) => {
+          if ((Number(l.claimedPct) || 0) > 1000) {
+            l.totalClaimedQty = 0; l.presentQty = 0; l.claimedPct = 0;
+            l.claimedRate = l.contractRate; l.claimRef = '';
+          }
+        });
       }
 
       /**
