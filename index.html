@@ -5829,6 +5829,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
 
         const parsed = parseNormalizedSheets(sheets);
         parsed.ocrPageCount = ocrPageCount;
+        parsed.rawSheets = sheets;
         return parsed;
       }
 
@@ -7984,9 +7985,42 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         if (vo.voType === 'SUB') return voRound2(sum - (Number(vo.omittedAmount) || 0));
         return sum;
       }
+      // Walks the file's own rows to find the top-level headings (PRELIMINARIES, "Hurricane MELISSA-Damaged Block B", ...)
+      // and tells which one each priced item sits under. Needed because a contractor's variation/claim sheet usually has
+      // no "Total carried to summary" lines, so the BQ reader cannot tell where one area ends and the next begins.
+      function voHeadingsByItem(rawSheets, items) {
+        const MAJOR = /^preliminar|^bill.*preliminar|melissa|^hurricane|^damaged|^bill\s*(no|#|\d)|^building\b|^block\s+[a-z0-9]\b|^external works|^variation/i;
+        const isNum = (c) => /\d/.test(String(c)) && /^[\s$%(),.\-\d]+$/.test(String(c));
+        const out = new Array(items.length).fill('');
+        let any = false;
+        let itemIdx = 0;
+        (rawSheets || []).forEach((sh) => {
+          let heading = '';
+          (sh.rows || []).forEach((cells) => {
+            if (itemIdx >= items.length) return;
+            const vals = (cells || []).map((c) => String(c ?? '').trim()).filter(Boolean);
+            if (!vals.length) return;
+            const nums = vals.filter(isNum).map((v) => Math.round(parseFloat(v.replace(/[^0-9.\-]/g, '')) * 100) / 100);
+            const text = vals.filter((v) => !isNum(v));
+            if (nums.length === 0 && text.length && text.join(' ').length > 3 && text.length <= 2) {
+              const t = voNormHeading(text.length === 2 && text[0].length <= 3 ? text[1] : text.join(' '));
+              if (MAJOR.test(t) && t.length <= 160) { heading = /preliminar/i.test(t) ? 'PRELIMINARIES' : t; any = true; }
+              return;
+            }
+            const it = items[itemIdx];
+            const amt = Math.round((Number(it.amount) || 0) * 100) / 100;
+            if (nums.includes(amt)) { out[itemIdx] = heading; itemIdx += 1; }
+          });
+        });
+        // lines the walk could not place take the heading of the nearest line above (or the parser's own)
+        let last = '';
+        for (let i = 0; i < out.length; i++) { if (out[i]) last = out[i]; else out[i] = last; }
+        return any ? out : null;
+      }
       async function voLinesFromFile(file) {
         const parsed = await parseBqFile(file);
         const rows = (parsed.items || []).filter((i) => i.poolCategory !== 'CONTINGENCY');
+        const heads = voHeadingsByItem(parsed.rawSheets, rows);
         let n = 0;
         return rows.map((i) => {
           n += 1;
@@ -8000,9 +8034,9 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             qty,
             rate,
             amount,
-            // Group exactly as the BQ is laid out: one heading per bill (Preliminaries once; each Hurricane MELISSA area once),
-            // lines in file order. Inner words such as "Walls" or "Ceiling" are not made into headings.
-            package: voNormHeading(i.billSection || i.areaHeading || ''),
+            // One heading per bill as the file shows it (Preliminaries once; each Hurricane MELISSA area once), lines in
+            // file order. Inner words such as "Walls" or "Ceiling" are not made into headings.
+            package: (heads && heads[n - 1]) || voNormHeading(i.billSection || i.areaHeading || ''),
             trade: '',
             laborCost: 0, materialCost: 0, plantCost: 0,
             adjQty: 0, prevQty: 0, presentQty: 0,
@@ -13606,7 +13640,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-d';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-e';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
