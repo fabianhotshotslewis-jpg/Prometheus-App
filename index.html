@@ -238,6 +238,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
 
     <!-- File inputs for full BQ import and targeted Rev delta upload -->
     <input type="file" id="bqImportFileInput" accept=".xlsx,.xls,.csv,.pdf,.txt" class="hidden" />
+    <input type="file" id="bqHeadingsFileInput" accept=".xlsx,.xls,.csv,.pdf,.txt" class="hidden" />
     <input type="file" id="bqRevisionFileInput" accept=".xlsx,.xls,.csv,.pdf,.txt" class="hidden" />
     <input type="file" id="m2ClaimFileInput" accept=".xlsx,.xls,.csv,.pdf,.txt" class="hidden" />
 
@@ -7404,6 +7405,10 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 <button type="button" id="openBqImportBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-cyan-500/50 text-cyan-300 text-xs font-bold cursor-pointer">
                   📥 Upload BQ (.xlsx / .csv / .pdf)
                 </button>
+
+                <button type="button" id="openBqHeadingsBtn" title="Reads the same BQ file again and only adds the Substructure / Superstructure headings to the items already loaded. Nothing else changes." class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-400/60 text-amber-300 text-xs font-bold cursor-pointer">
+                  🏷 Add Sub/Superstructure headings from BQ file
+                </button>
               </div>
 
               <div class="flex flex-wrap items-center gap-1.5">
@@ -13904,7 +13909,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyReadOnlyRoleGuard() {
         // The BQ / revision / claim upload pickers live outside the page body; only PM screens use them.
         const lockedRole = RO_ROLES.includes(state.security.currentRole);
-        ['bqImportFileInput', 'bqRevisionFileInput', 'm2ClaimFileInput'].forEach((id) => {
+        ['bqImportFileInput', 'bqHeadingsFileInput', 'bqRevisionFileInput', 'm2ClaimFileInput'].forEach((id) => {
           const f = document.getElementById(id);
           if (f) f.disabled = lockedRole;
         });
@@ -13953,7 +13958,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-k';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-l';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
@@ -14757,6 +14762,39 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
               notify(targetLock ? '🔒 BQ Baseline Locked' : '🔓 BQ Baseline Unlocked');
             }
           });
+        });
+
+        // Add structure headings to the BQ already loaded (no re-import, no loss of progress).
+        document.getElementById('openBqHeadingsBtn')?.addEventListener('click', () => {
+          document.getElementById('bqHeadingsFileInput')?.click();
+        });
+        document.getElementById('bqHeadingsFileInput')?.addEventListener('change', async (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          e.target.value = '';
+          const parsed = await parseBqFile(file);
+          const rows = (parsed && parsed.items) || [];
+          const project = getCurrentProject();
+          const keyOf = (i) => `${String(i.itemCode || '').trim().toUpperCase()}|${String(i.description || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 40)}|${Math.round(Number(i.amount) || 0)}`;
+          const pool = new Map();
+          rows.forEach((r) => { const k = keyOf(r); if (!pool.has(k)) pool.set(k, []); pool.get(k).push(r); });
+          let matched = 0; let total = 0;
+          (project.bqItems || []).forEach((it) => {
+            if (it.isOmitted) return;
+            total += 1;
+            const q = pool.get(keyOf(it));
+            const src = q && q.length ? q.shift() : null;
+            if (src) {
+              it.structureHeading = src.structureHeading || '';
+              it.structurePart = src.structurePart || '';
+              it.partName = src.partName || '';
+              matched += 1;
+            }
+          });
+          ensureModule2ProjectData(project);
+          persistState();
+          notify(`🏷 Headings added to ${matched} of ${total} BQ lines${matched < total ? ' — the rest did not match this file' : ''}`);
+          renderApp();
         });
 
         // Full BQ Import (.xlsx / .xls / .csv / .pdf)
