@@ -14,6 +14,10 @@ function createWindow() {
   Menu.setApplicationMenu(null);
   win.maximize();
   win.loadFile(path.join(__dirname, 'app', 'index.html'));
+  // Windows/Electron quirk: after a native confirm()/alert() (e.g. Import backup) text boxes can stay
+  // unclickable until the window loses and regains focus. Nudge focus after every load and after dialogs.
+  const nudge = () => { if (!win || win.isDestroyed()) return; win.blur(); win.focus(); win.webContents.focus(); };
+  win.webContents.on('did-finish-load', () => { nudge(); setTimeout(nudge, 300); });
   // Web links open in the normal browser; blank pop-ups (print / report windows) stay inside the app
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) { shell.openExternal(url); return { action: 'deny' }; }

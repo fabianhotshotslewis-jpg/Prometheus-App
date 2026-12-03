@@ -1272,6 +1272,9 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         deletedProjectIds: Array.isArray(savedSnapshot?.deletedProjectIds) ? savedSnapshot.deletedProjectIds : [],
         voCreateModal: false,
         voInspectModalId: null,
+        voUploadPreview: null,
+        voUploadTargetId: null,
+        voBreakdownModalId: null,
         psOrderModal: false,
         module4SubTab: 'site_diary',
         m4DiaryModal: false,
@@ -7698,6 +7701,234 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       // =========================================================================
       // MODULE 3 UI RENDERING: VARIATIONS, RATE BENCHMARKING & SHADOW BUDGET
       // =========================================================================
+      // =========================================================================
+      // VARIATION ORDER BREAKDOWN: contractor's priced file -> VO lines + claim-style valuation
+      // (modelled on the "Variations" sheet of the monthly claim: VO qty/amount, Revised, Works
+      //  Previous / Present / To Date, Amount This Period / To Date / Balance, Collection pages)
+      // =========================================================================
+      function voNormHeading(t) {
+        return String(t || '').replace(/\(\s*cont'?d\.?\s*\)/gi, '').replace(/\s+/g, ' ').replace(/[:\s]+$/, '').trim();
+      }
+      function voRound2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+      function voLineCalc(l) {
+        const q = Number(l.qty) || 0, r = Number(l.rate) || 0;
+        const adj = Number(l.adjQty) || 0, prev = Number(l.prevQty) || 0, pres = Number(l.presentQty) || 0;
+        const revQty = q + adj, totalQty = prev + pres;
+        return {
+          voAmt: voRound2(Number(l.amount) || q * r),
+          revQty,
+          revAmt: voRound2(revQty * r),
+          totalQty,
+          period: voRound2(pres * r),
+          toDate: voRound2(totalQty * r),
+          balance: voRound2(revQty * r - totalQty * r),
+          over: totalQty > revQty + 1e-9
+        };
+      }
+      function voGroupLines(lines) {
+        const groups = [];
+        (lines || []).forEach((l) => {
+          const pkg = l.package || 'General';
+          const trade = l.trade || '';
+          let g = groups.find((x) => x.pkg === pkg);
+          if (!g) { g = { pkg, trades: [] }; groups.push(g); }
+          let t = g.trades.find((x) => x.trade === trade);
+          if (!t) { t = { trade, lines: [] }; g.trades.push(t); }
+          t.lines.push(l);
+        });
+        return groups;
+      }
+      function voTotals(vo) {
+        const tot = { voAmt: 0, revAmt: 0, period: 0, toDate: 0, balance: 0 };
+        (vo.items || []).forEach((l) => {
+          const c = voLineCalc(l);
+          tot.voAmt += c.voAmt; tot.revAmt += c.revAmt; tot.period += c.period; tot.toDate += c.toDate; tot.balance += c.balance;
+        });
+        Object.keys(tot).forEach((k) => { tot[k] = voRound2(tot[k]); });
+        return tot;
+      }
+      function voNetFromLines(vo, lines) {
+        const sum = voRound2((lines || []).reduce((t, l) => t + (Number(l.amount) || 0), 0));
+        if (vo.voType === 'OMIT') return -Math.abs(sum);
+        if (vo.voType === 'SUB') return voRound2(sum - (Number(vo.omittedAmount) || 0));
+        return sum;
+      }
+      async function voLinesFromFile(file) {
+        const parsed = await parseBqFile(file);
+        const rows = (parsed.items || []).filter((i) => i.poolCategory !== 'CONTINGENCY');
+        let n = 0;
+        return rows.map((i) => {
+          n += 1;
+          const qty = Number(i.contractQty) || 0, rate = Number(i.rate) || 0;
+          const amount = Number(i.amount) || voRound2(qty * rate);
+          return {
+            id: `voi-${Date.now()}-${n}`,
+            itemRef: String(i.itemCode || n),
+            description: i.description,
+            unit: i.unit || '',
+            qty,
+            rate,
+            amount,
+            package: voNormHeading(i.areaHeading || i.billSection || ''),
+            trade: voNormHeading(i.subHeading || ''),
+            laborCost: 0, materialCost: 0, plantCost: 0,
+            adjQty: 0, prevQty: 0, presentQty: 0,
+            arithmeticOk: qty > 0 && rate > 0 ? Math.abs(qty * rate - amount) <= 1 : true
+          };
+        });
+      }
+
+      function renderVoUploadPreviewModal(project) {
+        const pv = state.voUploadPreview;
+        if (!pv) return '';
+        const vo = (project.variationOrders || []).find((v) => v.id === pv.voId);
+        if (!vo) return '';
+        const groups = voGroupLines(pv.lines);
+        const total = voRound2(pv.lines.reduce((t, l) => t + (Number(l.amount) || 0), 0));
+        const bad = pv.lines.filter((l) => !l.arithmeticOk).length;
+        const audits = pv.lines.map((l) => benchmarkVoLineAgainstBq(project, l));
+        const match = audits.filter((a) => a.rateClass === 'CONTRACT_RATE_MATCH').length;
+        const prorata = audits.filter((a) => a.rateClass === 'PRO_RATA_DERIVED').length;
+        const fresh = pv.lines.length - match - prorata;
+        const infl = audits.filter((a) => a.rateInflationFlag).length;
+        const dbl = audits.filter((a) => a.doubleBillingWarning).length;
+        return `
+          <div class="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+            <div class="prom-card max-w-4xl w-full p-5 border-violet-400/60 flex flex-col gap-3 my-auto">
+              <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                <span class="text-xs font-black uppercase text-violet-300">⬆ Contractor breakdown read from "${escapeHTML(pv.fileName)}" → ${escapeHTML(vo.voNumber)}</span>
+                <button type="button" data-vo-upload-cancel class="text-slate-400 hover:text-white text-sm font-bold cursor-pointer">✕</button>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                <div class="prom-subcard p-2.5"><div class="text-[10px] uppercase text-slate-400 font-bold">Lines read</div><div class="font-mono-num font-black text-white text-sm">${pv.lines.length}</div></div>
+                <div class="prom-subcard p-2.5"><div class="text-[10px] uppercase text-slate-400 font-bold">Breakdown total</div><div class="font-mono-num font-black text-emerald-300 text-sm">${formatJMD(total)}</div></div>
+                <div class="prom-subcard p-2.5"><div class="text-[10px] uppercase text-slate-400 font-bold">VO currently shows</div><div class="font-mono-num font-black text-slate-200 text-sm">${formatJMD(vo.netAmount)}</div></div>
+                <div class="prom-subcard p-2.5"><div class="text-[10px] uppercase text-slate-400 font-bold">Arithmetic check</div><div class="font-mono-num font-black text-sm ${bad ? 'text-rose-300' : 'text-emerald-300'}">${bad ? bad + ' line(s) qty × rate ≠ amount' : 'All lines add up'}</div></div>
+              </div>
+              <div class="text-[11px] text-slate-300 flex flex-wrap gap-2">
+                <span class="px-2 py-0.5 rounded border border-emerald-400/40 bg-emerald-500/15 text-emerald-300 font-bold">${match} at BQ rate</span>
+                <span class="px-2 py-0.5 rounded border border-cyan-400/40 bg-cyan-500/15 text-cyan-300 font-bold">${prorata} pro-rata from BQ</span>
+                <span class="px-2 py-0.5 rounded border border-amber-400/40 bg-amber-500/15 text-amber-300 font-bold">${fresh} new / unpriced in BQ</span>
+                ${infl ? `<span class="px-2 py-0.5 rounded border border-rose-400/50 bg-rose-500/20 text-rose-300 font-bold">⚠️ ${infl} rate(s) above BQ</span>` : ''}
+                ${dbl ? `<span class="px-2 py-0.5 rounded border border-rose-400/50 bg-rose-500/20 text-rose-300 font-bold">⚠️ ${dbl} possible double-billing</span>` : ''}
+              </div>
+              <div class="max-h-72 overflow-y-auto border border-slate-800 rounded-lg">
+                <table class="w-full text-left border-collapse text-[11px]">
+                  <thead class="sticky top-0 bg-slate-950"><tr class="text-[10px] uppercase text-slate-400 font-bold border-b border-slate-800">
+                    <th class="py-1.5 px-2">Ref</th><th class="py-1.5 px-2">Description</th><th class="py-1.5 px-2 text-right">Qty</th><th class="py-1.5 px-2">Unit</th><th class="py-1.5 px-2 text-right">Rate</th><th class="py-1.5 px-2 text-right">Amount</th></tr></thead>
+                  <tbody class="font-mono-num">
+                    ${groups.map((g) => `
+                      <tr class="bg-slate-900"><td colspan="6" class="py-1.5 px-2 font-sans font-black text-amber-300 uppercase">${escapeHTML(g.pkg)}</td></tr>
+                      ${g.trades.map((t) => `
+                        ${t.trade ? `<tr><td colspan="6" class="py-1 px-2 font-sans font-bold text-cyan-300">${escapeHTML(t.trade)}</td></tr>` : ''}
+                        ${t.lines.map((l) => `<tr class="border-b border-slate-800/60 ${l.arithmeticOk ? '' : 'bg-rose-950/30'}">
+                          <td class="py-1 px-2 text-slate-400">${escapeHTML(l.itemRef)}</td>
+                          <td class="py-1 px-2 font-sans text-slate-100">${escapeHTML(l.description)}</td>
+                          <td class="py-1 px-2 text-right">${l.qty}</td><td class="py-1 px-2">${escapeHTML(l.unit)}</td>
+                          <td class="py-1 px-2 text-right">${formatJMD(l.rate)}</td><td class="py-1 px-2 text-right font-bold text-white">${formatJMD(l.amount)}</td></tr>`).join('')}
+                        <tr><td colspan="5" class="py-1 px-2 text-right font-sans text-[10px] uppercase text-slate-400">Carried to collection</td><td class="py-1 px-2 text-right text-emerald-300 font-black">${formatJMD(voRound2(t.lines.reduce((x, l) => x + (Number(l.amount) || 0), 0)))}</td></tr>`).join('')}
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+              <div class="text-[11px] text-slate-400">Confirming replaces the lines currently on ${escapeHTML(vo.voNumber)} (${(vo.items || []).length}) with these ${pv.lines.length} lines, updates the net value to ${formatJMD(voNetFromLines(vo, pv.lines))} and logs the contractor as having priced it. Nothing is approved until you approve the VO.</div>
+              <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+                <button type="button" data-vo-upload-cancel class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 font-bold cursor-pointer">Cancel</button>
+                <button type="button" id="voUploadConfirmBtn" class="px-4 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 text-slate-950 font-black uppercase cursor-pointer">Populate ${escapeHTML(vo.voNumber)}</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderVoBreakdownModal(project) {
+        const vo = (project.variationOrders || []).find((v) => v.id === state.voBreakdownModalId);
+        if (!vo) return '';
+        const lines = vo.items || [];
+        const canEdit = !RO_ROLES.includes(state.security.currentRole);
+        const valuationOpen = vo.status === 'APPROVED_LOCKED';
+        const editable = canEdit && valuationOpen;
+        const groups = voGroupLines(lines);
+        const tot = voTotals(vo);
+        const num = (v) => (Number(v) ? v : 0);
+        const cell = 'py-1 px-2 text-right';
+        const row = (l) => {
+          const c = voLineCalc(l);
+          const inp = (field, val) =>
+            editable
+              ? `<input type="number" step="any" min="0" data-vo-field="${field}" data-vo-id="${vo.id}" data-vo-line="${l.id}" value="${num(val)}" class="w-20 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-right text-white font-mono-num" />`
+              : `${num(val)}`;
+          return `<tr class="border-b border-slate-800/60 ${c.over ? 'bg-rose-950/30' : ''}">
+            <td class="py-1 px-2 text-slate-400">${escapeHTML(l.itemRef || '')}</td>
+            <td class="py-1 px-2 font-sans text-slate-100 min-w-[220px]">${escapeHTML(l.description)}</td>
+            <td class="${cell}">${l.qty}</td><td class="py-1 px-2">${escapeHTML(l.unit)}</td>
+            <td class="${cell}">${formatJMD(l.rate)}</td><td class="${cell} font-bold text-white">${formatJMD(c.voAmt)}</td>
+            <td class="${cell}">${inp('adjQty', l.adjQty)}</td>
+            <td class="${cell}">${c.revQty}</td><td class="${cell}">${formatJMD(c.revAmt)}</td>
+            <td class="${cell}">${num(l.prevQty)}</td>
+            <td class="${cell}">${inp('presentQty', l.presentQty)}</td>
+            <td class="${cell} ${c.over ? 'text-rose-300 font-black' : ''}">${c.totalQty}${c.over ? ' ⚠️' : ''}</td>
+            <td class="${cell}">${formatJMD(c.period)}</td><td class="${cell}">${formatJMD(c.toDate)}</td>
+            <td class="${cell} ${c.balance < 0 ? 'text-rose-300' : 'text-emerald-300'}">${formatJMD(c.balance)}</td></tr>`;
+        };
+        return `
+          <div class="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-start justify-center p-3 overflow-y-auto">
+            <div class="prom-card w-full max-w-[1400px] p-5 border-violet-400/60 flex flex-col gap-3 my-4">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                <span class="text-xs font-black uppercase text-violet-300">📊 ${escapeHTML(vo.voNumber)} — Breakdown & Valuation: ${escapeHTML(vo.title)}</span>
+                <div class="flex items-center gap-2">
+                  <button type="button" id="voBreakdownExportBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-[11px] font-black uppercase cursor-pointer" data-ro-allow>⬇ Excel</button>
+                  ${editable ? `<button type="button" id="voRollPeriodBtn" class="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black uppercase cursor-pointer">Close period (present → previous)</button>` : ''}
+                  <button type="button" id="closeVoBreakdownBtn" class="text-slate-400 hover:text-white text-sm font-bold cursor-pointer" data-ro-allow>✕</button>
+                </div>
+              </div>
+              ${
+                !valuationOpen
+                  ? `<div class="rounded-lg border border-amber-400/40 bg-amber-950/20 text-amber-200 text-[11px] font-bold px-3 py-2">Valuation columns open once this variation is approved. Until then this is the contractor's priced breakdown for review.</div>`
+                  : ''
+              }
+              ${
+                lines.length === 0
+                  ? `<div class="text-xs text-slate-400 py-6 text-center">No breakdown lines yet — use <strong>Upload contractor breakdown</strong> on the variation card.</div>`
+                  : `
+              <div class="overflow-auto max-h-[70vh] border border-slate-800 rounded-lg">
+                <table class="w-full text-left border-collapse text-[11px]">
+                  <thead class="sticky top-0 bg-slate-950 z-10">
+                    <tr class="text-[9px] uppercase text-slate-500 font-bold"><th colspan="6" class="py-1 px-2">Variation order</th><th colspan="3" class="py-1 px-2 text-center">Revised</th><th colspan="3" class="py-1 px-2 text-center">Works</th><th colspan="3" class="py-1 px-2 text-center">Amount (JMD)</th></tr>
+                    <tr class="text-[10px] uppercase text-slate-400 font-bold border-b border-slate-800">
+                      <th class="py-1.5 px-2">Item</th><th class="py-1.5 px-2">Description</th><th class="py-1.5 px-2 text-right">Qty</th><th class="py-1.5 px-2">Unit</th><th class="py-1.5 px-2 text-right">Rate</th><th class="py-1.5 px-2 text-right">Amount</th>
+                      <th class="py-1.5 px-2 text-right">Qty adj (+/−)</th><th class="py-1.5 px-2 text-right">Quant</th><th class="py-1.5 px-2 text-right">Amount</th>
+                      <th class="py-1.5 px-2 text-right">Previous</th><th class="py-1.5 px-2 text-right">Present</th><th class="py-1.5 px-2 text-right">Total to date</th>
+                      <th class="py-1.5 px-2 text-right">This period</th><th class="py-1.5 px-2 text-right">To date</th><th class="py-1.5 px-2 text-right">Balance</th></tr>
+                  </thead>
+                  <tbody class="font-mono-num">
+                    ${groups.map((g) => `
+                      <tr class="bg-slate-900"><td colspan="15" class="py-1.5 px-2 font-sans font-black text-amber-300 uppercase">${escapeHTML(g.pkg)}</td></tr>
+                      ${g.trades.map((t) => {
+                        const sub = voTotals({ items: t.lines });
+                        return `${t.trade ? `<tr><td colspan="15" class="py-1 px-2 font-sans font-bold text-cyan-300">${escapeHTML(t.trade)}</td></tr>` : ''}
+                          ${t.lines.map(row).join('')}
+                          <tr class="bg-slate-950/60 text-[10px]"><td colspan="5" class="py-1 px-2 text-right font-sans uppercase text-slate-400">Carried to collection</td>
+                            <td class="${cell} font-black text-white">${formatJMD(sub.voAmt)}</td><td></td><td></td><td class="${cell} font-black">${formatJMD(sub.revAmt)}</td><td></td><td></td><td></td>
+                            <td class="${cell} font-black">${formatJMD(sub.period)}</td><td class="${cell} font-black">${formatJMD(sub.toDate)}</td><td class="${cell} font-black">${formatJMD(sub.balance)}</td></tr>`;
+                      }).join('')}`).join('')}
+                  </tbody>
+                </table>
+              </div>
+              <div class="prom-subcard p-3">
+                <div class="text-[10px] font-black uppercase text-slate-400 mb-1.5">Collection</div>
+                <table class="w-full text-[11px] font-mono-num"><tbody>
+                  ${groups.map((g) => { const t = voTotals({ items: g.trades.flatMap((x) => x.lines) }); return `<tr class="border-b border-slate-800/60"><td class="py-1 px-2 font-sans text-slate-200">${escapeHTML(g.pkg)}</td><td class="${cell}">${formatJMD(t.voAmt)}</td><td class="${cell}">${formatJMD(t.toDate)}</td><td class="${cell}">${formatJMD(t.balance)}</td></tr>`; }).join('')}
+                  <tr><td class="py-1.5 px-2 font-sans font-black uppercase text-white">Carried to cover sheet</td><td class="${cell} font-black text-emerald-300">${formatJMD(tot.voAmt)}</td><td class="${cell} font-black text-emerald-300">${formatJMD(tot.toDate)}</td><td class="${cell} font-black ${tot.balance < 0 ? 'text-rose-300' : 'text-emerald-300'}">${formatJMD(tot.balance)}</td></tr>
+                  <tr class="text-[10px] text-slate-500 font-sans"><td></td><td class="${cell}">Variation order</td><td class="${cell}">Valued to date</td><td class="${cell}">Balance</td></tr>
+                </tbody></table>
+              </div>`
+              }
+            </div>
+          </div>
+        `;
+      }
+
       function renderModule3VariationsTab(project) {
         const c = project.computed;
         const m3 = computeModule3Summary(project);
@@ -7998,6 +8229,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 : `
                   <!-- Variation Orders Register -->
                   <div class="flex flex-col gap-2.5">
+                    <input type="file" id="voBreakdownFileInput" accept=".xlsx,.xls,.csv,.pdf" class="hidden" />
                     ${
                       vos.length === 0
                         ? `<div class="prom-card p-8 text-center text-xs text-slate-400">
@@ -8087,6 +8319,16 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                                           ? `<button type="button" data-advance-vo-id="${vo.id}" data-next-vo-status="CONTRACTOR_PRICED" class="px-2.5 py-1 rounded bg-violet-500/20 border border-violet-400/50 text-[10px] font-bold text-violet-200 cursor-pointer">
                                               → Log Contractor Priced
                                             </button>`
+                                          : ''
+                                      }
+                                      ${
+                                        vo.status !== 'APPROVED_LOCKED' && vo.status !== 'REJECTED'
+                                          ? `<button type="button" data-vo-upload-id="${vo.id}" class="px-2.5 py-1 rounded bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/50 text-[11px] font-bold text-violet-200 cursor-pointer">⬆ Upload contractor breakdown</button>`
+                                          : ''
+                                      }
+                                      ${
+                                        (vo.items || []).length > 0
+                                          ? `<button type="button" data-vo-breakdown-id="${vo.id}" class="px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-200 cursor-pointer">📊 Breakdown &amp; valuation (${(vo.items || []).length})</button>`
                                           : ''
                                       }
                                       ${
@@ -13060,7 +13302,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       const RO_ROLES = ['QS', 'ENGINEER', 'PROCUREMENT'];
       const RO_TABS = ['bq_baseline', 'pre_audit', 'revisions', 'audit_trail', 'module2_claims', 'module3_variations'];
       const RO_ALLOW =
-        '[data-ro-allow], [data-bq-subtab], [data-bq-heading-tab], [data-m2-subtab], [data-m3-subtab], [data-m2-ipc-sheet], [data-m2-flag-open], [data-inspect-vo-id], #bqPoolFilterSelect, #bqFilterTextInput, #m2ToggleFullBqBtn, #toggleFinancialSummaryBtn, [id*="export"], [id*="print"], aside, aside *, #roViewOnlyBanner';
+        '[data-ro-allow], [data-bq-subtab], [data-bq-heading-tab], [data-m2-subtab], [data-m3-subtab], [data-m2-ipc-sheet], [data-m2-flag-open], [data-inspect-vo-id], [data-vo-breakdown-id], #bqPoolFilterSelect, #bqFilterTextInput, #m2ToggleFullBqBtn, #toggleFinancialSummaryBtn, [id*="export"], [id*="print"], aside, aside *, #roViewOnlyBanner';
       const RO_KEEP_VISIBLE = '[data-cycle-category]';
       function applyReadOnlyRoleGuard() {
         // The BQ / revision / claim upload pickers live outside the page body; only PM screens use them.
@@ -13414,6 +13656,8 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           ${renderDeleteProjectModal()}
           ${renderVoCreateModal(project)}
           ${renderVoInspectModal(project)}
+          ${renderVoUploadPreviewModal(project)}
+          ${renderVoBreakdownModal(project)}
           ${renderPsOrderModal(project)}
           ${renderM2Modals(project)}
           ${renderM4Modals(project)}
@@ -14585,6 +14829,119 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           state.voCreateModal = false;
           persistState();
           notify(`📝 Created Draft ${voNumber} (${fundingSource.replace(/_/g, ' ')}) — ready to Approve or Reject`);
+        });
+
+        // Contractor VO breakdown: upload -> preview -> populate
+        document.querySelectorAll('[data-vo-upload-id]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.voUploadTargetId = btn.getAttribute('data-vo-upload-id');
+            document.getElementById('voBreakdownFileInput')?.click();
+          });
+        });
+        document.getElementById('voBreakdownFileInput')?.addEventListener('change', async (e) => {
+          const file = e.target.files && e.target.files[0];
+          e.target.value = '';
+          if (!file || !state.voUploadTargetId) return;
+          notify('Reading ' + file.name + '…');
+          try {
+            const lines = await voLinesFromFile(file);
+            if (lines.length === 0) { notify('⚠️ No priced lines found in "' + file.name + '".'); return; }
+            state.voUploadPreview = { voId: state.voUploadTargetId, fileName: file.name, lines };
+            renderApp();
+          } catch (err) {
+            notify('⚠️ Could not read "' + file.name + '": ' + (err && err.message ? err.message : err));
+          }
+        });
+        document.querySelectorAll('[data-vo-upload-cancel]').forEach((b) =>
+          b.addEventListener('click', () => { state.voUploadPreview = null; renderApp(); })
+        );
+        document.getElementById('voUploadConfirmBtn')?.addEventListener('click', () => {
+          const pv = state.voUploadPreview;
+          const project = getCurrentProject();
+          const vo = pv && (project.variationOrders || []).find((v) => v.id === pv.voId);
+          if (!vo) return;
+          const oldNet = vo.netAmount;
+          vo.items = pv.lines;
+          vo.netAmount = voNetFromLines(vo, pv.lines);
+          if (vo.status === 'PMI_DRAFT') vo.status = 'CONTRACTOR_PRICED';
+          vo.contractorFile = { name: pv.fileName, uploadedAt: new Date().toISOString(), lineCount: pv.lines.length };
+          appendImmutableAuditEntry(project, {
+            projectSection: 'Module 3 / Variations',
+            fieldChanged: vo.voNumber + ' contractor breakdown',
+            oldValue: formatJMD(oldNet),
+            newValue: formatJMD(vo.netAmount) + ' (' + pv.lines.length + ' lines from ' + pv.fileName + ')',
+            reasonNote: 'Contractor VO breakdown uploaded.'
+          });
+          state.voUploadPreview = null;
+          persistState();
+          notify('✅ ' + vo.voNumber + ' populated: ' + pv.lines.length + ' lines, ' + formatJMD(vo.netAmount));
+          renderApp();
+        });
+        document.querySelectorAll('[data-vo-breakdown-id]').forEach((btn) => {
+          btn.addEventListener('click', () => { state.voBreakdownModalId = btn.getAttribute('data-vo-breakdown-id'); renderApp(); });
+        });
+        document.getElementById('closeVoBreakdownBtn')?.addEventListener('click', () => { state.voBreakdownModalId = null; renderApp(); });
+        document.querySelectorAll('[data-vo-field]').forEach((inp) => {
+          inp.addEventListener('change', () => {
+            const project = getCurrentProject();
+            const vo = (project.variationOrders || []).find((v) => v.id === inp.getAttribute('data-vo-id'));
+            const line = vo && (vo.items || []).find((l) => l.id === inp.getAttribute('data-vo-line'));
+            if (!line || vo.status !== 'APPROVED_LOCKED') return;
+            const field = inp.getAttribute('data-vo-field');
+            const val = Number(inp.value);
+            line[field] = Number.isFinite(val) ? val : 0;
+            if (field === 'presentQty') {
+              const c = voLineCalc(line);
+              if (c.over) notify('⚠️ Valued quantity is more than the revised quantity on this line.');
+            }
+            persistState();
+            renderApp();
+          });
+        });
+        document.getElementById('voRollPeriodBtn')?.addEventListener('click', () => {
+          const project = getCurrentProject();
+          const vo = (project.variationOrders || []).find((v) => v.id === state.voBreakdownModalId);
+          if (!vo || !window.confirm('Close this valuation period? Present quantities move into Previous and reset to zero.')) return;
+          const before = voTotals(vo).toDate;
+          (vo.items || []).forEach((l) => { l.prevQty = (Number(l.prevQty) || 0) + (Number(l.presentQty) || 0); l.presentQty = 0; });
+          appendImmutableAuditEntry(project, {
+            projectSection: 'Module 3 / Variations',
+            fieldChanged: vo.voNumber + ' valuation period closed',
+            oldValue: formatJMD(before),
+            newValue: formatJMD(voTotals(vo).toDate),
+            reasonNote: 'Valuation period closed.'
+          });
+          persistState();
+          renderApp();
+        });
+        document.getElementById('voBreakdownExportBtn')?.addEventListener('click', () => {
+          const project = getCurrentProject();
+          const vo = (project.variationOrders || []).find((v) => v.id === state.voBreakdownModalId);
+          if (!vo || typeof XLSX === 'undefined') { notify('Excel export is not available here.'); return; }
+          const aoa = [
+            [project.name + ' — ' + vo.voNumber + ': ' + vo.title],
+            [],
+            ['Item', 'Description', 'Quant', 'Unit', 'Rate', 'Amount ($)', 'Qty adj', 'Revised Quant', 'Revised Amount', 'Works Previous', 'Works Present', 'Total Work To Date', 'Amount This Period', 'Amount To Date', 'Balance']
+          ];
+          voGroupLines(vo.items).forEach((g) => {
+            aoa.push([], ['', g.pkg.toUpperCase()]);
+            g.trades.forEach((t) => {
+              if (t.trade) aoa.push(['', t.trade]);
+              t.lines.forEach((l) => {
+                const c = voLineCalc(l);
+                aoa.push([l.itemRef, l.description, l.qty, l.unit, l.rate, c.voAmt, Number(l.adjQty) || 0, c.revQty, c.revAmt, Number(l.prevQty) || 0, Number(l.presentQty) || 0, c.totalQty, c.period, c.toDate, c.balance]);
+              });
+              const sub = voTotals({ items: t.lines });
+              aoa.push(['', 'CARRIED TO COLLECTION', '', '', '', sub.voAmt, '', '', sub.revAmt, '', '', '', sub.period, sub.toDate, sub.balance]);
+            });
+          });
+          const tot = voTotals(vo);
+          aoa.push([], ['', 'CARRIED TO COVER SHEET', '', '', '', tot.voAmt, '', '', tot.revAmt, '', '', '', tot.period, tot.toDate, tot.balance]);
+          const wb = XLSX.utils.book_new();
+          const ws = XLSX.utils.aoa_to_sheet(aoa);
+          ws['!cols'] = [{ wch: 8 }, { wch: 60 }, { wch: 9 }, { wch: 7 }, { wch: 12 }, { wch: 14 }, { wch: 9 }, { wch: 11 }, { wch: 14 }, { wch: 11 }, { wch: 11 }, { wch: 12 }, { wch: 14 }, { wch: 14 }, { wch: 14 }];
+          XLSX.utils.book_append_sheet(wb, ws, vo.voNumber.slice(0, 28));
+          XLSX.writeFile(wb, 'PROMETHEUS-' + vo.voNumber + '-breakdown.xlsx');
         });
 
         // Inspect VO Modal
