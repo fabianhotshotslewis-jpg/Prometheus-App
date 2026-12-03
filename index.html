@@ -8275,7 +8275,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                           <td class="py-1 px-2 font-sans text-slate-100">${escapeHTML(l.description)}</td>
                           <td class="py-1 px-2 text-right">${l.qty}</td><td class="py-1 px-2">${escapeHTML(l.unit)}</td>
                           <td class="py-1 px-2 text-right">${formatJMD(l.rate)}</td><td class="py-1 px-2 text-right font-bold text-white">${formatJMD(l.amount)}</td></tr>`).join('')}
-                        <tr><td colspan="5" class="py-1 px-2 text-right font-sans text-[10px] uppercase text-slate-400">Carried to collection</td><td class="py-1 px-2 text-right text-emerald-300 font-black">${formatJMD(voRound2(t.lines.reduce((x, l) => x + (Number(l.amount) || 0), 0)))}</td></tr>`).join('')}
+                        <tr><td colspan="5" class="py-1 px-2 text-right font-sans text-[10px] uppercase text-slate-400">Total for ${escapeHTML(g.pkg.length > 38 ? g.pkg.slice(0, 38) + "…" : g.pkg)}</td><td class="py-1 px-2 text-right text-emerald-300 font-black">${formatJMD(voRound2(t.lines.reduce((x, l) => x + (Number(l.amount) || 0), 0)))}</td></tr>`).join('')}
                     `).join('')}
                   </tbody>
                 </table>
@@ -8357,7 +8357,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                         const sub = voTotals({ items: t.lines });
                         return `${t.trade ? `<tr><td colspan="15" class="py-1 px-2 font-sans font-bold text-cyan-300">${escapeHTML(t.trade)}</td></tr>` : ''}
                           ${t.lines.map(row).join('')}
-                          <tr class="bg-slate-950/60 text-[10px]"><td colspan="5" class="py-1 px-2 text-right font-sans uppercase text-slate-400">Carried to collection</td>
+                          <tr class="bg-slate-950/60 text-[10px]"><td colspan="5" class="py-1 px-2 text-right font-sans uppercase text-slate-400">Total for ${escapeHTML(g.pkg.length > 38 ? g.pkg.slice(0, 38) + "…" : g.pkg)}</td>
                             <td class="${cell} font-black text-white">${formatJMD(sub.voAmt)}</td><td></td><td></td><td class="${cell} font-black">${formatJMD(sub.revAmt)}</td><td></td><td></td><td></td>
                             <td class="${cell} font-black">${formatJMD(sub.period)}</td><td class="${cell} font-black">${formatJMD(sub.toDate)}</td><td class="${cell} font-black">${formatJMD(sub.balance)}</td></tr>`;
                       }).join('')}`).join('')}
@@ -13820,7 +13820,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-f';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-g';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
