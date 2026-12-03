@@ -17,7 +17,7 @@
   "build": {
     "appId": "com.prometheus.controlplatform",
     "productName": "PROMETHEUS",
-    "files": ["main.js", "app/**/*"],
+    "files": ["main.js", "preload.js", "backup.js", "app/**/*"],
     "directories": { "output": "dist" },
     "win": {
       "icon": "app/icons/icon.ico",

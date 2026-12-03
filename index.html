@@ -4057,6 +4057,57 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         return state.projects.find((p) => p.id === state.activeProjectId) || state.projects[0];
       }
 
+      // ---- Backups: payload builder + desktop auto-backup scheduling ----
+      function buildBackupJson() {
+        const raw = localStorage.getItem(MODULE1_STORAGE_KEY);
+        if (!raw) return '';
+        return JSON.stringify({
+          format: 'prometheus-backup', version: 1, exportedAt: new Date().toISOString(),
+          storageKey: MODULE1_STORAGE_KEY, data: JSON.parse(raw),
+          cloudCode: (function () { try { return localStorage.getItem(CLOUD_CODE_KEY) || ''; } catch (e) { return ''; } })(),
+          roleUserName: (function () { try { return localStorage.getItem('prom_role_user_name') || ''; } catch (e) { return ''; } })()
+        });
+      }
+      let __autoBackupInfo = { folder: '', lastBackupAt: '', count: 0, keep: 30 };
+      let __autoBackupDirty = false, __autoBackupTimer = null, __autoBackupBusy = false;
+      async function refreshAutoBackupInfo() {
+        if (!window.promDesktop) return;
+        try { __autoBackupInfo = await window.promDesktop.getBackupInfo(); } catch (e) { /* ignore */ }
+      }
+      function sameLocalDay(iso) {
+        if (!iso) return false;
+        const a = new Date(iso), b = new Date();
+        return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+      }
+      async function runAutoBackup(force) {
+        if (!window.promDesktop || __autoBackupBusy) return null;
+        __autoBackupBusy = true;
+        try {
+          await refreshAutoBackupInfo();
+          if (!__autoBackupInfo.folder) return null;
+          if (!force && sameLocalDay(__autoBackupInfo.lastBackupAt)) return null;
+          const json = buildBackupJson();
+          if (!json) return null;
+          const w = await window.promDesktop.writeBackup(json);
+          if (w && w.ok) { __autoBackupDirty = false; await refreshAutoBackupInfo(); }
+          return w;
+        } catch (e) { return null; } finally { __autoBackupBusy = false; }
+      }
+      // first change of each day -> a dated backup (about a minute after you stop editing)
+      function scheduleAutoBackup() {
+        if (!window.promDesktop) return;
+        __autoBackupDirty = true;
+        if (__autoBackupTimer) clearTimeout(__autoBackupTimer);
+        __autoBackupTimer = setTimeout(() => { runAutoBackup(false); }, 60000);
+      }
+      // used by the desktop shell when the window is closed: save a final backup if anything changed
+      window.__promBackupOnClose = async function () {
+        if (!__autoBackupDirty) return 'unchanged';
+        const w = await runAutoBackup(true);
+        return w && w.ok ? 'saved' : 'skipped';
+      };
+      if (window.promDesktop) { refreshAutoBackupInfo().then(() => runAutoBackup(false)); }
+
       function persistState(opts) {
         let saved = true;
         try {
@@ -4085,6 +4136,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           saved = false;
         }
         if (!(opts && opts.skipCloud)) cloudPush(false);
+        if (saved) scheduleAutoBackup();
         return saved;
       }
 
@@ -7661,6 +7713,16 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 <button type="button" id="backupImportBtn" class="px-3 py-2 rounded-lg border border-sky-500/60 text-sky-200 hover:bg-sky-500/10 font-black text-xs uppercase cursor-pointer">Import backup file</button>
                 <input type="file" id="backupImportInput" accept=".json,application/json" class="hidden" />
               </div>
+              ${window.promDesktop ? `
+              <div class="mt-2 pt-2 border-t border-slate-800 flex flex-col gap-1.5">
+                <div class="text-[11px] font-bold uppercase text-emerald-300">Automatic backups <span class="text-slate-500 normal-case font-normal">(desktop app)</span></div>
+                <p class="text-[11px] text-slate-400">Saves a dated backup file (never overwritten) to a folder you choose — pick a folder inside <strong>Google Drive</strong> and Drive uploads each one automatically. One backup is made on your first change each day, plus one when you close the app. The newest ${__autoBackupInfo.keep || 30} are kept.</p>
+                <div class="text-[11px] ${__autoBackupInfo.folder ? 'text-emerald-200' : 'text-amber-300'} font-mono-num break-all">${__autoBackupInfo.folder ? 'Folder: ' + escapeHTML(__autoBackupInfo.folder) + ' · ' + __autoBackupInfo.count + ' backups' + (__autoBackupInfo.lastBackupAt ? ' · last: ' + escapeHTML(new Date(__autoBackupInfo.lastBackupAt).toLocaleString()) : '') : 'No backup folder chosen yet — automatic backups are OFF.'}</div>
+                <div class="flex flex-wrap gap-2">
+                  <button type="button" id="autoBackupChooseBtn" class="px-3 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase cursor-pointer">${__autoBackupInfo.folder ? 'Change folder' : 'Choose backup folder'}</button>
+                  ${__autoBackupInfo.folder ? '<button type="button" id="autoBackupNowBtn" class="px-3 py-2 rounded-lg border border-emerald-500/60 text-emerald-200 hover:bg-emerald-500/10 font-black text-xs uppercase cursor-pointer">Back up now</button>' : ''}
+                </div>
+              </div>` : ''}
             </div>
 
             ${(() => { const ac = getAiProviderConfig() || {}; return `
@@ -12518,15 +12580,9 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         // Backup export / import (carry all data to another computer or the installed app)
         document.getElementById('backupExportBtn')?.addEventListener('click', () => {
           try {
-            const raw = localStorage.getItem(MODULE1_STORAGE_KEY);
-            if (!raw) { notify('Nothing saved yet to back up.'); return; }
-            const payload = {
-              format: 'prometheus-backup', version: 1, exportedAt: new Date().toISOString(),
-              storageKey: MODULE1_STORAGE_KEY, data: JSON.parse(raw),
-              cloudCode: (function () { try { return localStorage.getItem(CLOUD_CODE_KEY) || ''; } catch (e) { return ''; } })(),
-              roleUserName: (function () { try { return localStorage.getItem('prom_role_user_name') || ''; } catch (e) { return ''; } })()
-            };
-            const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+            const json = buildBackupJson();
+            if (!json) { notify('Nothing saved yet to back up.'); return; }
+            const blob = new Blob([json], { type: 'application/json' });
             const a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
             a.download = 'prometheus-backup-' + new Date().toISOString().slice(0, 10) + '.json';
@@ -12534,6 +12590,24 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             setTimeout(() => URL.revokeObjectURL(a.href), 2000);
             notify('Backup file downloaded');
           } catch (err) { notify('⚠️ Backup failed: ' + (err && err.message ? err.message : err)); }
+        });
+        // Desktop app only: automatic dated backups into a chosen folder (e.g. inside Google Drive)
+        document.getElementById('autoBackupChooseBtn')?.addEventListener('click', async () => {
+          const r = await window.promDesktop.chooseBackupFolder();
+          if (r && r.ok) {
+            const w = await window.promDesktop.writeBackup(buildBackupJson() || '{}');
+            notify(w && w.ok ? '✅ Backup folder set — first backup saved: ' + w.file : '⚠️ Folder set, but the first backup failed: ' + (w && w.error));
+            await refreshAutoBackupInfo();
+            renderApp();
+          }
+        });
+        document.getElementById('autoBackupNowBtn')?.addEventListener('click', async () => {
+          const json = buildBackupJson();
+          if (!json) { notify('Nothing saved yet to back up.'); return; }
+          const w = await window.promDesktop.writeBackup(json);
+          notify(w && w.ok ? '✅ Backup saved: ' + w.file : '⚠️ Backup failed: ' + (w && w.error));
+          await refreshAutoBackupInfo();
+          renderApp();
         });
         document.getElementById('backupImportBtn')?.addEventListener('click', () => document.getElementById('backupImportInput')?.click());
         document.getElementById('backupImportInput')?.addEventListener('change', (e) => {
