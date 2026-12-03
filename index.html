@@ -4105,7 +4105,11 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         if (toastTimer) clearTimeout(toastTimer);
         toastTimer = setTimeout(() => {
           state.toast = '';
-          renderApp();
+          const ae = document.activeElement;
+          const typing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT');
+          const t = document.getElementById('promToast');
+          if (typing && t) t.remove(); // never rebuild the screen under someone who is typing
+          else renderApp();
         }, 4000);
         renderApp();
       }
@@ -4116,6 +4120,44 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
       // makes it feel like the field "won't let me type" or "jumps around" — the keystroke
       // after the first one lands on nothing. Call this right after a render that was
       // triggered by editing a specific input, to put the cursor straight back where it was.
+      // Percent entry boxes: plain text (no spinner), select-all on focus, ArrowUp/Down step by 5
+      // (Shift = 1), and the value is saved on Enter, on leaving the box, or half a second after
+      // the last keystroke. Nothing re-renders while a key is still being typed.
+      function clampPct(v) {
+        const n = Number(String(v).replace(/[^0-9.]/g, ''));
+        return Math.max(0, Math.min(100, Number.isFinite(n) ? Math.round(n * 100) / 100 : 0));
+      }
+      function bindPctInput(input, commit) {
+        let timer = null;
+        const run = () => {
+          if (timer) { clearTimeout(timer); timer = null; }
+          if (input.dataset.dirty !== '1') return;
+          input.dataset.dirty = '0';
+          input.value = String(clampPct(input.value));
+          commit();
+        };
+        input.addEventListener('focus', () => { try { input.select(); } catch (e) { /* ignore */ } });
+        input.addEventListener('input', () => {
+          input.dataset.dirty = '1';
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(run, 900);
+        });
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') { e.preventDefault(); run(); return; }
+          if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            e.preventDefault();
+            const step = e.shiftKey ? 1 : 5;
+            const cur = clampPct(input.value);
+            input.value = String(clampPct(cur + (e.key === 'ArrowUp' ? step : -step)));
+            input.dataset.dirty = '1';
+            try { input.select(); } catch (er) { /* ignore */ }
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(run, 900);
+          }
+        });
+        input.addEventListener('blur', run);
+      }
+
       function refocusInputByAttr(attrName, idValue) {
         if (!idValue) return;
         const els = document.querySelectorAll(`[${attrName}]`);
@@ -7297,7 +7339,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                                         ${
                                           isShadow
                                             ? `<span class="text-[10px] text-amber-300/80 font-semibold">Shadow Pool</span>`
-                                            : `<input type="number" data-pm-progress-input="${item.id}" min="0" max="100" step="1" value="${item.pmVerifiedPct}" class="w-16 bg-slate-950 border border-slate-700 focus:border-emerald-400 rounded px-1.5 py-0.5 text-right font-mono-num text-xs font-bold text-emerald-300 outline-none" />`
+                                            : `<input type="text" inputmode="numeric" autocomplete="off" data-pct-input data-pm-progress-input="${item.id}" value="${item.pmVerifiedPct}" class="w-16 bg-slate-950 border border-slate-700 focus:border-emerald-400 rounded px-1.5 py-0.5 text-right font-mono-num text-xs font-bold text-emerald-300 outline-none" />`
                                         }
                                       </td>
                                       <td class="py-2 px-2 text-center whitespace-nowrap">
@@ -10458,7 +10500,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                               ${
                                 l.poolCategory !== 'PHYSICAL'
                                   ? `<span class="text-[10px] text-amber-300">Shadow</span>`
-                                  : `<input type="number" min="0" max="100" step="1" data-m2-pm-pct="${l.bqItemId}" value="${l.pmVerifiedPct}" class="w-14 bg-slate-950 border border-emerald-500/50 rounded px-1.5 py-0.5 text-right text-emerald-300 font-bold" />`
+                                  : `<input type="text" inputmode="numeric" autocomplete="off" data-pct-input data-m2-pm-pct="${l.bqItemId}" value="${l.pmVerifiedPct}" class="w-14 bg-slate-950 border border-emerald-500/50 rounded px-1.5 py-0.5 text-right text-emerald-300 font-bold" />`
                               }
                             </td>
                             <td class="py-2 px-2 text-right text-slate-200">${formatNumber2(l.contractorClaimedCumAmt)}</td>
@@ -13540,6 +13582,34 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       }
 
       function renderApp() {
+        // Keep the cursor where it was: every render rebuilds the screen, which used to drop focus
+        // from whatever box the person was typing in (so the next key landed nowhere).
+        const a = document.activeElement;
+        let key = null, sel = null, uncommitted = null;
+        if (a && a !== document.body && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT')) {
+          if (a.id) key = '#' + a.id;
+          else {
+            const at = Array.from(a.attributes).find((x) => x.name.indexOf('data-') === 0 && x.value !== '');
+            if (at) key = '[' + at.name + '="' + String(at.value).replace(/"/g, '\\"') + '"]';
+          }
+          try { sel = [a.selectionStart, a.selectionEnd]; } catch (e) { sel = null; }
+          if (a.hasAttribute && a.hasAttribute('data-pct-input') && a.dataset.dirty === '1') uncommitted = a.value;
+        }
+        const sx = window.scrollX, sy = window.scrollY;
+        renderAppCore();
+        if (key) {
+          let el = null;
+          try { el = document.querySelector(key); } catch (e) { el = null; }
+          if (el && el !== document.activeElement) {
+            try { el.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
+            if (uncommitted !== null && el.hasAttribute('data-pct-input')) { el.value = uncommitted; el.dataset.dirty = '1'; }
+            try { if (sel && sel[0] != null) el.setSelectionRange(sel[0], sel[1]); } catch (e) { /* ignore */ }
+          }
+        }
+        if (window.scrollX !== sx || window.scrollY !== sy) window.scrollTo(sx, sy);
+      }
+
+      function renderAppCore() {
         const root = document.getElementById('prometheusModule1Root');
         if (!root) return;
 
@@ -13642,7 +13712,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           </main>
           ${
             state.toast
-              ? `<div class="fixed bottom-4 right-4 z-50 bg-slate-950 border border-emerald-400/70 text-emerald-200 px-4 py-2.5 rounded-xl shadow-2xl text-xs font-bold">
+              ? `<div id="promToast" class="fixed bottom-4 right-4 z-50 bg-slate-950 border border-emerald-400/70 text-emerald-200 px-4 py-2.5 rounded-xl shadow-2xl text-xs font-bold">
                   ${escapeHTML(state.toast)}
                 </div>`
               : ''
@@ -14303,16 +14373,17 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
 
         // Routine PM Verified Physical % Progress Input
         document.querySelectorAll('[data-pm-progress-input]').forEach((input) => {
-          input.addEventListener('change', () => {
+          bindPctInput(input, () => {
             const project = getCurrentProject();
             const item = (project.bqItems || []).find((i) => i.id === input.getAttribute('data-pm-progress-input'));
-            if (!item || item.poolType === 'SHADOW') return;
-            const val = Math.max(0, Math.min(100, Number(input.value) || 0));
+            if (!item || item.poolType === 'SHADOW') return false;
+            const val = clampPct(input.value);
+            if (val === item.pmVerifiedPct) return false;
             item.pmVerifiedPct = val;
             recalculateTwoPoolMetrics(project);
             persistState();
             notify(`Updated [${item.itemCode}] PM Verified Progress to ${val}%`);
-            refocusInputByAttr('data-pm-progress-input', item.id);
+            return true;
           });
         });
 
@@ -16041,17 +16112,18 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         });
 
         document.querySelectorAll('[data-m2-pm-pct]').forEach((input) => {
-          input.addEventListener('change', () => {
+          bindPctInput(input, () => {
             const project = getCurrentProject();
-            const bqId = input.getAttribute('data-m2-pm-pct');
-            const bqItem = (project.bqItems || []).find((b) => b.id === bqId);
-            if (!bqItem || bqItem.poolCategory !== 'PHYSICAL') return;
-            bqItem.pmVerifiedPct = Math.max(0, Math.min(100, Number(input.value) || 0));
+            const bqItem = (project.bqItems || []).find((b) => b.id === input.getAttribute('data-m2-pm-pct'));
+            if (!bqItem || bqItem.poolCategory !== 'PHYSICAL') return false;
+            const val = clampPct(input.value);
+            if (val === bqItem.pmVerifiedPct) return false;
+            bqItem.pmVerifiedPct = val;
             recalculateTwoPoolMetrics(project);
             project.activeClaim.status = 'DRAFT_FOR_REVIEW';
             persistState();
             renderApp();
-            refocusInputByAttr('data-m2-pm-pct', bqId);
+            return true;
           });
         });
 
