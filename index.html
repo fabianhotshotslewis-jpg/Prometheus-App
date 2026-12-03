@@ -529,6 +529,44 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         return null;
       }
 
+      // Re-uploading a BQ must never wipe progress already entered. Each new line inherits the progress of
+      // the old line it matches (same code + description + amount first, then code + amount, then
+      // description + amount); every old line is used at most once so repeated codes ("A", "B") stay apart.
+      function carryOverBqProgress(oldItems, newItems) {
+        const norm = (t) => String(t || '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 80);
+        const amt = (i) => (Number(i.amount) || 0).toFixed(2);
+        const keyFns = [
+          (i) => `${String(i.itemCode || '').trim().toUpperCase()}|${norm(i.description)}|${amt(i)}`,
+          (i) => `${String(i.itemCode || '').trim().toUpperCase()}|${amt(i)}`,
+          (i) => `${norm(i.description)}|${amt(i)}`
+        ];
+        const withProgress = (oldItems || []).filter((i) => Number(i.pmVerifiedPct) > 0);
+        const used = new Set();
+        let carried = 0;
+        keyFns.forEach((kf) => {
+          const buckets = new Map();
+          withProgress.forEach((o) => {
+            if (used.has(o)) return;
+            const k = kf(o);
+            if (!buckets.has(k)) buckets.set(k, []);
+            buckets.get(k).push(o);
+          });
+          (newItems || []).forEach((n) => {
+            if (n._carried) return;
+            const list = buckets.get(kf(n));
+            if (list && list.length) {
+              const o = list.shift();
+              used.add(o);
+              n.pmVerifiedPct = o.pmVerifiedPct;
+              n._carried = true;
+              carried += 1;
+            }
+          });
+        });
+        (newItems || []).forEach((n) => { delete n._carried; });
+        return { carried, lost: withProgress.length - used.size, hadProgress: withProgress.length };
+      }
+
       function recalculateTwoPoolMetrics(project) {
         if (!project) return;
         const items = Array.isArray(project.bqItems) ? project.bqItems : [];
@@ -13870,6 +13908,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
 
           const project = getCurrentProject();
           const applyImportedBq = () => {
+            const carry = carryOverBqProgress(project.bqItems, parsedRows);
             project.bqItems = parsedRows;
             project.generalSummaryBenchmark = parsed.generalSummaryBenchmark || [];
             project.generalSummaryContractSum = parsed.generalSummaryContractSum || 0;
@@ -13880,6 +13919,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             persistState();
             notify(
               `📥 Imported ${parsedRows.length} BQ items from "${file.name}"` +
+                (carry.hadProgress > 0 ? ` — progress kept on ${carry.carried} of ${carry.hadProgress} lines${carry.lost > 0 ? ` (${carry.lost} could not be matched)` : ''}` : '') +
                 (parsed.ocrPageCount > 0 ? ` — scanned PDF read via OCR, please verify figures` : '')
             );
           };
