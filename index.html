@@ -8012,7 +8012,9 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       function renderVoUploadPreviewModal(project) {
         const pv = state.voUploadPreview;
         if (!pv) return '';
-        const vo = (project.variationOrders || []).find((v) => v.id === pv.voId);
+        const vo = pv.voId === '__NEW__'
+          ? { voNumber: 'a NEW Variation Order', voType: 'ADD', fundingSource: 'ADDITIONAL_FUNDS', netAmount: 0, items: [] }
+          : (project.variationOrders || []).find((v) => v.id === pv.voId);
         if (!vo) return '';
         const groups = voGroupLines(pv.lines);
         const total = voRound2(pv.lines.reduce((t, l) => t + (Number(l.amount) || 0), 0));
@@ -8293,6 +8295,9 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   <input type="number" id="contingencyCritPctInput" min="1" max="200" value="${project.contingencyCriticalPct}" class="w-11 bg-slate-900 border border-slate-700 rounded px-1 text-right font-mono-num text-rose-300 font-bold" />
                 </div>
 
+                <button type="button" id="newVoFromFileBtn" class="px-3.5 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 text-white text-xs font-black uppercase cursor-pointer">
+                  ⬆ Upload Contractor Variation (Excel / PDF)
+                </button>
                 <button type="button" id="openCreateVoModalBtn" class="px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase cursor-pointer">
                   + Issue Variation Order (Draft)
                 </button>
@@ -13599,7 +13604,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-b';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-c';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
@@ -15104,6 +15109,10 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         });
 
         // Contractor VO breakdown: upload -> preview -> populate
+        document.getElementById('newVoFromFileBtn')?.addEventListener('click', () => {
+          state.voUploadTargetId = '__NEW__';
+          document.getElementById('voBreakdownFileInput')?.click();
+        });
         document.querySelectorAll('[data-vo-upload-id]').forEach((btn) => {
           btn.addEventListener('click', () => {
             state.voUploadTargetId = btn.getAttribute('data-vo-upload-id');
@@ -15130,6 +15139,20 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.getElementById('voUploadConfirmBtn')?.addEventListener('click', () => {
           const pv = state.voUploadPreview;
           const project = getCurrentProject();
+          if (pv && pv.voId === '__NEW__') {
+            ensureModule3ProjectData(project);
+            const nv = {
+              id: `vo-${Date.now()}`,
+              voNumber: `VO-${String((project.variationOrders || []).length + 1).padStart(3, '0')}`,
+              pmiRef: 'PMI-001',
+              title: String(pv.fileName || 'Contractor variation').replace(/\.[^.]+$/, ''),
+              voType: 'ADD', fundingSource: 'ADDITIONAL_FUNDS', psBqItemId: '', status: 'PMI_DRAFT',
+              omittedBqItemId: '', omittedAmount: 0, items: [], netAmount: 0, pmVerifiedPct: 0,
+              createdAt: new Date().toISOString(), approvedAt: null
+            };
+            project.variationOrders.push(nv);
+            pv.voId = nv.id;
+          }
           const vo = pv && (project.variationOrders || []).find((v) => v.id === pv.voId);
           if (!vo) return;
           const oldNet = vo.netAmount;
