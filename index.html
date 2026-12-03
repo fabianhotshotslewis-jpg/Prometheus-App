@@ -4202,7 +4202,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         /^(general\s+summary|gen\.?\s*summary|main\s+summary|grand\s+summary|tender\s+summary|contract\s+summary|bq\s+summary|boq\s+summary|summary\s+of\s+bills|summary\s+of\s+tender|form\s+of\s+tender|recapitulation|summary)$/i;
 
       const SUB_SUMMARY_BLOCK_REGEX =
-        /^(collection|bill\s+summary|section\s+summary|element\s+summary|trade\s+summary|summary\s+of\s+bill|summary\s+of\s+building|summary\s+carried\s+to|page\s+collection|summary)$|^from\s+page\s*(no\.?)?\s*[0-9]/i;
+        /^(collections?|bill\s+summary|section\s+summary|element\s+summary|trade\s+summary|summary\s+of\s+bill|summary\s+of\s+building|summary\s+carried\s+to|page\s+collections?|summary(\s+[a-z][a-z\s&\/,.-]{0,40})?|[a-z][a-z\s&\/,.-]{0,30}\bsummary)$|^from\s+page\s*(no\.?)?\s*[0-9]/i;
 
       const SUMMARY_FOOTER_REGEX =
         /^(total|sub-?total|subtotal|carried\s+to|to\s+collection|to\s+summary|to\s+general\s+summary|amount\s+carried|brought\s+forward|carried\s+forward|c\/f|b\/f|page\s+total|page\s*\d+|pg\.?\s*\d+|summary\s+total|element\s+total|bill\s+total|section\s+total|add\s+gct|general\s+consumption\s+tax|contractor'?s\s+levy|less\s+discount)\b/i;
@@ -5303,7 +5303,8 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
                 (heading.type === 'MAJOR' && !wouldStealFromSeededSheet) ||
                 (noCanonicalGroundTruth && freshSinceBoundary && heading.type === 'SUB' && !isBareTrade) ||
                 ordinalBoundaryHit;
-              if (heading.type === 'COLLECTION') {
+              // A bare "SUMMARY" banner inside a trade sheet opens a rollup page just like "Collection" does.
+              if (heading.type === 'COLLECTION' || heading.type === 'GENERAL_SUMMARY') {
                 inCollectionBlock = true;
                 freshSinceBoundary = false;
                 return;
@@ -5355,6 +5356,15 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             if (inCollectionBlock) {
               skippedRollupRows += 1;
               return;
+            }
+            // A bare page/bill reference ("BQ3", "Page BQ 10") carrying an amount is a collection-page
+            // rollup line pointing at another page's total, never a priced item.
+            {
+              const refCells = cells.map((c) => String(c ?? '').trim()).filter((c) => c && Number.isNaN(parseNumericToken(c)));
+              if (refCells.length === 1 && /^(page\s*)?bq\s*\.?\s*\d+$/i.test(refCells[0])) {
+                skippedRollupRows += 1;
+                return;
+              }
             }
 
             const item = parseNumericCellsToItem(
