@@ -446,6 +446,18 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
        * - 'CONTINGENCY': Contract Contingency allowances
        * - 'PHYSICAL': Preliminaries & Measured Trade Works (True Physical Pool)
        */
+      // Label for a BQ structure title. When the printed title is just the building's own name
+      // ("CLASSROOM BLOCK"), it is the superstructure part of that building, so say so.
+      function bqStructureLabel(item) {
+        const t = String((item && item.structureHeading) || '').trim();
+        if (!t) return '';
+        const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        const nt = norm(t);
+        const nb = norm(item.billSection);
+        const tradeLike = /demolition|substructure|superstructure|walling|slab|window|door|carpentry|finish|ceiling|sanitary|plumbing|electrical|painting|retaining|external|sewage|grillage|corridor|shelving|driveway|canteen/.test(nt);
+        if (!tradeLike && nt && nb && (nb.includes(nt) || nt.includes(nb))) return 'SUPERSTRUCTURE — ' + t;
+        return t;
+      }
       function classifyBqCategory(billSection, description, subHeading = '', unit = '') {
         const secAndSub = `${billSection || ''} ${subHeading || ''}`.toLowerCase();
         const desc = String(description || '').toLowerCase();
@@ -2259,6 +2271,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               bqItemId: bq.id,
               itemCode: bq.itemCode,
               billSection: bq.billSection,
+              structureHeading: bq.structureHeading || '',
               description: bq.description,
               unit: bq.unit,
               poolCategory: bq.poolCategory,
@@ -2297,6 +2310,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             if (existing) {
               existing.itemCode = bq.itemCode;
               existing.billSection = bq.billSection;
+              existing.structureHeading = bq.structureHeading || '';
               existing.description = bq.description;
               existing.unit = bq.unit;
               existing.poolCategory = bq.poolCategory;
@@ -2309,6 +2323,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
                 bqItemId: bq.id,
                 itemCode: bq.itemCode,
                 billSection: bq.billSection,
+                structureHeading: bq.structureHeading || '',
                 description: bq.description,
                 unit: bq.unit,
                 poolCategory: bq.poolCategory,
@@ -5510,6 +5525,10 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           let activeAreaHeading = '';
           let inCollectionBlock = false;
           let colLayout = null;
+          // Structure title ("DEMOLITION", "SUBSTRUCTURE", "WALLING AND FRAME", "CLASSROOM BLOCK"):
+          // the single bold line printed right under each page's ITEM/DESCRIPTION header row.
+          let activeStructureHeading = '';
+          let expectStructureTitle = false;
           let recentItemsInSection = [];
           // True at the very start of a sheet and immediately after any subtotal/footer line
           // ("Total - Sheet 2", "Total Carried to Collection", "Carried to Summary", etc.), until
@@ -5542,6 +5561,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               // Room" sheet: ~$23.5M of real line items, gone with no trace, until the sheet
               // happened to reach a later explicit heading strong enough to force a reset).
               inCollectionBlock = false;
+              activeStructureHeading = '';
               skippedRollupRows += 1;
               return;
             }
@@ -5556,7 +5576,21 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             const detectedHeader = detectColumnLayout(cells);
             if (detectedHeader) {
               colLayout = detectedHeader;
+              expectStructureTitle = true;
               return;
+            }
+            if (expectStructureTitle) {
+              expectStructureTitle = false;
+              const nonEmpty = cells.map((c) => String(c ?? '').trim()).filter(Boolean);
+              if (nonEmpty.length === 1 && !/^\d+(\.\d+)?$/.test(nonEmpty[0])) {
+                const t = nonEmpty[0];
+                const letters = t.replace(/[^A-Za-z]/g, '');
+                const upper = t.replace(/[^A-Z]/g, '');
+                // Page titles are printed in capitals; mixed-case lines are the project name.
+                if (letters.length >= 3 && upper.length / letters.length >= 0.7 && t.length <= 80) {
+                  activeStructureHeading = t.replace(/\s+/g, ' ');
+                }
+              }
             }
 
             const heading = classifyHeadingRow(cells, canonicalSectionLabels);
@@ -5689,6 +5723,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             if (item) {
               stillInSheetLetterhead = false;
               item.areaHeading = activeAreaHeading || '';
+              item.structureHeading = activeStructureHeading || '';
               extracted.push(item);
               recentItemsInSection.push(item);
               freshSinceBoundary = false;
@@ -7393,6 +7428,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                       const contributionPct = isShadowSec ? 0 : (sec.sectionWeightPct * sec.sectionVerifiedPct) / 100;
                       let lastSubHeading = '';
                       let lastAreaLabel = '';
+                      let lastStructure = '';
                       return `
                       <div class="prom-card overflow-hidden border-t-2 ${
                         isShadowSec ? 'border-t-amber-400' : 'border-t-emerald-400'
@@ -7473,8 +7509,21 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                               ${sec.matchingItems
                                 .map((item) => {
                                   const isShadow = item.poolType === 'SHADOW';
+                                  const structureRow =
+                                    item.structureHeading && item.structureHeading !== lastStructure
+                                      ? `<tr class="bg-slate-800">
+                                          <td colspan="10" class="py-2.5 px-3 text-[13px] font-black uppercase tracking-wider text-amber-300 border-y border-amber-400/40">
+                                            ■ ${escapeHTML(bqStructureLabel(item))}
+                                          </td>
+                                        </tr>`
+                                      : '';
+                                  if (item.structureHeading && item.structureHeading !== lastStructure) {
+                                    lastStructure = item.structureHeading;
+                                    lastAreaLabel = '';
+                                    lastSubHeading = '';
+                                  }
                                   const areaHeaderRow =
-                                    item.areaHeading && item.areaHeading !== lastAreaLabel
+                                    !item.structureHeading && item.areaHeading && item.areaHeading !== lastAreaLabel
                                       ? `<tr class="${hc.header}">
                                           <td colspan="10" class="py-2 px-3 text-[12px] font-black uppercase tracking-wider text-white drop-shadow">
                                             ◆ Area: ${escapeHTML(item.areaHeading)}
@@ -7507,6 +7556,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                                         : 'bg-emerald-500/15 border border-emerald-400/40 text-emerald-300';
 
                                   return `
+                                    ${structureRow}
                                     ${areaHeaderRow}
                                     ${subHeaderRow}
                                     <tr class="hover:bg-slate-800/35">
@@ -10915,11 +10965,20 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-slate-800/70 font-mono-num">
-                    ${ipc.evaluatedLines
+                    ${(() => { let gBill = null; let gStruct = null; return ipc.evaluatedLines
                       .filter((l) => state.m2ShowFullBq || l.inClaim)
                       .map((l) => {
                         const rateAltered = Math.abs(l.claimedRate - l.contractRate) > 0.01;
-                        return `
+                        let groupRows = '';
+                        if (l.billSection !== gBill) {
+                          gBill = l.billSection; gStruct = null;
+                          groupRows += `<tr class="bg-emerald-900/50"><td colspan="20" class="py-2 px-3 text-[12px] font-black uppercase tracking-wider text-white">◆ ${escapeHTML(l.billSection || '')}</td></tr>`;
+                        }
+                        if (l.structureHeading && l.structureHeading !== gStruct) {
+                          gStruct = l.structureHeading;
+                          groupRows += `<tr class="bg-slate-800"><td colspan="20" class="py-2 px-3 text-[12px] font-black uppercase tracking-wider text-amber-300 border-y border-amber-400/40">■ ${escapeHTML(bqStructureLabel(l))}</td></tr>`;
+                        }
+                        return groupRows + `
                           <tr class="${l.hasRedFlag ? 'bg-rose-950/20' : 'hover:bg-slate-800/35'}">
                             <td style="width:9rem;max-width:9rem;white-space:normal;word-break:break-word" class="py-2 px-2">
                               <div class="font-bold text-emerald-300">[${escapeHTML(l.itemCode)}]</div>
@@ -10973,7 +11032,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                           </tr>
                         `;
                       })
-                      .join('')}
+                      .join(''); })()}
                   </tbody>
                 </table>
               </div>
@@ -13867,7 +13926,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-i';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-j';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
