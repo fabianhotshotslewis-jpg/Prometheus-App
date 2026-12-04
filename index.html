@@ -9168,6 +9168,14 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         return bestScore > 0 ? best : '';
       }
       // Parse an MS Project / Primavera / Excel schedule export into a flat task list.
+      // A "task" that runs across the whole programme is almost always the project title row: leave it unticked.
+      function schUntickWholeSpan(tasks) {
+        if (tasks.length < 6) return tasks;
+        const s0 = tasks.reduce((m, t) => (t.start < m ? t.start : m), tasks[0].start);
+        const f0 = tasks.reduce((m, t) => (t.finish > m ? t.finish : m), tasks[0].finish);
+        tasks.forEach((t) => { if (t.start === s0 && t.finish === f0 && schDays(s0, f0) > 60) t.include = false; });
+        return tasks;
+      }
       function schParseRows(rows) {
         let hi = -1; let cols = null;
         for (let i = 0; i < Math.min(rows.length, 40); i++) {
@@ -9208,7 +9216,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           const next = raw[i + 1];
           return !(next && next.level !== null && next.level > t.level);
         });
-        return { tasks: tasks.map((t, i) => ({ id: `sch-${Date.now().toString(36)}-${i}`, name: t.name, start: t.start, finish: t.finish, contractorPct: t.contractorPct, section: '', include: true })), droppedSummaries: raw.length - tasks.length };
+        return { tasks: schUntickWholeSpan(tasks.map((t, i) => ({ id: `sch-${Date.now().toString(36)}-${i}`, name: t.name, start: t.start, finish: t.finish, contractorPct: t.contractorPct, section: '', include: true }))), droppedSummaries: raw.length - tasks.length };
       }
 
       // MS Project XML (MSPDI) — File > Save As > XML. Keeps the hierarchy: leaf tasks only, named with their parents.
@@ -9233,7 +9241,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           const pc = parseFloat(val(t, 'PercentComplete'));
           out.push({ name: (path.length ? path.join(' > ') + ' > ' : '') + name, start: s <= f ? s : f, finish: s <= f ? f : s, contractorPct: isFinite(pc) ? pc : null });
         });
-        return { tasks: out.map((t, i) => ({ id: `sch-${Date.now().toString(36)}-${i}`, name: t.name, start: t.start, finish: t.finish, contractorPct: t.contractorPct, section: '', include: true })), droppedSummaries: dropped };
+        return { tasks: schUntickWholeSpan(out.map((t, i) => ({ id: `sch-${Date.now().toString(36)}-${i}`, name: t.name, start: t.start, finish: t.finish, contractorPct: t.contractorPct, section: '', include: true }))), droppedSummaries: dropped };
       }
 
       // Planned-curve engine for any schedule (used for the original baseline as well as the current one)
@@ -14676,7 +14684,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-ab';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-ac';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
