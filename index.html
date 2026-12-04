@@ -9416,10 +9416,10 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         for (let p = 0; p <= 100; p += 25) g += `<line x1="${L}" x2="${W - R}" y1="${Y(p)}" y2="${Y(p)}" stroke="${SCH_COL.grid}" stroke-width="1"/><text x="${L - 6}" y="${Y(p) + 4}" text-anchor="end" font-size="11" fill="${SCH_COL.text}">${p}%</text>`;
         // month ticks
         const d0 = schDate(x0); let cur = new Date(d0.getFullYear(), d0.getMonth() + 1, 1);
-        const stepM = span > 420 ? 2 : 1;
+        const stepM = 1;
         let k = 0;
         while (schIso(cur) <= x1) {
-          if (k % stepM === 0) g += `<line x1="${X(schIso(cur))}" x2="${X(schIso(cur))}" y1="${T}" y2="${H - B}" stroke="${SCH_COL.grid}" stroke-dasharray="2 4"/><text x="${X(schIso(cur))}" y="${H - B + 16}" text-anchor="middle" font-size="11" fill="${SCH_COL.text}">${SCH_MONTHS[cur.getMonth()]} ${String(cur.getFullYear()).slice(2)}</text>`;
+          if (k % stepM === 0) g += `<line x1="${X(schIso(cur))}" x2="${X(schIso(cur))}" y1="${T}" y2="${H - B}" stroke="${SCH_COL.grid}" stroke-dasharray="2 4"/><text x="${X(schIso(cur))}" y="${H - B + 14}" text-anchor="middle" font-size="10" fill="${SCH_COL.text}">${SCH_MONTHS[cur.getMonth()].replace(/^./, (c) => c.toUpperCase())}</text>${(cur.getMonth() === 0 || k === 0) ? `<text x="${X(schIso(cur))}" y="${H - B + 27}" text-anchor="middle" font-size="10" font-weight="700" fill="${SCH_COL.text}">${cur.getFullYear()}</text>` : ''}`;
           cur = new Date(cur.getFullYear(), cur.getMonth() + 1, 1); k++;
         }
         const pts = [];
@@ -9469,6 +9469,12 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         const stCol = { DONE: '#34d399', ON_TRACK: '#34d399', SLIPPING: '#fbbf24', BEHIND: '#f43f5e', NOT_DUE: '#64748b' };
         const stTxt = { DONE: 'Done', ON_TRACK: 'On track', SLIPPING: 'Slipping', BEHIND: 'Behind', NOT_DUE: 'Not due yet' };
         const rows = [];
+        const monthAxis = (() => {
+          const d0 = schDate(x0); let cur = new Date(d0.getFullYear(), d0.getMonth() + 1, 1); let k = 0; let ticks = '';
+          while (schIso(cur) <= x1) { const lp = pos(schIso(cur)); ticks += `<div class="absolute top-0 bottom-0 border-l border-slate-700/70 pl-0.5" style="left:${lp}%"><div class="text-[9px] leading-none text-slate-300">${SCH_MONTHS[cur.getMonth()].replace(/^./, (c) => c.toUpperCase())}</div>${(cur.getMonth() === 0 || k === 0) ? `<div class="text-[9px] leading-none font-black text-slate-200 mt-0.5">${cur.getFullYear()}</div>` : ''}</div>`; cur = new Date(cur.getFullYear(), cur.getMonth() + 1, 1); k++; }
+          return `<div class="grid items-stretch gap-2 px-2 py-1 bg-slate-900/60" style="grid-template-columns:minmax(150px,26%) 1fr 150px"><div class="text-[10px] text-slate-400 self-end">Months</div><div class="relative h-7">${ticks}</div><div></div></div>`;
+        })();
+        rows.push(monthAxis);
         const secSt = (r) => (r.verifiedPct >= 99.5 ? 'DONE' : r.plannedPct <= 0.5 ? 'NOT_DUE' : r.gap > 5 ? 'BEHIND' : r.gap < -5 ? 'AHEAD' : 'ON');
         const secCol = { DONE: '#34d399', ON: '#34d399', AHEAD: '#38bdf8', BEHIND: '#f43f5e', NOT_DUE: '#64748b' };
         const secTxt = { DONE: 'Complete', ON: 'On schedule', AHEAD: 'Ahead', BEHIND: 'Behind', NOT_DUE: 'Not due yet' };
@@ -14761,7 +14767,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-af';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-ag';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
