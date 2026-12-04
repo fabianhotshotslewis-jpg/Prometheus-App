@@ -9461,6 +9461,36 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       // Hidden for now at the user's request; set to true to bring the contractor-vs-verified table back.
       const SCH_SHOW_CONTRACTOR_VS_VERIFIED = false;
 
+      // Rough programme built from the BQ alone: standard construction order, durations by value, overlapping trades.
+      function schBuildFromBq(project) {
+        const secs = ((project.computed && project.computed.sections) || []).filter((x) => x.physicalAmount > 0);
+        if (!secs.length) return { error: 'This project has no BQ sections with physical work value yet. Load the BQ first.' };
+        if (project.contractDatesSet !== true || !project.contractStartDate || !(Number(project.originalDurationDays) > 0)) return { error: 'Set this project\'s contract start date and duration first (the Time used box on the Home screen), because the programme is spread across the contract period.' };
+        const D = Number(project.originalDurationDays);
+        const phaseOf = (name) => {
+          const n = String(name || '').toLowerCase();
+          const rules = [[0, /prelim|general|mobili|demoli|site clear|site work|preparat/], [1, /excav|earthwork|substruct|foundation|footing|grillage|retaining|underpin/], [2, /concrete|frame|wall|column|beam|structur|masonry|block|steel|slab/], [3, /roof|truss|purlin|gutter|fascia|sheeting/], [4, /window|door|glaz|louvre|joiner|carpent/], [5, /plaster|render|tiling|tile|floor|ceiling|screed|paint|decorat|finish|sanitary|plumb|electric|wiring|mechanical|fixture/], [7, /extern|drain|sewage|septic|landscap|fenc|paving|road|car park|corridor|walkway/], [8, /clean|handover|snag|testing|commission|as-built/]];
+          for (const [ph, re] of rules) if (re.test(n)) return ph;
+          return 5;
+        };
+        const total = secs.reduce((a, x) => a + x.physicalAmount, 0) || 1;
+        const items = secs.map((x, i) => ({ name: x.sectionName, ph: phaseOf(x.sectionName), i, dur: Math.max(5, Math.sqrt(x.physicalAmount / total) * 100) }));
+        items.sort((a, b) => a.ph - b.ph || a.i - b.i);
+        let cursor = 0; let prevStart = 0; let prevLen = 0; let curPh = null; let phStart = 0; let phLen = 0;
+        items.forEach((t) => {
+          if (t.ph !== curPh) { phStart = curPh === null ? 0 : prevStart + 0.6 * prevLen; curPh = t.ph; phLen = 0; }
+          t.off = phStart; phLen = Math.max(phLen, t.dur); prevStart = phStart; prevLen = phLen;
+        });
+        const maxEnd = items.filter((t) => !/prelim/i.test(t.name)).reduce((a, t) => Math.max(a, t.off + t.dur), 1);
+        items.forEach((t) => { if (/prelim/i.test(t.name)) { t.off = 0; t.dur = maxEnd; } }); // preliminaries run the whole contract
+        const f = D / maxEnd;
+        const tasks = items.map((t, k) => {
+          const so = Math.min(D - 1, Math.round(t.off * f)); const len = Math.max(1, Math.min(D - so, Math.round(t.dur * f)));
+          return { id: `bq-${k}`, name: t.name, start: schAddDays(project.contractStartDate, so), finish: schAddDays(project.contractStartDate, so + len - 1), contractorPct: null, section: t.name, group: '', include: true };
+        });
+        return { tasks };
+      }
+
       function schGanttHtml(m, canEdit, showTasks) {
         const x0 = m.base && m.base.start < m.start ? m.base.start : m.start; const x1 = [m.finish, m.forecastFinish || m.finish, m.base ? m.base.finish : m.finish].reduce((a, b) => (a > b ? a : b));
         const span = Math.max(1, schDays(x0, x1) + 1);
@@ -9552,7 +9582,7 @@ ${lines.join('\n')}`;
         const importPanel = imp ? `
           <div class="prom-card p-4 border-amber-400/60">
             <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <div class="w-full flex flex-wrap items-center gap-2 pb-1">${imp.as === 'EDIT' ? '<span class="text-[10px] text-amber-300 font-bold">Editing the links of the current schedule. Dates and names are kept.</span>' : ''}<label class="text-[10px] uppercase font-bold text-slate-400 ${imp.as === 'EDIT' ? 'hidden' : ''}">This file is the</label><select id="schImportAs" class="${imp.as === 'EDIT' ? 'hidden ' : ''}bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs">${(project.schedule ? [['REVISED', 'Revised / current schedule (keep the original for comparison)'], ['BASELINE', 'Original baseline only (keep the current schedule as it is)'], ['BOTH', 'Original AND current (replace everything)']] : [['BOTH', 'Original and current (first schedule loaded)'], ['BASELINE', 'Original baseline only']]).map(([v, l]) => `<option value="${v}" ${imp.as === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="text-[10px] text-slate-500 ${imp.as === 'EDIT' ? 'hidden' : ''}">The original is what the contractor first promised; the revised one is the programme now being worked to. The app compares both.</span></div>
+              <div class="w-full flex flex-wrap items-center gap-2 pb-1">${imp.indicative ? '<span class="text-[10px] text-emerald-300 font-bold">Indicative programme: standard building order, durations by BQ value, trades overlapping, spread over the contract period. Adjust any date, then apply. It is an estimate, not the contractor\'s programme.</span>' : ''}${imp.as === 'EDIT' ? '<span class="text-[10px] text-amber-300 font-bold">Editing the links of the current schedule. Dates and names are kept.</span>' : ''}<label class="text-[10px] uppercase font-bold text-slate-400 ${(imp.as === 'EDIT' || imp.indicative) ? 'hidden' : ''}">This file is the</label><select id="schImportAs" class="${(imp.as === 'EDIT' || imp.indicative) ? 'hidden ' : ''}bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs">${(project.schedule ? [['REVISED', 'Revised / current schedule (keep the original for comparison)'], ['BASELINE', 'Original baseline only (keep the current schedule as it is)'], ['BOTH', 'Original AND current (replace everything)']] : [['BOTH', 'Original and current (first schedule loaded)'], ['BASELINE', 'Original baseline only']]).map(([v, l]) => `<option value="${v}" ${imp.as === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="text-[10px] text-slate-500 ${imp.as === 'EDIT' ? 'hidden' : ''}">The original is what the contractor first promised; the revised one is the programme now being worked to. The app compares both.</span></div>
               <div><div class="text-xs font-black uppercase tracking-wider text-amber-300">Check the schedule before it is applied</div>${state.schMsg ? `<div class="mt-1 mb-1 px-2 py-1 rounded bg-rose-500/15 border border-rose-400/50 text-[11px] font-bold text-rose-200">${escapeHTML(state.schMsg)}</div>` : ''}${physSecs.length ? '' : '<div class="mt-1 mb-1 px-2 py-1 rounded bg-amber-500/15 border border-amber-400/50 text-[11px] font-bold text-amber-200">This project has no BQ section with physical work value yet, so there is nothing to link tasks to. Load or finish the BQ for this project first (Module 1).</div>'}
               <div class="text-[11px] text-slate-400">${escapeHTML(imp.fileName)} · ${imp.tasks.length} tasks read${imp.droppedSummaries ? ` · ${imp.droppedSummaries} summary rows left out` : ''}. Pick the BQ section each task belongs to — that is what links the contractor's dates to your verified progress. Untick anything that is not work on site.</div></div>
               <div class="flex flex-wrap items-center gap-2"><select id="schBulkSec" class="bg-slate-950 border border-slate-700 rounded px-1 py-1 text-[11px] max-w-[220px]"><option value="">Link all unlinked tasks to…</option>${physSecs.map((x) => `<option value="${escapeHTML(x)}">${escapeHTML(x)}</option>`).join('')}</select><button type="button" id="schBulkBtn" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer">Apply to unlinked</button><button type="button" id="schApplyBtn" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer">Apply schedule</button><button type="button" id="schCancelBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer">Cancel</button></div>
@@ -9565,6 +9595,7 @@ ${lines.join('\n')}`;
 
         const toolbar = canEdit ? `<div class="flex flex-wrap items-center gap-2">
             <button type="button" id="schImportBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-sky-400/60 text-sky-300 text-xs font-bold cursor-pointer">📅 ${project.schedule ? 'Import a schedule (revised or original)' : 'Import contractor schedule'} (.xml / .xlsx / .csv)</button>
+            ${!project.schedule ? '<button type="button" id="schGenBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-emerald-400/60 text-emerald-300 text-xs font-bold cursor-pointer" title="Builds a rough programme from the BQ sections and the contract dates">✨ Build indicative programme from BQ</button>' : ''}
             <button type="button" id="schAddTaskBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-600 text-slate-200 text-xs font-bold cursor-pointer">＋ Add a task by hand</button>
             ${m ? `<button type="button" id="schEditLinksBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-400/60 text-amber-300 text-xs font-bold cursor-pointer">🔗 Edit task links (section &amp; trade)</button><button type="button" id="schClearBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-rose-950 border border-slate-700 text-rose-300 text-xs font-bold cursor-pointer">Remove schedule</button>` : ''}
           </div>` : '';
@@ -9584,6 +9615,7 @@ ${lines.join('\n')}`;
             ${m && m.empty ? `<div class="prom-card p-4 text-xs text-amber-300">The schedule is loaded, but none of its tasks is linked to a BQ section yet, so there is nothing to compare. Remove it and import again, linking each task to a section.</div>` : `<div class="prom-card p-8 text-center text-xs text-slate-400">No schedule loaded yet. Use <strong>Import contractor schedule</strong> for an MS Project or Primavera export saved as Excel/CSV, or <strong>Add a task by hand</strong> to key in a schedule from a PDF.</div>`}
           </div>`;
         }
+        const indicBanner = project.schedule && project.schedule.indicative ? '<div class="prom-card p-2.5 text-[11px] font-bold text-emerald-200 border-emerald-400/50">✨ Indicative programme — built automatically from the BQ and the contract dates. It is an estimate, not the contractor\'s programme, so Behind / Ahead is measured against standard building order. Import the contractor\'s real schedule when you have it; it will replace this.</div>' : '';
         const su = statusUi[m.status];
         const late = m.daysLate;
         const forecastTxt = m.forecastFinish ? schFmt(m.forecastFinish) : 'Not enough progress yet';
@@ -9609,6 +9641,7 @@ ${lines.join('\n')}`;
             ${tile('Pace needed', m.reqRate === null ? 'Past finish date' : wk(m.reqRate), `Now: ${m.rate > 0 ? wk(m.rate) : 'no pace yet'}${m.rate > 0 && m.reqRate ? ` (${(m.reqRate / m.rate).toFixed(1)}× needed)` : ''}`, '#a78bfa')}
           </div>
           ${vsContract !== null ? `<div class="text-[11px] ${vsContract > 0 ? 'text-rose-300' : 'text-emerald-300'}">Against the contract completion date (${schFmt(m.contractFinish)}): forecast is ${vsContract > 0 ? vsContract + ' days late — liquidated damages / EOT position needs attention' : vsContract < 0 ? Math.abs(vsContract) + ' days inside it' : 'exactly on it'}.</div>` : ''}
+          ${indicBanner}
           <div class="prom-card p-3"><div class="flex flex-wrap items-center justify-between gap-2 mb-1"><div class="text-xs font-black uppercase tracking-wider text-sky-300">Progress S-curve — plan vs verified, with projection</div>
             <div class="flex flex-wrap gap-3 text-[10px] text-slate-300">${m.base ? `<span><span class="inline-block w-5 align-middle border-t-2 border-dotted" style="border-color:#94a3b8"></span> Original schedule</span>` : ''}<span><span class="inline-block w-5 h-0.5 align-middle" style="background:${SCH_COL.planned};height:3px"></span> ${m.base ? 'Revised / current' : 'Planned'}</span><span><span class="inline-block w-5 align-middle" style="background:${SCH_COL.actual};height:3px"></span> Verified</span><span><span class="inline-block w-5 align-middle border-t-2 border-dashed" style="border-color:${SCH_COL.forecast}"></span> Projection</span></div></div>
             ${schSCurveSvg(m)}
@@ -9625,6 +9658,13 @@ ${lines.join('\n')}`;
         const project = getCurrentProject(); if (!project) return;
         const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
         on('schImportBtn', 'click', () => document.getElementById('scheduleFileInput')?.click());
+        on('schGenBtn', 'click', () => {
+          const r = schBuildFromBq(project);
+          if (r.error) { notify('⚠️ ' + r.error); return; }
+          state.schMsg = ''; state.schImportPid = project.id;
+          state.schImport = { fileName: 'Indicative programme built from the BQ', tasks: r.tasks, droppedSummaries: 0, as: 'CURRENT', indicative: true };
+          renderApp();
+        });
         on('schAddTaskBtn', 'click', () => { state.schAdd = !state.schAdd; renderApp(); });
         on('schCancelBtn', 'click', () => { state.schImport = null; state.schMsg = ''; renderApp(); });
         on('schEditLinksBtn', 'click', () => {
@@ -9709,9 +9749,13 @@ ${lines.join('\n')}`;
             state.schImport = null; state.schAi = null; state.schMsg = ''; persistState(); notify('🔗 Task links saved'); renderApp(); return;
           }
           const old = project.schedule ? (project.schedule.tasks || []).length : 0;
-          const mode = imp.as || (project.schedule ? 'REVISED' : 'BOTH');
-          const mk = () => ({ fileName: imp.fileName, importedAt: new Date().toISOString(), tasks: imp.tasks.map((t) => ({ ...t, finish: t.finish < t.start ? t.start : t.finish })) });
-          if (mode === 'BASELINE') {
+          let mode = imp.as || (project.schedule ? 'REVISED' : 'BOTH');
+          if (mode === 'REVISED' && project.schedule && project.schedule.indicative) mode = 'BOTH'; // a real schedule replaces an estimate; the estimate is never the "original"
+          if (imp.indicative) mode = 'CURRENT';
+          const mk = () => ({ fileName: imp.fileName, importedAt: new Date().toISOString(), indicative: !!imp.indicative, tasks: imp.tasks.map((t) => ({ ...t, finish: t.finish < t.start ? t.start : t.finish })) });
+          if (mode === 'CURRENT') {
+            project.schedule = mk();
+          } else if (mode === 'BASELINE') {
             project.scheduleBaseline = { ...mk(), label: 'Original schedule' };
             if (!project.schedule) project.schedule = mk();
           } else if (mode === 'REVISED') {
@@ -14770,7 +14814,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-aj';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-ak';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
