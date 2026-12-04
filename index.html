@@ -239,7 +239,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
 
     <!-- File inputs for full BQ import and targeted Rev delta upload -->
     <input type="file" id="bqImportFileInput" accept=".xlsx,.xls,.csv,.pdf,.txt" class="hidden" />
-    <input type="file" id="scheduleFileInput" accept=".xlsx,.xls,.csv,.mpp" class="hidden" />
+    <input type="file" id="scheduleFileInput" accept=".xlsx,.xls,.csv,.xml,.mpp" class="hidden" />
     <input type="file" id="bqHeadingsFileInput" accept=".xlsx,.xls,.csv,.pdf,.txt" class="hidden" />
     <input type="file" id="bqRevisionFileInput" accept=".xlsx,.xls,.csv,.pdf,.txt" class="hidden" />
     <input type="file" id="m2ClaimFileInput" accept=".xlsx,.xls,.csv,.pdf,.txt" class="hidden" />
@@ -9140,6 +9140,31 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         return { tasks: tasks.map((t, i) => ({ id: `sch-${Date.now().toString(36)}-${i}`, name: t.name, start: t.start, finish: t.finish, contractorPct: t.contractorPct, section: '', include: true })), droppedSummaries: raw.length - tasks.length };
       }
 
+      // MS Project XML (MSPDI) — File > Save As > XML. Keeps the hierarchy: leaf tasks only, named with their parents.
+      function schParseMspXml(text) {
+        const doc = new DOMParser().parseFromString(text, 'application/xml');
+        if (doc.getElementsByTagName('parsererror').length) return { tasks: [], error: 'That file is not valid XML.' };
+        const kids = (el, tag) => Array.from(el.children).find((c) => c.localName === tag);
+        const val = (el, tag) => { const c = kids(el, tag); return c ? String(c.textContent || '').trim() : ''; };
+        const all = Array.from(doc.getElementsByTagName('*')).filter((e) => e.localName === 'Task' && e.parentNode && e.parentNode.localName === 'Tasks');
+        if (!all.length) return { tasks: [], error: 'No tasks found. In MS Project use File > Save As > XML Format (.xml).' };
+        const stack = {}; const out = []; let dropped = 0;
+        all.forEach((t) => {
+          const name = val(t, 'Name').replace(/\s+/g, ' ');
+          const lvl = parseInt(val(t, 'OutlineLevel'), 10);
+          const uid = val(t, 'UID');
+          if (!name || uid === '0' || !isFinite(lvl) || lvl < 1) return;
+          stack[lvl] = name; Object.keys(stack).forEach((k) => { if (+k > lvl) delete stack[k]; });
+          if (val(t, 'Summary') === '1') { dropped += 1; return; }
+          const s = schParseDate(val(t, 'Start').slice(0, 10)); const f = schParseDate(val(t, 'Finish').slice(0, 10));
+          if (!s || !f) return;
+          const path = Object.keys(stack).map(Number).filter((k) => k >= 2 && k < lvl).sort((a, b) => a - b).map((k) => stack[k]);
+          const pc = parseFloat(val(t, 'PercentComplete'));
+          out.push({ name: (path.length ? path.join(' > ') + ' > ' : '') + name, start: s <= f ? s : f, finish: s <= f ? f : s, contractorPct: isFinite(pc) ? pc : null });
+        });
+        return { tasks: out.map((t, i) => ({ id: `sch-${Date.now().toString(36)}-${i}`, name: t.name, start: t.start, finish: t.finish, contractorPct: t.contractorPct, section: '', include: true })), droppedSummaries: dropped };
+      }
+
       function schModel(project) {
         const sch = project.schedule;
         if (!sch || !Array.isArray(sch.tasks) || !sch.tasks.length) return null;
@@ -9350,7 +9375,7 @@ ${lines.join('\n')}`;
           </div>` : '';
 
         const toolbar = canEdit ? `<div class="flex flex-wrap items-center gap-2">
-            <button type="button" id="schImportBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-sky-400/60 text-sky-300 text-xs font-bold cursor-pointer">📅 Import contractor schedule (.xlsx / .csv)</button>
+            <button type="button" id="schImportBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-sky-400/60 text-sky-300 text-xs font-bold cursor-pointer">📅 Import contractor schedule (.xml / .xlsx / .csv)</button>
             <button type="button" id="schAddTaskBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-600 text-slate-200 text-xs font-bold cursor-pointer">＋ Add a task by hand</button>
             ${m ? `<button type="button" id="schClearBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-rose-950 border border-slate-700 text-rose-300 text-xs font-bold cursor-pointer">Remove schedule</button>` : ''}
           </div>` : '';
@@ -9432,16 +9457,20 @@ ${lines.join('\n')}`;
           fileIn.addEventListener('change', async (e) => {
             const file = e.target.files && e.target.files[0]; if (!file) return;
             e.target.value = '';
-            if (/\.(mpp|mpt|pmxml|xer)$/i.test(file.name)) { notify('⚠️ PROMETHEUS cannot open ' + file.name.split('.').pop().toUpperCase() + ' files directly. In MS Project use File > Save As > Excel Workbook (tick "Project data" / use the default task table), then import that .xlsx. Or send the file to Claude to convert.'); return; }
+            if (/\.(mpp|mpt|pmxml|xer)$/i.test(file.name)) { notify('⚠️ PROMETHEUS cannot open ' + file.name.split('.').pop().toUpperCase() + ' files directly. Open it in MS Project, Gantter or any viewer and use Save As > XML Format (.xml) (or Excel), then import that file here.'); return; }
             try {
-              const buf = await file.arrayBuffer();
-              const wb = XLSX.read(buf, { type: 'array', cellDates: true });
               let best = { tasks: [] };
-              wb.SheetNames.forEach((sn) => {
-                const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: '' });
-                const res = schParseRows(rows);
-                if (res.tasks && res.tasks.length > best.tasks.length) best = res;
-              });
+              if (/\.xml$/i.test(file.name)) {
+                best = schParseMspXml(await file.text());
+              } else {
+                const buf = await file.arrayBuffer();
+                const wb = XLSX.read(buf, { type: 'array', cellDates: true });
+                wb.SheetNames.forEach((sn) => {
+                  const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: '' });
+                  const res = schParseRows(rows);
+                  if (res.tasks && res.tasks.length > best.tasks.length) best = res;
+                });
+              }
               if (!best.tasks.length) { notify(`⚠️ ${best.error || 'No tasks with a name, start and finish date were found in this file.'}`); return; }
               const proj = getCurrentProject();
               const names = ((proj.computed && proj.computed.sections) || []).filter((s) => s.physicalAmount > 0).map((s) => s.sectionName);
@@ -14504,7 +14533,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-u';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-v';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
