@@ -6924,7 +6924,8 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           add('ATTENTION', `Programme ${sched.status === 'BEHIND' ? 'behind' : 'slipping'}: verified ${sched.actual.toFixed(0)}% vs planned ${sched.planned.toFixed(0)}%${sched.forecastFinish ? ` — forecast finish ${schFmt(sched.forecastFinish)}${sched.daysLate > 0 ? ` (${sched.daysLate} days late)` : ''}` : ''}`, 'module8_schedule');
         }
 
-        return { c, m2, m3, m4, m5, audit, sched, physicalPct, financialPct, timePct, elapsedDays, totalDays, adjustedSum,
+        const datesSet = project.contractDatesSet === true;
+        return { c, m2, m3, m4, m5, audit, sched, datesSet, physicalPct, financialPct, timePct, elapsedDays, totalDays, adjustedSum,
           pendingVos, pendingVoValue, openSis, diary, lastDiaryDate, highAudit, claim, claimLocked, items };
       }
 
@@ -7227,7 +7228,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                     <div class="grid grid-cols-3 gap-3">
                       ${bar('Physical', h.physicalPct, '#10b981')}
                       ${bar('Certified', h.financialPct, '#8b5cf6')}
-                      ${bar('Time used', h.timePct, '#0ea5e9')}
+                      ${h.datesSet ? bar('Time used', h.timePct, '#0ea5e9') : `<div><div class="text-[10px] font-bold uppercase text-slate-400">Time used</div><div class="mt-1 text-[11px] text-amber-300 font-bold">Set start date &amp; days below</div></div>`}
                     </div>
                     <div class="grid grid-cols-2 gap-y-0.5" style="column-gap:1.75rem">
                       ${kv('Contract value', formatJMD(h.adjustedSum))}
@@ -7257,6 +7258,10 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                       const lbl = { ON_TRACK: 'On track', COMPLETE: 'Complete', SLIPPING: 'Slipping', BEHIND: 'Behind', NOT_STARTED: 'Not started' }[sc.status];
                       return `<div class="pt-1 border-t border-slate-800/80 flex flex-col gap-1.5"><div class="flex flex-wrap items-center justify-between gap-2 text-[11px]"><span class="font-black uppercase" style="color:${col}">Programme: ${lbl}${sc.spi !== null ? ` · SPI ${sc.spi.toFixed(2)}` : ''}</span><span class="text-slate-300 font-mono-num">${sc.forecastFinish ? `Forecast ${schFmt(sc.forecastFinish)}${sc.daysLate > 0 ? ` (+${sc.daysLate} d)` : sc.daysLate < 0 ? ` (${sc.daysLate} d)` : ''}` : 'No forecast yet'}</span></div><div class="grid grid-cols-2 gap-3">${bar('Planned (schedule)', sc.planned, '#38bdf8')}${bar('Verified', sc.actual, col)}</div></div>`;
                     })()}
+                    <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-800/80">
+                      <label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-500">Contract start<input type="date" data-date-field="start" data-date-pid="${escapeHTML(p.id)}" value="${h.datesSet ? escapeHTML(p.contractStartDate || '') : ''}" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-white normal-case font-normal" /></label>
+                      <label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-500">Duration (days)<input type="number" min="1" data-date-field="days" data-date-pid="${escapeHTML(p.id)}" value="${h.datesSet ? (Number(p.originalDurationDays) || '') : ''}" placeholder="e.g. 240" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-white normal-case font-normal" /></label>
+                    </div>
                     <div class="grid grid-cols-3 gap-2 pt-1 border-t border-slate-800/80">
                       ${[['qs','QS'],['engineer','Engineer'],['procurement','Procurement']].map(([k,l]) => `<label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-500">${l}<input type="text" data-team-field="${k}" data-team-pid="${escapeHTML(p.id)}" value="${escapeHTML((p.team && p.team[k]) || '')}" placeholder="name(s)" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-white normal-case font-normal" /></label>`).join('')}
                     </div>
@@ -7338,7 +7343,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
               ${meter('Physical progress', h.physicalPct, '#10b981', `PM-verified work vs the ${formatJMD(c.physicalPoolTotal)} physical pool`)}
               ${meter('Certified financial progress', h.financialPct, '#8b5cf6', `${formatJMD(m2.grossCertifiedToDate)} of ${formatJMD(h.adjustedSum)} certified to date`)}
-              ${meter('Time used', h.timePct, '#0ea5e9', `Day ${h.elapsedDays} of ${h.totalDays} • revised completion ${escapeHTML(m4.revisedCompletionDate)}`)}
+              ${h.datesSet ? meter('Time used', h.timePct, '#0ea5e9', `Day ${h.elapsedDays} of ${h.totalDays} • revised completion ${escapeHTML(m4.revisedCompletionDate)}`) : `<div class="prom-card p-3.5 text-xs text-amber-300 font-bold">Time used: contract start date and duration are not set. Set them on the Portfolio Home project card.</div>`}
             </div>
 
             <div class="prom-card p-4">
@@ -10757,6 +10762,16 @@ ${lines.join('\n')}`;
                       <option value="15" selected>15% Standard</option>
                       <option value="0">0% GOJ Exempt</option>
                     </select>
+                  </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Contract start date</label>
+                    <input type="date" id="newProjStartInput" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
+                  </div>
+                  <div>
+                    <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Contract duration (days)</label>
+                    <input type="number" min="1" id="newProjDaysInput" placeholder="e.g. 240" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
                   </div>
                 </div>
                 <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
@@ -14583,7 +14598,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-x';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-y';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
@@ -15125,6 +15140,20 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             pr.team[k] = el.value.trim();
             try { appendImmutableAuditEntry(pr, { projectSection: 'Project Team', fieldChanged: 'Assigned ' + k.toUpperCase(), oldValue: oldV || '(none)', newValue: pr.team[k] || '(none)', reasonNote: 'PM assignment' }); } catch (e) {}
             persistState();
+          });
+        });
+        document.querySelectorAll('[data-date-field]').forEach((el) => {
+          el.addEventListener('change', () => {
+            const pr = (state.projects || []).find((x) => x.id === el.getAttribute('data-date-pid'));
+            if (!pr) return;
+            const k = el.getAttribute('data-date-field');
+            const oldS = pr.contractStartDate; const oldD = pr.originalDurationDays;
+            const wasSet = pr.contractDatesSet === true;
+            if (k === 'start') { if (!el.value) return; pr.contractStartDate = el.value; if (!wasSet) pr.originalDurationDays = Number(pr.originalDurationDays) || 240; }
+            else { const n = Math.round(Number(el.value)); if (!(n > 0)) return; pr.originalDurationDays = n; if (!wasSet && !pr.contractStartDate) pr.contractStartDate = new Date().toISOString().slice(0, 10); }
+            pr.contractDatesSet = true;
+            try { appendImmutableAuditEntry(pr, { projectSection: 'Programme', fieldChanged: k === 'start' ? 'Contract start date' : 'Contract duration (days)', oldValue: k === 'start' ? (wasSet ? oldS : '(not set)') : (wasSet ? oldD : '(not set)'), newValue: k === 'start' ? pr.contractStartDate : pr.originalDurationDays, reasonNote: 'PM set on Portfolio Home' }); } catch (e) {}
+            persistState(); renderApp();
           });
         });
         bindRoleProjectPicker();
@@ -15952,6 +15981,8 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           const retentionPct = Number(document.getElementById('newProjRetentionSelect')?.value) || 10;
           const levyEnabled = document.getElementById('newProjLevySelect')?.value === 'true';
           const gctRate = Number(document.getElementById('newProjGctSelect')?.value) || 0;
+          const startIn = document.getElementById('newProjStartInput')?.value || '';
+          const daysIn = Math.round(Number(document.getElementById('newProjDaysInput')?.value) || 0);
 
           if (!name) return;
           const newProj = {
@@ -15963,6 +15994,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             retentionPct,
             levyEnabled,
             gctRate,
+            ...(startIn && daysIn > 0 ? { contractStartDate: startIn, originalDurationDays: daysIn, contractDatesSet: true } : {}),
             baselineLocked: false,
             revisionCode: 'Draft (Upload BQ)',
             generalSummaryBenchmark: [],
