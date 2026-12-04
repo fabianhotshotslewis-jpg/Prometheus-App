@@ -9536,6 +9536,8 @@ ${lines.join('\n')}`;
         const canEdit = !role || role === 'PM';
         const secs = (project.computed && project.computed.sections) || [];
         const physSecs = secs.filter((s) => s.physicalAmount > 0).map((s) => s.sectionName);
+        // A half-finished import belongs to the project it was started on: never carry it over to another project.
+        if (state.schImport) { if (state.schImportPid && state.schImportPid !== project.id) { state.schImport = null; state.schMsg = ''; state.schAdd = false; state.schAi = null; } else state.schImportPid = project.id; } else state.schImportPid = null;
         const imp = state.schImport;
         const m = schModel(project);
         const statusUi = {
@@ -14768,7 +14770,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-ai';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-aj';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
