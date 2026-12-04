@@ -77,6 +77,7 @@ html body [data-module1-tab="module4_field_ops"]{--tc:#0ea5e9}
 html body [data-module1-tab="module5_executive"]{--tc:#f43f5e}
 html body [data-module1-tab="module6_qs_eng"]{--tc:#14b8a6}
 html body [data-module1-tab="module7_procurement"]{--tc:#6366f1}
+html body [data-module1-tab="module8_schedule"]{--tc:#fbbf24}
 html body input:focus,html body select:focus,html body textarea:focus{outline:none;box-shadow:0 0 0 2px rgba(var(--glow),.50)}
 html body tbody tr:hover{background:rgba(var(--glow),.07)}
 #themeToggleBtn{position:fixed;right:14px;bottom:14px;z-index:70;padding:7px 13px;border-radius:999px;font:700 12px Inter,sans-serif;cursor:pointer;
@@ -238,6 +239,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
 
     <!-- File inputs for full BQ import and targeted Rev delta upload -->
     <input type="file" id="bqImportFileInput" accept=".xlsx,.xls,.csv,.pdf,.txt" class="hidden" />
+    <input type="file" id="scheduleFileInput" accept=".xlsx,.xls,.csv" class="hidden" />
     <input type="file" id="bqHeadingsFileInput" accept=".xlsx,.xls,.csv,.pdf,.txt" class="hidden" />
     <input type="file" id="bqRevisionFileInput" accept=".xlsx,.xls,.csv,.pdf,.txt" class="hidden" />
     <input type="file" id="m2ClaimFileInput" accept=".xlsx,.xls,.csv,.pdf,.txt" class="hidden" />
@@ -6773,6 +6775,11 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                     alert: computeModule6Summary(project).pendingCount > 0 || computeModule6Summary(project).referralCount > 0
                   },
                   {
+                    id: 'module8_schedule',
+                    label: `Schedule & Programme${(project.schedule && project.schedule.tasks && project.schedule.tasks.length) ? ' (' + project.schedule.tasks.length + ')' : ''}`,
+                    alert: false
+                  },
+                  {
                     id: 'module7_procurement',
                     label: `Module 7: Procurement (${computeModule7Summary(project).receivedCount} New)`,
                     alert: computeModule7Summary(project).receivedCount > 0
@@ -6782,10 +6789,10 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                     const role = state.security.currentRole;
                     if (!role || role === 'PM') return true;
                     if (role === 'QS') {
-                      return ['home', 'project_home', 'bq_baseline', 'module2_claims', 'module3_variations', 'module6_qs_eng'].includes(tab.id);
+                      return ['home', 'project_home', 'bq_baseline', 'module2_claims', 'module3_variations', 'module6_qs_eng', 'module8_schedule'].includes(tab.id);
                     }
                     if (role === 'ENGINEER') {
-                      return ['home', 'project_home', 'bq_baseline', 'module4_field_ops', 'module6_qs_eng'].includes(tab.id);
+                      return ['home', 'project_home', 'bq_baseline', 'module4_field_ops', 'module6_qs_eng', 'module8_schedule'].includes(tab.id);
                     }
                     if (role === 'PROCUREMENT') {
                       return ['home', 'project_home', 'module7_procurement'].includes(tab.id);
@@ -9024,6 +9031,452 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           `Commercial / Schedule Note: ${si.implication}`,
           `Status: ${si.status}`
         ].join('\n');
+      }
+
+      // =====================================================================================
+      // SCHEDULE & PROGRAMME — contractor schedule vs verified progress, projection, AI advice
+      // =====================================================================================
+      const SCH_MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+      function schIso(d) {
+        const y = d.getFullYear(); const m = String(d.getMonth() + 1).padStart(2, '0'); const dd = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${dd}`;
+      }
+      function schDate(iso) { return new Date(`${String(iso).slice(0, 10)}T00:00:00`); }
+      function schAddDays(iso, n) { const d = schDate(iso); d.setDate(d.getDate() + Math.round(n)); return schIso(d); }
+      function schDays(a, b) { return Math.round((schDate(b).getTime() - schDate(a).getTime()) / 86400000); }
+      function schFmt(iso) {
+        if (!iso) return '—';
+        const d = schDate(iso); if (isNaN(d.getTime())) return '—';
+        return `${d.getDate()} ${SCH_MONTHS[d.getMonth()][0].toUpperCase()}${SCH_MONTHS[d.getMonth()].slice(1)} ${d.getFullYear()}`;
+      }
+      // Reads the date styles contractors' programmes use. Day-first (Jamaica) when ambiguous.
+      function schParseDate(v) {
+        if (v === null || v === undefined || v === '') return '';
+        if (v instanceof Date) { if (isNaN(v.getTime())) return ''; return schIso(new Date(v.getTime() + 60000)); }
+        if (typeof v === 'number') {
+          if (v > 20000 && v < 80000) { const d = new Date(Math.round((v - 25569) * 86400000) + 60000); return schIso(new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())); }
+          return '';
+        }
+        let t = String(v).trim().replace(/^(mon|tue|wed|thu|fri|sat|sun)[a-z]*[,\s]+/i, '');
+        if (!t) return '';
+        let m = t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+        if (m) return `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
+        m = t.match(/^(\d{1,2})[-/. ]([A-Za-z]{3,9})[-/. ,]+(\d{2,4})/);
+        if (m) {
+          const mi = SCH_MONTHS.indexOf(m[2].slice(0, 3).toLowerCase()); if (mi < 0) return '';
+          let y = parseInt(m[3], 10); if (y < 100) y += 2000;
+          return `${y}-${String(mi + 1).padStart(2, '0')}-${String(m[1]).padStart(2, '0')}`;
+        }
+        m = t.match(/^([A-Za-z]{3,9})[-/. ]+(\d{1,2})[,\s-]+(\d{2,4})/);
+        if (m) {
+          const mi = SCH_MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()); if (mi < 0) return '';
+          let y = parseInt(m[3], 10); if (y < 100) y += 2000;
+          return `${y}-${String(mi + 1).padStart(2, '0')}-${String(m[2]).padStart(2, '0')}`;
+        }
+        m = t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/);
+        if (m) {
+          let a = parseInt(m[1], 10); let b = parseInt(m[2], 10); let y = parseInt(m[3], 10); if (y < 100) y += 2000;
+          let day = a; let mon = b;
+          if (b > 12 && a <= 12) { day = b; mon = a; }
+          if (mon < 1 || mon > 12 || day < 1 || day > 31) return '';
+          return `${y}-${String(mon).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        }
+        return '';
+      }
+      function schTokens(s) {
+        return String(s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !['and', 'the', 'for', 'works', 'work', 'all', 'with', 'new', 'installation', 'bill', 'block', 'items', 'item', 'sum', 'from', 'sheet', 'main'].includes(w)).map((w) => w.replace(/(ing|es|s)$/, ''));
+      }
+      function schSuggestSection(taskName, sectionNames) {
+        const tt = schTokens(taskName); if (!tt.length) return '';
+        let best = ''; let bestScore = 0;
+        sectionNames.forEach((sn) => {
+          const st = schTokens(sn); if (!st.length) return;
+          let sc = 0; tt.forEach((w) => { if (st.some((x) => x === w || x.startsWith(w) || w.startsWith(x))) sc += 1; });
+          if (sc > bestScore) { bestScore = sc; best = sn; }
+        });
+        return bestScore > 0 ? best : '';
+      }
+      // Parse an MS Project / Primavera / Excel schedule export into a flat task list.
+      function schParseRows(rows) {
+        let hi = -1; let cols = null;
+        for (let i = 0; i < Math.min(rows.length, 40); i++) {
+          const r = (rows[i] || []).map((c) => String(c ?? '').trim().toLowerCase());
+          const nameI = r.findIndex((c) => /^(task\s*name|activity\s*name|activity\s*description|task\s*description|description|task|activity|name)$/.test(c));
+          const startI = r.findIndex((c) => /^(planned\s*|scheduled\s*|early\s*)?start(\s*date)?$/.test(c));
+          const finI = r.findIndex((c) => /^(planned\s*|scheduled\s*|early\s*)?(finish|end)(\s*date)?$/.test(c));
+          if (nameI >= 0 && startI >= 0 && finI >= 0) {
+            hi = i;
+            cols = {
+              name: nameI, start: startI, finish: finI,
+              pct: r.findIndex((c) => /(%\s*complete|percent(age)?\s*complete|%\s*done|progress)/.test(c)),
+              level: r.findIndex((c) => /outline\s*level/.test(c)),
+              wbs: r.findIndex((c) => /^wbs/.test(c)),
+              dur: r.findIndex((c) => /^(original\s*|planned\s*)?duration/.test(c))
+            };
+            break;
+          }
+        }
+        if (!cols) return { tasks: [], error: 'Could not find the column headings (Task Name / Start / Finish). Check the file has those three columns.' };
+        const raw = [];
+        for (let i = hi + 1; i < rows.length; i++) {
+          const r = rows[i] || [];
+          const name = String(r[cols.name] ?? '').replace(/\s+/g, ' ').trim();
+          const s = schParseDate(r[cols.start]); const f = schParseDate(r[cols.finish]);
+          if (!name || !s || !f) continue;
+          let pct = null;
+          if (cols.pct >= 0) {
+            let p = r[cols.pct]; if (typeof p === 'string') p = parseFloat(p.replace('%', ''));
+            if (typeof p === 'number' && isFinite(p)) pct = p <= 1 && String(r[cols.pct]).indexOf('%') < 0 ? Math.round(p * 1000) / 10 : Math.round(p * 10) / 10;
+          }
+          const lvl = cols.level >= 0 ? parseInt(r[cols.level], 10) : NaN;
+          raw.push({ name, start: s <= f ? s : f, finish: s <= f ? f : s, contractorPct: pct, level: isFinite(lvl) ? lvl : null });
+        }
+        // Summary rows (a parent task that only rolls up its children) would double-count the work.
+        const tasks = raw.filter((t, i) => {
+          if (t.level === null) return true;
+          const next = raw[i + 1];
+          return !(next && next.level !== null && next.level > t.level);
+        });
+        return { tasks: tasks.map((t, i) => ({ id: `sch-${Date.now().toString(36)}-${i}`, name: t.name, start: t.start, finish: t.finish, contractorPct: t.contractorPct, section: '', include: true })), droppedSummaries: raw.length - tasks.length };
+      }
+
+      function schModel(project) {
+        const sch = project.schedule;
+        if (!sch || !Array.isArray(sch.tasks) || !sch.tasks.length) return null;
+        const secs = (project.computed && project.computed.sections) || [];
+        const secBy = new Map(secs.map((s) => [s.sectionName, s]));
+        const tasks = sch.tasks.filter((t) => t.include !== false && t.start && t.finish).map((t) => ({ ...t, dur: Math.max(1, schDays(t.start, t.finish) + 1) }));
+        if (!tasks.length) return null;
+        const today = schIso(new Date());
+        const start = tasks.reduce((m, t) => (t.start < m ? t.start : m), tasks[0].start);
+        const finish = tasks.reduce((m, t) => (t.finish > m ? t.finish : m), tasks[0].finish);
+        // Group tasks by BQ section; a section's value is shared between its tasks by duration.
+        const bySec = new Map(); const unlinked = [];
+        tasks.forEach((t) => {
+          const sec = t.section && secBy.get(t.section);
+          if (!sec || !(sec.physicalAmount > 0)) { unlinked.push(t); return; }
+          if (!bySec.has(t.section)) bySec.set(t.section, []);
+          bySec.get(t.section).push(t);
+        });
+        const secRows = [];
+        let totalValue = 0;
+        bySec.forEach((list, name) => {
+          const sec = secBy.get(name);
+          list.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+          const totalDur = list.reduce((s, t) => s + t.dur, 0);
+          list.forEach((t) => { t.share = t.dur / totalDur; t.value = sec.physicalAmount * t.share; });
+          totalValue += sec.physicalAmount;
+          secRows.push({ name, amount: sec.physicalAmount, verifiedPct: Number(sec.sectionVerifiedPct) || 0, tasks: list });
+        });
+        if (!(totalValue > 0)) return { sch, tasks, today, start, finish, empty: true, unlinked, secRows: [], totalValue: 0 };
+        const frac = (t, d) => (d < t.start ? 0 : d > t.finish ? 1 : Math.min(1, (schDays(t.start, d) + 1) / t.dur));
+        const plannedAt = (d) => {
+          let v = 0; secRows.forEach((s) => s.tasks.forEach((t) => { v += t.value * frac(t, d); }));
+          return (v / totalValue) * 100;
+        };
+        const actualPct = secRows.reduce((s, r) => s + r.amount * r.verifiedPct / 100, 0) / totalValue * 100;
+        // Spread each section's verified % over its tasks in start order
+        secRows.forEach((s) => {
+          let rem = s.verifiedPct;
+          s.tasks.forEach((t) => {
+            const cap = t.share * 100;
+            const take = Math.min(rem, cap); rem -= take;
+            t.actualPct = cap > 0 ? Math.min(100, (take / cap) * 100) : 0;
+            t.plannedPct = frac(t, today) * 100;
+            t.gap = t.plannedPct - t.actualPct;
+            t.status = t.actualPct >= 99.5 ? 'DONE' : t.plannedPct <= 0 ? 'NOT_DUE' : t.gap > 15 ? 'BEHIND' : t.gap > 5 ? 'SLIPPING' : 'ON_TRACK';
+          });
+          s.plannedPct = (s.tasks.reduce((a, t) => a + t.share * frac(t, today), 0)) * 100;
+          s.gap = s.plannedPct - s.verifiedPct;
+        });
+        const plannedPct = plannedAt(today);
+        // Progress log (one point a day, written when the app renders) → recent pace
+        const log = (project.scheduleProgressLog || []).filter((p) => p && p.date).slice(-400);
+        const spi = plannedPct > 0.05 ? actualPct / plannedPct : null;
+        const elapsed = Math.max(0, schDays(start, today) + 1);
+        const avgRate = elapsed > 0 && actualPct > 0 ? actualPct / elapsed : 0; // % per day
+        let recentRate = 0;
+        const older = log.find((p) => schDays(p.date, today) >= 7 && schDays(p.date, today) <= 35);
+        if (older) { const dd = schDays(older.date, today); if (dd > 0) recentRate = Math.max(0, (actualPct - older.pct) / dd); }
+        const rate = recentRate > 0 ? recentRate : avgRate;
+        const remaining = Math.max(0, 100 - actualPct);
+        let forecastFinish = null; let forecastBasis = '';
+        if (actualPct >= 99.5) { forecastFinish = today; forecastBasis = 'Complete'; }
+        else if (today < start && actualPct <= 0) { forecastFinish = finish; forecastBasis = 'Not started — contractor\'s dates stand'; }
+        else if (rate > 0) { forecastFinish = schAddDays(today, remaining / rate); forecastBasis = recentRate > 0 ? 'Pace of the last weeks' : 'Average pace since the schedule started'; }
+        const daysLate = forecastFinish ? schDays(finish, forecastFinish) : null;
+        const reqRate = today < finish ? remaining / Math.max(1, schDays(today, finish)) : null;
+        const contractFinish = (() => {
+          try { const m4 = computeModule4Summary(project); return m4.revisedCompletionDate || m4.originalCompletionDate || ''; } catch (e) { return ''; }
+        })();
+        const status = actualPct >= 99.5 ? 'COMPLETE' : spi === null ? 'NOT_STARTED' : spi >= 0.97 ? 'ON_TRACK' : spi >= 0.85 ? 'SLIPPING' : 'BEHIND';
+        return { sch, tasks, today, start, finish, plannedAt, plannedPct, actualPct, spi, rate, avgRate, recentRate, reqRate, remaining, forecastFinish, forecastBasis, daysLate, contractFinish, status, secRows, unlinked, totalValue, log };
+      }
+
+      function schSnapshot(project) {
+        if (!project || !project.schedule || !project.schedule.tasks || !project.schedule.tasks.length) return;
+        const mdl = schModel(project); if (!mdl || mdl.empty) return;
+        if (!Array.isArray(project.scheduleProgressLog)) project.scheduleProgressLog = [];
+        const log = project.scheduleProgressLog; const today = mdl.today;
+        const pct = Math.round(mdl.actualPct * 100) / 100;
+        const last = log[log.length - 1];
+        if (last && last.date === today) { if (last.pct !== pct) { last.pct = pct; persistState(); } return; }
+        log.push({ date: today, pct });
+        if (log.length > 500) log.splice(0, log.length - 500);
+        persistState();
+      }
+
+      const SCH_COL = { planned: '#38bdf8', actual: '#34d399', forecast: '#fbbf24', contract: '#f43f5e', grid: '#334155', text: '#94a3b8' };
+      function schSCurveSvg(m) {
+        const W = 860, H = 340, L = 46, R = 18, T = 18, B = 40;
+        const ends = [m.finish, m.forecastFinish || m.finish, m.contractFinish || m.finish, m.today];
+        const x1 = ends.reduce((a, b) => (a > b ? a : b));
+        const x0 = m.start < m.today ? m.start : m.today;
+        const span = Math.max(1, schDays(x0, x1) + 14);
+        const X = (iso) => L + ((schDays(x0, iso)) / span) * (W - L - R);
+        const Y = (p) => T + (1 - Math.max(0, Math.min(100, p)) / 100) * (H - T - B);
+        let g = '';
+        for (let p = 0; p <= 100; p += 25) g += `<line x1="${L}" x2="${W - R}" y1="${Y(p)}" y2="${Y(p)}" stroke="${SCH_COL.grid}" stroke-width="1"/><text x="${L - 6}" y="${Y(p) + 4}" text-anchor="end" font-size="11" fill="${SCH_COL.text}">${p}%</text>`;
+        // month ticks
+        const d0 = schDate(x0); let cur = new Date(d0.getFullYear(), d0.getMonth() + 1, 1);
+        const stepM = span > 420 ? 2 : 1;
+        let k = 0;
+        while (schIso(cur) <= x1) {
+          if (k % stepM === 0) g += `<line x1="${X(schIso(cur))}" x2="${X(schIso(cur))}" y1="${T}" y2="${H - B}" stroke="${SCH_COL.grid}" stroke-dasharray="2 4"/><text x="${X(schIso(cur))}" y="${H - B + 16}" text-anchor="middle" font-size="11" fill="${SCH_COL.text}">${SCH_MONTHS[cur.getMonth()]} ${String(cur.getFullYear()).slice(2)}</text>`;
+          cur = new Date(cur.getFullYear(), cur.getMonth() + 1, 1); k++;
+        }
+        const pts = [];
+        const stepD = Math.max(1, Math.round(schDays(m.start, m.finish) / 60));
+        for (let d = m.start; d <= m.finish; d = schAddDays(d, stepD)) pts.push([d, m.plannedAt(d)]);
+        pts.push([m.finish, m.plannedAt(m.finish)]);
+        const planned = pts.map((p) => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(' ');
+        const actPts = (m.log || []).filter((p) => p.date >= x0).map((p) => [p.date, p.pct]);
+        if (!actPts.length || actPts[actPts.length - 1][0] !== m.today) actPts.push([m.today, m.actualPct]);
+        if (actPts[0][0] > m.start && actPts[0][1] > 0.01) actPts.unshift([m.start, 0]);
+        const actual = actPts.map((p) => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(' ');
+        let fc = '';
+        if (m.forecastFinish && m.actualPct < 99.5 && m.forecastFinish > m.today) {
+          fc = `<polyline points="${X(m.today).toFixed(1)},${Y(m.actualPct).toFixed(1)} ${X(m.forecastFinish).toFixed(1)},${Y(100).toFixed(1)}" fill="none" stroke="${SCH_COL.forecast}" stroke-width="2.5" stroke-dasharray="7 5"/><circle cx="${X(m.forecastFinish).toFixed(1)}" cy="${Y(100).toFixed(1)}" r="5" fill="${SCH_COL.forecast}"><title>Forecast completion ${schFmt(m.forecastFinish)}</title></circle>`;
+        }
+        const vline = (iso, col, label, dy) => (iso && iso >= x0 && iso <= x1 ? `<line x1="${X(iso)}" x2="${X(iso)}" y1="${T}" y2="${H - B}" stroke="${col}" stroke-width="1.5" stroke-dasharray="4 3"/><text x="${X(iso) + 4}" y="${T + dy}" font-size="11" font-weight="700" fill="${col}">${label}</text>` : '');
+        return `<svg viewBox="0 0 ${W} ${H}" class="w-full" role="img" aria-label="Planned versus verified progress S-curve with projection">
+          <rect x="0" y="0" width="${W}" height="${H}" fill="transparent"/>${g}
+          ${vline(m.finish, SCH_COL.planned, 'Scheduled finish', 12)}
+          ${vline(m.contractFinish, SCH_COL.contract, 'Contract completion', 26)}
+          ${vline(m.today, '#e2e8f0', 'Today', 40)}
+          <polyline points="${planned}" fill="none" stroke="${SCH_COL.planned}" stroke-width="3"/>
+          ${fc}
+          <polyline points="${actual}" fill="none" stroke="${SCH_COL.actual}" stroke-width="3.5"/>
+          <circle cx="${X(m.today).toFixed(1)}" cy="${Y(m.actualPct).toFixed(1)}" r="5.5" fill="${SCH_COL.actual}" stroke="#0f172a" stroke-width="2"><title>Verified ${m.actualPct.toFixed(1)}% today</title></circle>
+          <circle cx="${X(m.today).toFixed(1)}" cy="${Y(m.plannedPct).toFixed(1)}" r="5" fill="${SCH_COL.planned}" stroke="#0f172a" stroke-width="2"><title>Planned ${m.plannedPct.toFixed(1)}% today</title></circle>
+        </svg>`;
+      }
+
+      function schGanttHtml(m) {
+        const x0 = m.start; const x1 = [m.finish, m.forecastFinish || m.finish].reduce((a, b) => (a > b ? a : b));
+        const span = Math.max(1, schDays(x0, x1) + 1);
+        const pos = (iso) => Math.max(0, Math.min(100, (schDays(x0, iso) / span) * 100));
+        const todayX = pos(m.today);
+        const stCol = { DONE: '#34d399', ON_TRACK: '#34d399', SLIPPING: '#fbbf24', BEHIND: '#f43f5e', NOT_DUE: '#64748b' };
+        const stTxt = { DONE: 'Done', ON_TRACK: 'On track', SLIPPING: 'Slipping', BEHIND: 'Behind', NOT_DUE: 'Not due yet' };
+        const rows = [];
+        m.secRows.forEach((s) => {
+          rows.push(`<div class="px-2 pt-2 pb-0.5 text-[11px] font-black uppercase tracking-wider text-yellow-200 bg-yellow-500/10 border-t border-slate-800">${escapeHTML(s.name)} <span class="font-mono-num text-slate-400 normal-case font-bold">· verified ${s.verifiedPct.toFixed(0)}% vs planned ${s.plannedPct.toFixed(0)}%</span></div>`);
+          s.tasks.forEach((t) => {
+            const l = pos(t.start); const w = Math.max(1.2, pos(schAddDays(t.finish, 1)) - l);
+            rows.push(`<div class="grid items-center gap-2 px-2 py-1" style="grid-template-columns:minmax(150px,26%) 1fr 92px">
+              <div class="text-[11px] text-slate-200 leading-tight">${escapeHTML(t.name)}<div class="text-[10px] text-slate-500 font-mono-num">${schFmt(t.start)} → ${schFmt(t.finish)}</div></div>
+              <div class="relative h-5 rounded bg-slate-900/70">
+                <div class="absolute top-0 h-5 rounded" style="left:${l}%;width:${w}%;background:#1e3a5f;border:1px solid ${SCH_COL.planned}" title="Planned ${schFmt(t.start)} → ${schFmt(t.finish)}"></div>
+                <div class="absolute top-1 h-3 rounded-sm" style="left:${l}%;width:${(w * t.actualPct) / 100}%;background:${stCol[t.status]}" title="Verified ${t.actualPct.toFixed(0)}%"></div>
+                <div class="absolute -top-0.5 h-6 w-px bg-white/80" style="left:${todayX}%"></div>
+              </div>
+              <div class="text-[10px] font-black text-right" style="color:${stCol[t.status]}">${stTxt[t.status]} · ${t.actualPct.toFixed(0)}%</div>
+            </div>`);
+          });
+        });
+        return `<div class="rounded-lg border border-slate-800 overflow-hidden">${rows.join('')}</div>
+          <div class="flex flex-wrap gap-3 mt-2 text-[10px] text-slate-400"><span><span class="inline-block w-3 h-2 align-middle" style="background:#1e3a5f;border:1px solid ${SCH_COL.planned}"></span> Contractor's planned bar</span><span><span class="inline-block w-3 h-2 align-middle bg-emerald-400"></span> Verified progress</span><span>White line = today</span></div>`;
+      }
+
+      function schBuildAiPrompt(project, m) {
+        const r1 = (n) => Math.round((Number(n) || 0) * 10) / 10;
+        let m4 = {}; try { m4 = computeModule4Summary(project); } catch (e) { m4 = {}; }
+        const lines = [];
+        lines.push(`PROJECT: ${project.name}`);
+        lines.push(`TODAY: ${m.today}. Contractor schedule runs ${m.start} to ${m.finish}. Contract completion date on file: ${m.contractFinish || 'not set'}.`);
+        lines.push(`OVERALL (value-weighted): planned ${r1(m.plannedPct)}% vs PM-verified ${r1(m.actualPct)}% (SPI ${m.spi === null ? 'n/a' : m.spi.toFixed(2)}). Status: ${m.status}.`);
+        lines.push(`PACE: average ${r1(m.avgRate * 7)}% of the works per week since start; recent ${m.recentRate > 0 ? r1(m.recentRate * 7) + '% per week' : 'not enough history'}; needed to finish on schedule ${m.reqRate === null ? 'n/a (past scheduled finish)' : r1(m.reqRate * 7) + '% per week'}.`);
+        lines.push(`PROJECTION: ${m.forecastFinish ? `completion about ${m.forecastFinish} (${m.daysLate > 0 ? m.daysLate + ' days after' : Math.abs(m.daysLate) + ' days before'} the scheduled finish) — basis: ${m.forecastBasis}` : 'cannot be projected yet (no verified progress)'}.`);
+        lines.push('SECTIONS (planned vs verified today):');
+        m.secRows.forEach((s) => lines.push(`- ${s.name}: planned ${r1(s.plannedPct)}%, verified ${r1(s.verifiedPct)}%, value ${formatJMD(s.amount)}; tasks: ${s.tasks.map((t) => `${t.name} (${t.start} to ${t.finish}, verified ${r1(t.actualPct)}%, ${t.status})`).join('; ')}`));
+        if (m.unlinked.length) lines.push(`UNLINKED TASKS (not tied to a BQ section, excluded from the numbers): ${m.unlinked.map((t) => t.name).join('; ')}`);
+        const cl = m.tasks.filter((t) => t.contractorPct !== null && t.contractorPct !== undefined);
+        if (cl.length) lines.push(`CONTRACTOR-REPORTED % COMPLETE in their file: ${cl.map((t) => `${t.name} ${t.contractorPct}%`).join('; ')}`);
+        lines.push(`OTHER: open NCRs ${m4.openNcrs || 0}, open critical snags ${m4.openCriticalSnags || 0}, approved EOT days ${m4.approvedEotDays || 0}, pending EOT days ${m4.pendingEotDays || 0}, variations ${(project.variationOrders || []).length}.`);
+        return `${AI_ASSIST_RULES}
+TASK: You are advising the Project Manager on programme. From ONLY the data below write: (1) a two-sentence verdict on whether the contractor is ahead, on track or behind; (2) the three sections or tasks driving any delay, with the numbers; (3) five specific recovery actions the PM can ask the contractor for, in priority order (for example resequencing, overlapping activities, extra crews or shifts, material or procurement chasers), each tied to a section named in the data; (4) what to request in writing from the contractor, such as a recovery programme or revised dates, and whether the delay position bears on any extension of time; (5) two risks to watch. Keep it practical and under 350 words. Do not invent causes, weather, dates or figures that are not in the data; say when the data cannot support a point.
+DATA:
+${lines.join('\n')}`;
+      }
+
+      function renderModule8ScheduleTab(project) {
+        const role = state.security.currentRole;
+        const canEdit = !role || role === 'PM';
+        const secs = (project.computed && project.computed.sections) || [];
+        const physSecs = secs.filter((s) => s.physicalAmount > 0).map((s) => s.sectionName);
+        const imp = state.schImport;
+        const m = schModel(project);
+        const statusUi = {
+          ON_TRACK: ['On track', '#34d399', 'Verified progress is within a few points of the plan.'],
+          SLIPPING: ['Slipping', '#fbbf24', 'Verified progress is trailing the plan. Act before it widens.'],
+          BEHIND: ['Behind', '#f43f5e', 'Verified progress is well below the plan.'],
+          COMPLETE: ['Complete', '#34d399', 'All scheduled work is verified complete.'],
+          NOT_STARTED: ['Not started', '#94a3b8', 'The first scheduled start date has not been reached.']
+        };
+        const tile = (label, value, sub, col) => `<div class="prom-card p-3.5 border-l-4" style="border-left-color:${col || '#475569'}"><div class="text-[10px] font-bold uppercase tracking-wider" style="color:${col || '#94a3b8'}">${label}</div><div class="text-lg font-mono-num font-black text-white mt-1">${value}</div><div class="text-[11px] text-slate-400 mt-0.5">${sub || ''}</div></div>`;
+
+        const importPanel = imp ? `
+          <div class="prom-card p-4 border-amber-400/60">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div><div class="text-xs font-black uppercase tracking-wider text-amber-300">Check the schedule before it is applied</div>
+              <div class="text-[11px] text-slate-400">${escapeHTML(imp.fileName)} · ${imp.tasks.length} tasks read${imp.droppedSummaries ? ` · ${imp.droppedSummaries} summary rows left out` : ''}. Pick the BQ section each task belongs to — that is what links the contractor's dates to your verified progress. Untick anything that is not work on site.</div></div>
+              <div class="flex gap-2"><button type="button" id="schApplyBtn" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer">Apply schedule</button><button type="button" id="schCancelBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer">Cancel</button></div>
+            </div>
+            <div class="overflow-x-auto max-h-[420px] overflow-y-auto"><table class="w-full text-xs"><thead><tr class="text-[10px] uppercase tracking-wider text-slate-400 border-b border-slate-800"><th class="py-1.5 px-2 text-left">Use</th><th class="py-1.5 px-2 text-left">Task</th><th class="py-1.5 px-2 text-left">Start</th><th class="py-1.5 px-2 text-left">Finish</th><th class="py-1.5 px-2 text-left">Contractor %</th><th class="py-1.5 px-2 text-left">BQ section</th></tr></thead><tbody class="divide-y divide-slate-800/70">
+            ${imp.tasks.map((t, i) => `<tr><td class="py-1 px-2"><input type="checkbox" data-sch-imp-inc="${i}" ${t.include !== false ? 'checked' : ''}></td><td class="py-1 px-2 text-slate-100">${escapeHTML(t.name)}</td><td class="py-1 px-2 font-mono-num text-slate-300"><input type="date" data-sch-imp-start="${i}" value="${t.start}" class="bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-[11px]"></td><td class="py-1 px-2 font-mono-num text-slate-300"><input type="date" data-sch-imp-fin="${i}" value="${t.finish}" class="bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-[11px]"></td><td class="py-1 px-2 font-mono-num text-slate-400">${t.contractorPct === null || t.contractorPct === undefined ? '—' : t.contractorPct + '%'}</td><td class="py-1 px-2"><select data-sch-imp-sec="${i}" class="bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-[11px] max-w-[260px]"><option value="">— not linked —</option>${physSecs.map((s) => `<option value="${escapeHTML(s)}" ${t.section === s ? 'selected' : ''}>${escapeHTML(s)}</option>`).join('')}</select></td></tr>`).join('')}
+            </tbody></table></div>
+            <div class="text-[11px] text-slate-500 mt-2">Dates are read day-first (DD/MM/YYYY). If a date looks wrong, correct it in the date box before applying.</div>
+          </div>` : '';
+
+        const toolbar = canEdit ? `<div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="schImportBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-sky-400/60 text-sky-300 text-xs font-bold cursor-pointer">📅 Import contractor schedule (.xlsx / .csv)</button>
+            <button type="button" id="schAddTaskBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-600 text-slate-200 text-xs font-bold cursor-pointer">＋ Add a task by hand</button>
+            ${m ? `<button type="button" id="schClearBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-rose-950 border border-slate-700 text-rose-300 text-xs font-bold cursor-pointer">Remove schedule</button>` : ''}
+          </div>` : '';
+
+        const addForm = state.schAdd ? `<div class="prom-card p-3 flex flex-wrap items-end gap-2">
+            <label class="text-[10px] uppercase font-bold text-slate-400">Task<input id="schNewName" class="block mt-0.5 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs w-64" placeholder="e.g. Roofing — main buildings"></label>
+            <label class="text-[10px] uppercase font-bold text-slate-400">Start<input id="schNewStart" type="date" class="block mt-0.5 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs"></label>
+            <label class="text-[10px] uppercase font-bold text-slate-400">Finish<input id="schNewFin" type="date" class="block mt-0.5 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs"></label>
+            <label class="text-[10px] uppercase font-bold text-slate-400">BQ section<select id="schNewSec" class="block mt-0.5 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs max-w-[260px]"><option value="">— choose —</option>${physSecs.map((s) => `<option value="${escapeHTML(s)}">${escapeHTML(s)}</option>`).join('')}</select></label>
+            <button type="button" id="schNewSave" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer">Add task</button>
+          </div>` : '';
+
+        if (!m || m.empty) {
+          return `<div class="max-w-[1400px] mx-auto flex flex-col gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-2"><div><div class="text-sm font-black text-white">📅 Schedule &amp; Programme</div><div class="text-[11px] text-slate-400">Import the contractor's schedule to compare the plan with your verified progress and to project the completion date.</div></div>${toolbar}</div>
+            ${importPanel}${addForm}
+            ${m && m.empty ? `<div class="prom-card p-4 text-xs text-amber-300">The schedule is loaded, but none of its tasks is linked to a BQ section yet, so there is nothing to compare. Remove it and import again, linking each task to a section.</div>` : `<div class="prom-card p-8 text-center text-xs text-slate-400">No schedule loaded yet. Use <strong>Import contractor schedule</strong> for an MS Project or Primavera export saved as Excel/CSV, or <strong>Add a task by hand</strong> to key in a schedule from a PDF.</div>`}
+          </div>`;
+        }
+        const su = statusUi[m.status];
+        const late = m.daysLate;
+        const forecastTxt = m.forecastFinish ? schFmt(m.forecastFinish) : 'Not enough progress yet';
+        const lateTxt = late === null ? '' : late > 0 ? `${late} day${late === 1 ? '' : 's'} after the scheduled finish` : late < 0 ? `${Math.abs(late)} day${late === -1 ? '' : 's'} ahead of the scheduled finish` : 'on the scheduled finish';
+        const vsContract = m.forecastFinish && m.contractFinish ? schDays(m.contractFinish, m.forecastFinish) : null;
+        const wk = (r) => (r * 7).toFixed(1) + '% / wk';
+        const ai = state.schAi;
+        return `<div class="max-w-[1400px] mx-auto flex flex-col gap-3">
+          <div class="flex flex-wrap items-center justify-between gap-2"><div><div class="text-sm font-black text-white">📅 Schedule &amp; Programme</div><div class="text-[11px] text-slate-400">${escapeHTML(m.sch.fileName || 'Hand-entered schedule')} · ${m.tasks.length} tasks · ${schFmt(m.start)} → ${schFmt(m.finish)} · progress is your verified % by BQ section</div></div>${toolbar}</div>
+          ${importPanel}${addForm}
+          <div class="prom-card p-3 flex flex-wrap items-center gap-3" style="border-left:6px solid ${su[1]}"><div class="text-base font-black" style="color:${su[1]}">${su[0].toUpperCase()}</div><div class="text-xs text-slate-300">${su[2]}${m.spi !== null ? ` Schedule Performance Index ${m.spi.toFixed(2)} (1.00 = exactly on plan).` : ''}</div></div>
+          <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+            ${tile('Planned today', m.plannedPct.toFixed(1) + '%', 'Per contractor\'s dates, value-weighted', SCH_COL.planned)}
+            ${tile('Verified today', m.actualPct.toFixed(1) + '%', 'Your verified progress', SCH_COL.actual)}
+            ${tile('Gap', (m.actualPct - m.plannedPct >= 0 ? '+' : '') + (m.actualPct - m.plannedPct).toFixed(1) + ' pts', m.actualPct - m.plannedPct >= -2 ? 'At or ahead of plan' : 'Behind plan', su[1])}
+            ${tile('Forecast completion', forecastTxt, lateTxt || m.forecastBasis, SCH_COL.forecast)}
+            ${tile('Pace needed', m.reqRate === null ? 'Past finish date' : wk(m.reqRate), `Now: ${m.rate > 0 ? wk(m.rate) : 'no pace yet'}${m.rate > 0 && m.reqRate ? ` (${(m.reqRate / m.rate).toFixed(1)}× needed)` : ''}`, '#a78bfa')}
+          </div>
+          ${vsContract !== null ? `<div class="text-[11px] ${vsContract > 0 ? 'text-rose-300' : 'text-emerald-300'}">Against the contract completion date (${schFmt(m.contractFinish)}): forecast is ${vsContract > 0 ? vsContract + ' days late — liquidated damages / EOT position needs attention' : vsContract < 0 ? Math.abs(vsContract) + ' days inside it' : 'exactly on it'}.</div>` : ''}
+          <div class="prom-card p-3"><div class="flex flex-wrap items-center justify-between gap-2 mb-1"><div class="text-xs font-black uppercase tracking-wider text-sky-300">Progress S-curve — plan vs verified, with projection</div>
+            <div class="flex flex-wrap gap-3 text-[10px] text-slate-300"><span><span class="inline-block w-5 h-0.5 align-middle" style="background:${SCH_COL.planned};height:3px"></span> Planned</span><span><span class="inline-block w-5 align-middle" style="background:${SCH_COL.actual};height:3px"></span> Verified</span><span><span class="inline-block w-5 align-middle border-t-2 border-dashed" style="border-color:${SCH_COL.forecast}"></span> Projection</span></div></div>
+            ${schSCurveSvg(m)}
+            <div class="text-[10px] text-slate-500">The verified line builds up day by day from when this schedule was loaded. Projection = remaining work at ${m.recentRate > 0 ? 'the pace of the last weeks' : 'the average pace so far'}.</div></div>
+          <div class="prom-card p-3"><div class="text-xs font-black uppercase tracking-wider text-sky-300 mb-2">Planned vs verified by BQ section</div>
+            <div class="flex flex-col gap-1.5">${m.secRows.map((s) => {
+              const col = s.gap > 15 ? '#f43f5e' : s.gap > 5 ? '#fbbf24' : '#34d399';
+              return `<div class="grid items-center gap-2" style="grid-template-columns:minmax(150px,28%) 1fr 150px"><div class="text-[11px] text-slate-200">${escapeHTML(s.name)}</div><div class="relative h-4 rounded bg-slate-900"><div class="absolute inset-y-0 left-0 rounded" style="width:${Math.min(100, s.plannedPct)}%;background:#1e3a5f;border-right:2px solid ${SCH_COL.planned}"></div><div class="absolute top-1 h-2 rounded-sm" style="width:${Math.min(100, s.verifiedPct)}%;background:${col}"></div></div><div class="text-[10px] font-mono-num text-slate-300 text-right">plan ${s.plannedPct.toFixed(0)}% · verified <span style="color:${col}" class="font-black">${s.verifiedPct.toFixed(0)}%</span></div></div>`;
+            }).join('')}</div></div>
+          <div class="prom-card p-3"><div class="text-xs font-black uppercase tracking-wider text-sky-300 mb-2">Programme chart (Gantt) with verified progress</div>${schGanttHtml(m)}</div>
+          ${m.unlinked.length ? `<div class="prom-card p-3 text-[11px] text-amber-300">${m.unlinked.length} task(s) are not linked to a BQ section, so they are left out of the numbers: ${m.unlinked.map((t) => escapeHTML(t.name)).join('; ')}.</div>` : ''}
+          ${m.tasks.some((t) => t.contractorPct !== null && t.contractorPct !== undefined) ? `<div class="prom-card p-3"><div class="text-xs font-black uppercase tracking-wider text-sky-300 mb-1">What the contractor reports vs what you verified</div><div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="text-[10px] uppercase tracking-wider text-slate-400 border-b border-slate-800"><th class="py-1 px-2 text-left">Task</th><th class="py-1 px-2 text-right">Contractor %</th><th class="py-1 px-2 text-right">Verified %</th><th class="py-1 px-2 text-right">Difference</th></tr></thead><tbody class="divide-y divide-slate-800/70">${m.secRows.flatMap((s) => s.tasks).filter((t) => t.contractorPct !== null && t.contractorPct !== undefined).map((t) => { const d = t.contractorPct - t.actualPct; return `<tr><td class="py-1 px-2 text-slate-200">${escapeHTML(t.name)}</td><td class="py-1 px-2 text-right font-mono-num">${t.contractorPct}%</td><td class="py-1 px-2 text-right font-mono-num">${t.actualPct.toFixed(0)}%</td><td class="py-1 px-2 text-right font-mono-num font-black ${d > 10 ? 'text-rose-400' : 'text-slate-300'}">${d > 0 ? '+' : ''}${d.toFixed(0)} pts${d > 10 ? ' ⚠ over-reported?' : ''}</td></tr>`; }).join('')}</tbody></table></div></div>` : ''}
+          <div class="prom-card p-4 border-emerald-400/40"><div class="flex flex-wrap items-center justify-between gap-2"><div><div class="text-xs font-black uppercase tracking-wider text-emerald-300">✨ Recommendations for the work</div><div class="text-[11px] text-slate-400">Reads the figures on this page and suggests actions. It only suggests — you decide.</div></div><button type="button" id="schAiBtn" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer">Get recommendations</button></div>
+            ${ai ? `<div class="mt-3 text-xs text-slate-100 whitespace-pre-wrap leading-relaxed border-t border-slate-800 pt-3">${escapeHTML(ai.text)}<div class="text-[10px] text-slate-500 mt-2">Generated ${escapeHTML(ai.at)} from the figures above. Review before acting.</div></div>` : ''}</div>
+        </div>`;
+      }
+
+      function bindScheduleTab() {
+        const project = getCurrentProject(); if (!project) return;
+        const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
+        on('schImportBtn', 'click', () => document.getElementById('scheduleFileInput')?.click());
+        on('schAddTaskBtn', 'click', () => { state.schAdd = !state.schAdd; renderApp(); });
+        on('schCancelBtn', 'click', () => { state.schImport = null; renderApp(); });
+        on('schClearBtn', 'click', () => {
+          if (!confirm('Remove the loaded schedule and its progress history from this project?')) return;
+          appendImmutableAuditEntry(project, { projectSection: 'Schedule & Programme', fieldChanged: 'Schedule removed', oldValue: `${(project.schedule.tasks || []).length} tasks`, newValue: 'none', reasonNote: 'PM removed the loaded schedule' });
+          project.schedule = null; project.scheduleProgressLog = []; state.schAi = null; persistState(); renderApp();
+        });
+        on('schNewSave', 'click', () => {
+          const name = (document.getElementById('schNewName')?.value || '').trim();
+          const s = document.getElementById('schNewStart')?.value; const f = document.getElementById('schNewFin')?.value;
+          const sec = document.getElementById('schNewSec')?.value || '';
+          if (!name || !s || !f) { notify('⚠️ Give the task a name, a start date and a finish date.'); return; }
+          if (!project.schedule) project.schedule = { fileName: 'Hand-entered schedule', importedAt: new Date().toISOString(), tasks: [] };
+          project.schedule.tasks.push({ id: `sch-${Date.now().toString(36)}`, name, start: s <= f ? s : f, finish: s <= f ? f : s, contractorPct: null, section: sec, include: true });
+          state.schAdd = false; state.schAi = null; persistState(); renderApp();
+        });
+        const fileIn = document.getElementById('scheduleFileInput');
+        if (fileIn && !fileIn.__bound) {
+          fileIn.__bound = true;
+          fileIn.addEventListener('change', async (e) => {
+            const file = e.target.files && e.target.files[0]; if (!file) return;
+            e.target.value = '';
+            try {
+              const buf = await file.arrayBuffer();
+              const wb = XLSX.read(buf, { type: 'array', cellDates: true });
+              let best = { tasks: [] };
+              wb.SheetNames.forEach((sn) => {
+                const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: '' });
+                const res = schParseRows(rows);
+                if (res.tasks && res.tasks.length > best.tasks.length) best = res;
+              });
+              if (!best.tasks.length) { notify(`⚠️ ${best.error || 'No tasks with a name, start and finish date were found in this file.'}`); return; }
+              const proj = getCurrentProject();
+              const names = ((proj.computed && proj.computed.sections) || []).filter((s) => s.physicalAmount > 0).map((s) => s.sectionName);
+              best.tasks.forEach((t) => { t.section = schSuggestSection(t.name, names); });
+              state.schImport = { fileName: file.name, tasks: best.tasks, droppedSummaries: best.droppedSummaries || 0 };
+              state.activeTab = 'module8_schedule';
+              renderApp();
+            } catch (err) { notify('⚠️ Could not read that file: ' + (err && err.message ? err.message : err)); }
+          });
+        }
+        document.querySelectorAll('[data-sch-imp-inc]').forEach((el) => el.addEventListener('change', () => { state.schImport.tasks[+el.getAttribute('data-sch-imp-inc')].include = el.checked; }));
+        document.querySelectorAll('[data-sch-imp-sec]').forEach((el) => el.addEventListener('change', () => { state.schImport.tasks[+el.getAttribute('data-sch-imp-sec')].section = el.value; }));
+        document.querySelectorAll('[data-sch-imp-start]').forEach((el) => el.addEventListener('change', () => { if (el.value) state.schImport.tasks[+el.getAttribute('data-sch-imp-start')].start = el.value; }));
+        document.querySelectorAll('[data-sch-imp-fin]').forEach((el) => el.addEventListener('change', () => { if (el.value) state.schImport.tasks[+el.getAttribute('data-sch-imp-fin')].finish = el.value; }));
+        on('schApplyBtn', 'click', () => {
+          const imp = state.schImport; if (!imp) return;
+          const used = imp.tasks.filter((t) => t.include !== false);
+          if (!used.length) { notify('⚠️ Tick at least one task.'); return; }
+          if (!used.some((t) => t.section)) { notify('⚠️ Link at least one task to a BQ section, otherwise there is no progress to compare against.'); return; }
+          const old = project.schedule ? (project.schedule.tasks || []).length : 0;
+          project.schedule = { fileName: imp.fileName, importedAt: new Date().toISOString(), tasks: imp.tasks.map((t) => ({ ...t, finish: t.finish < t.start ? t.start : t.finish })) };
+          if (!Array.isArray(project.scheduleProgressLog)) project.scheduleProgressLog = [];
+          appendImmutableAuditEntry(project, { projectSection: 'Schedule & Programme', fieldChanged: old ? 'Schedule replaced' : 'Schedule loaded', oldValue: old ? `${old} tasks` : 'none', newValue: `${used.length} tasks from ${imp.fileName}`, reasonNote: 'Contractor schedule linked to BQ sections' });
+          state.schImport = null; state.schAi = null; persistState(); notify(`📅 Schedule applied — ${used.length} tasks`); renderApp();
+        });
+        on('schAiBtn', 'click', async (e) => {
+          const btn = e.currentTarget; const mdl = schModel(project); if (!mdl || mdl.empty) return;
+          const sample = await aiGetSample();
+          if (!sample) { notify('No AI is connected (Security Settings). The charts and projection above still work without it.'); return; }
+          btn.disabled = true; btn.textContent = 'Working…';
+          try {
+            const res = await sample(schBuildAiPrompt(project, mdl), { cache: false, maxTokens: 1100 });
+            state.schAi = { text: (res && res.text ? res.text : 'No answer came back.').trim(), at: new Date().toLocaleString() };
+            renderApp();
+          } catch (err) { notify(aiErrText(err)); btn.disabled = false; btn.textContent = 'Get recommendations'; }
+        });
       }
 
       function renderModule4FieldOpsTab(project) {
@@ -13996,7 +14449,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyReadOnlyRoleGuard() {
         // The BQ / revision / claim upload pickers live outside the page body; only PM screens use them.
         const lockedRole = RO_ROLES.includes(state.security.currentRole);
-        ['bqImportFileInput', 'bqHeadingsFileInput', 'bqRevisionFileInput', 'm2ClaimFileInput'].forEach((id) => {
+        ['bqImportFileInput', 'bqHeadingsFileInput', 'bqRevisionFileInput', 'm2ClaimFileInput', 'scheduleFileInput'].forEach((id) => {
           const f = document.getElementById(id);
           if (f) f.disabled = lockedRole;
         });
@@ -14045,7 +14498,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-s';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-t';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
@@ -14301,10 +14754,10 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         // (e.g. left over from a prior PM session in this browser), redirect to their
         // own workspace rather than rendering a PM-only screen.
         if (project && state.security.currentRole === 'QS') {
-          const qsAllowed = ['home', 'project_home', 'bq_baseline', 'pre_audit', 'revisions', 'audit_trail', 'module2_claims', 'module3_variations', 'module6_qs_eng'];
+          const qsAllowed = ['home', 'project_home', 'bq_baseline', 'pre_audit', 'revisions', 'audit_trail', 'module2_claims', 'module3_variations', 'module6_qs_eng', 'module8_schedule'];
           if (!qsAllowed.includes(state.activeTab)) state.activeTab = 'module6_qs_eng';
         } else if (project && state.security.currentRole === 'ENGINEER') {
-          const engineerAllowed = ['home', 'project_home', 'bq_baseline', 'pre_audit', 'revisions', 'audit_trail', 'module4_field_ops', 'module6_qs_eng'];
+          const engineerAllowed = ['home', 'project_home', 'bq_baseline', 'pre_audit', 'revisions', 'audit_trail', 'module4_field_ops', 'module6_qs_eng', 'module8_schedule'];
           if (!engineerAllowed.includes(state.activeTab)) state.activeTab = 'module6_qs_eng';
         } else if (project && state.security.currentRole === 'PROCUREMENT') {
           const procAllowed = ['home', 'project_home', 'module7_procurement'];
@@ -14332,6 +14785,9 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           mainPanelHtml = renderModule3VariationsTab(project);
         } else if (state.activeTab === 'module4_field_ops') {
           mainPanelHtml = renderModule4FieldOpsTab(project);
+        } else if (state.activeTab === 'module8_schedule') {
+          schSnapshot(project);
+          mainPanelHtml = renderModule8ScheduleTab(project);
         } else if (state.activeTab === 'module5_executive') {
           mainPanelHtml = renderModule5ExecutiveTab(project);
         } else if (state.activeTab === 'module6_qs_eng') {
@@ -14851,6 +15307,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           });
         });
 
+        if (state.activeTab === 'module8_schedule') bindScheduleTab();
         document.querySelectorAll('select[data-set-part]').forEach((sel) => {
           sel.addEventListener('change', () => {
             const val = sel.value;
