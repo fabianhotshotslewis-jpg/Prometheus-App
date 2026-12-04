@@ -1,10 +1,15 @@
 const { app, BrowserWindow, shell, Menu, ipcMain, dialog } = require('electron');
 const path = require('path');
 const backup = require('./backup');
+const updater = require('./updater');
+const { net } = require('electron');
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 
 let win;
+let current = { hash: '' };
+let updateTimer = null;
+let updatePrompted = '';
 function createWindow() {
   win = new BrowserWindow({
     width: 1400, height: 900, minWidth: 1000, minHeight: 650,
@@ -15,7 +20,8 @@ function createWindow() {
   Menu.setApplicationMenu(null);
   hookClose();
   win.maximize();
-  win.loadFile(path.join(__dirname, 'app', 'index.html'));
+  current = updater.pickPage(app.getPath('userData'), path.join(__dirname, 'app'));
+  win.loadFile(current.file);
   // Windows/Electron quirk: after a native confirm()/alert() (e.g. Import backup) text boxes can stay
   // unclickable until the window loses and regains focus. Nudge focus after every load and after dialogs.
   const nudge = () => { if (!win || win.isDestroyed()) return; win.blur(); win.focus(); win.webContents.focus(); };
@@ -68,5 +74,24 @@ function hookClose() {
   });
 }
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-app.whenReady().then(createWindow);
+async function runUpdateCheck() {
+  if (!win || win.isDestroyed()) return;
+  const res = await updater.checkForUpdate((u) => net.fetch(u), app.getPath('userData'), path.join(__dirname, 'app'), current.hash);
+  if (!res.updated || res.hash === updatePrompted || !win || win.isDestroyed()) return;
+  updatePrompted = res.hash;
+  const r = await dialog.showMessageBox(win, {
+    type: 'info', buttons: ['Reload now', 'Later'], defaultId: 0, cancelId: 1, title: 'PROMETHEUS update',
+    message: 'A new version of PROMETHEUS has been downloaded.',
+    detail: 'Reload now to start using it. Your projects are saved and will still be here. Choose Later to keep working; it loads next time you open the app.'
+  });
+  if (r.response === 0 && !win.isDestroyed()) {
+    current = updater.pickPage(app.getPath('userData'), path.join(__dirname, 'app'));
+    win.loadFile(current.file);
+  }
+}
+app.whenReady().then(() => {
+  createWindow();
+  setTimeout(runUpdateCheck, 4000);
+  updateTimer = setInterval(runUpdateCheck, 30 * 60 * 1000);
+});
 app.on('window-all-closed', () => app.quit());
