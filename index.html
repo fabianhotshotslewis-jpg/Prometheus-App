@@ -239,7 +239,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
 
     <!-- File inputs for full BQ import and targeted Rev delta upload -->
     <input type="file" id="bqImportFileInput" accept=".xlsx,.xls,.csv,.pdf,.txt" class="hidden" />
-    <input type="file" id="scheduleFileInput" accept=".xlsx,.xls,.csv" class="hidden" />
+    <input type="file" id="scheduleFileInput" accept=".xlsx,.xls,.csv,.mpp" class="hidden" />
     <input type="file" id="bqHeadingsFileInput" accept=".xlsx,.xls,.csv,.pdf,.txt" class="hidden" />
     <input type="file" id="bqRevisionFileInput" accept=".xlsx,.xls,.csv,.pdf,.txt" class="hidden" />
     <input type="file" id="m2ClaimFileInput" accept=".xlsx,.xls,.csv,.pdf,.txt" class="hidden" />
@@ -9341,7 +9341,7 @@ ${lines.join('\n')}`;
             <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
               <div><div class="text-xs font-black uppercase tracking-wider text-amber-300">Check the schedule before it is applied</div>
               <div class="text-[11px] text-slate-400">${escapeHTML(imp.fileName)} · ${imp.tasks.length} tasks read${imp.droppedSummaries ? ` · ${imp.droppedSummaries} summary rows left out` : ''}. Pick the BQ section each task belongs to — that is what links the contractor's dates to your verified progress. Untick anything that is not work on site.</div></div>
-              <div class="flex gap-2"><button type="button" id="schApplyBtn" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer">Apply schedule</button><button type="button" id="schCancelBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer">Cancel</button></div>
+              <div class="flex flex-wrap items-center gap-2"><select id="schBulkSec" class="bg-slate-950 border border-slate-700 rounded px-1 py-1 text-[11px] max-w-[220px]"><option value="">Link all unlinked tasks to…</option>${physSecs.map((x) => `<option value="${escapeHTML(x)}">${escapeHTML(x)}</option>`).join('')}</select><button type="button" id="schBulkBtn" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer">Apply to unlinked</button><button type="button" id="schApplyBtn" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer">Apply schedule</button><button type="button" id="schCancelBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer">Cancel</button></div>
             </div>
             <div class="overflow-x-auto max-h-[420px] overflow-y-auto"><table class="w-full text-xs"><thead><tr class="text-[10px] uppercase tracking-wider text-slate-400 border-b border-slate-800"><th class="py-1.5 px-2 text-left">Use</th><th class="py-1.5 px-2 text-left">Task</th><th class="py-1.5 px-2 text-left">Start</th><th class="py-1.5 px-2 text-left">Finish</th><th class="py-1.5 px-2 text-left">Contractor %</th><th class="py-1.5 px-2 text-left">BQ section</th></tr></thead><tbody class="divide-y divide-slate-800/70">
             ${imp.tasks.map((t, i) => `<tr><td class="py-1 px-2"><input type="checkbox" data-sch-imp-inc="${i}" ${t.include !== false ? 'checked' : ''}></td><td class="py-1 px-2 text-slate-100">${escapeHTML(t.name)}</td><td class="py-1 px-2 font-mono-num text-slate-300"><input type="date" data-sch-imp-start="${i}" value="${t.start}" class="bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-[11px]"></td><td class="py-1 px-2 font-mono-num text-slate-300"><input type="date" data-sch-imp-fin="${i}" value="${t.finish}" class="bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-[11px]"></td><td class="py-1 px-2 font-mono-num text-slate-400">${t.contractorPct === null || t.contractorPct === undefined ? '—' : t.contractorPct + '%'}</td><td class="py-1 px-2"><select data-sch-imp-sec="${i}" class="bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-[11px] max-w-[260px]"><option value="">— not linked —</option>${physSecs.map((s) => `<option value="${escapeHTML(s)}" ${t.section === s ? 'selected' : ''}>${escapeHTML(s)}</option>`).join('')}</select></td></tr>`).join('')}
@@ -9432,6 +9432,7 @@ ${lines.join('\n')}`;
           fileIn.addEventListener('change', async (e) => {
             const file = e.target.files && e.target.files[0]; if (!file) return;
             e.target.value = '';
+            if (/\.(mpp|mpt|pmxml|xer)$/i.test(file.name)) { notify('⚠️ PROMETHEUS cannot open ' + file.name.split('.').pop().toUpperCase() + ' files directly. In MS Project use File > Save As > Excel Workbook (tick "Project data" / use the default task table), then import that .xlsx. Or send the file to Claude to convert.'); return; }
             try {
               const buf = await file.arrayBuffer();
               const wb = XLSX.read(buf, { type: 'array', cellDates: true });
@@ -9455,6 +9456,11 @@ ${lines.join('\n')}`;
         document.querySelectorAll('[data-sch-imp-sec]').forEach((el) => el.addEventListener('change', () => { state.schImport.tasks[+el.getAttribute('data-sch-imp-sec')].section = el.value; }));
         document.querySelectorAll('[data-sch-imp-start]').forEach((el) => el.addEventListener('change', () => { if (el.value) state.schImport.tasks[+el.getAttribute('data-sch-imp-start')].start = el.value; }));
         document.querySelectorAll('[data-sch-imp-fin]').forEach((el) => el.addEventListener('change', () => { if (el.value) state.schImport.tasks[+el.getAttribute('data-sch-imp-fin')].finish = el.value; }));
+        on('schBulkBtn', 'click', () => {
+          const v = document.getElementById('schBulkSec')?.value; if (!v || !state.schImport) { notify('⚠️ Pick a BQ section first.'); return; }
+          state.schImport.tasks.forEach((t) => { if (!t.section) t.section = v; });
+          renderApp();
+        });
         on('schApplyBtn', 'click', () => {
           const imp = state.schImport; if (!imp) return;
           const used = imp.tasks.filter((t) => t.include !== false);
@@ -14498,7 +14504,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-t';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-u';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
