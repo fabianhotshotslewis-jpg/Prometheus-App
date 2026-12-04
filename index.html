@@ -9595,7 +9595,7 @@ ${lines.join('\n')}`;
 
         const toolbar = canEdit ? `<div class="flex flex-wrap items-center gap-2">
             <button type="button" id="schImportBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-sky-400/60 text-sky-300 text-xs font-bold cursor-pointer">📅 ${project.schedule ? 'Import a schedule (revised or original)' : 'Import contractor schedule'} (.xml / .xlsx / .csv)</button>
-            ${!project.schedule ? '<button type="button" id="schGenBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-emerald-400/60 text-emerald-300 text-xs font-bold cursor-pointer" title="Builds a rough programme from the BQ sections and the contract dates">✨ Build indicative programme from BQ</button>' : ''}
+            ${(!m || m.empty) ? '<button type="button" id="schGenBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-emerald-400/60 text-emerald-300 text-xs font-bold cursor-pointer" title="Builds a rough programme from the BQ sections and the contract dates">✨ Build indicative programme from BQ</button>' : ''}
             <button type="button" id="schAddTaskBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-600 text-slate-200 text-xs font-bold cursor-pointer">＋ Add a task by hand</button>
             ${m ? `<button type="button" id="schEditLinksBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-400/60 text-amber-300 text-xs font-bold cursor-pointer">🔗 Edit task links (section &amp; trade)</button><button type="button" id="schClearBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-rose-950 border border-slate-700 text-rose-300 text-xs font-bold cursor-pointer">Remove schedule</button>` : ''}
           </div>` : '';
@@ -14814,7 +14814,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-ak';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-al';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
