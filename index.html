@@ -6882,8 +6882,6 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           add('ATTENTION', `${m4.openCriticalSnags} critical snag(s) blocking Practical Completion and the retention release`, 'module4_field_ops:pc_snag_gate');
         if (highAudit > 0)
           add('ATTENTION', `${highAudit} high-severity finding(s) in the BQ forensic pre-audit`, 'pre_audit');
-        if (timePct - physicalPct > 10)
-          add('ATTENTION', `Behind programme: ${timePct.toFixed(0)}% of time used vs ${physicalPct.toFixed(0)}% physical progress`, 'module4_field_ops');
         if (financialPct - physicalPct > 10)
           add('ATTENTION', `Certified value (${financialPct.toFixed(0)}%) is ahead of physical progress (${physicalPct.toFixed(0)}%)`, 'module2_claims:ipc_workbook');
         const m6Sum = computeModule6Summary(project);
@@ -14533,7 +14531,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-v';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-w';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
