@@ -9374,7 +9374,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         const daysLate = forecastFinish ? schDays(finish, forecastFinish) : null;
         const reqRate = today < finish ? remaining / Math.max(1, schDays(today, finish)) : null;
         const contractFinish = (() => {
-          try { const m4 = computeModule4Summary(project); return m4.revisedCompletionDate || m4.originalCompletionDate || ''; } catch (e) { return ''; }
+          try { if (project.contractDatesSet !== true) return ''; const m4 = computeModule4Summary(project); return m4.revisedCompletionDate || m4.originalCompletionDate || ''; } catch (e) { return ''; }
         })();
         const status = actualPct >= 99.5 ? 'COMPLETE' : spi === null ? 'NOT_STARTED' : spi >= 0.97 ? 'ON_TRACK' : spi >= 0.85 ? 'SLIPPING' : 'BEHIND';
         let base = null; let baseByName = null;
@@ -9387,7 +9387,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             base.status = actualPct >= 99.5 ? 'COMPLETE' : base.spi === null ? 'NOT_STARTED' : base.spi >= 0.97 ? 'ON_TRACK' : base.spi >= 0.85 ? 'SLIPPING' : 'BEHIND';
           }
         } catch (e) { base = null; }
-        return { sch, tasks, today, start, finish, plannedAt, plannedPct, actualPct, spi, rate, avgRate, recentRate, reqRate, remaining, forecastFinish, forecastBasis, daysLate, contractFinish, status, secRows, unlinked, totalValue, log, base, baseByName };
+        return { sch, tasks, today, start, finish, plannedAt, plannedPct, actualPct, spi, rate, avgRate, recentRate, reqRate, remaining, forecastFinish, forecastBasis, daysLate, contractFinish, eotDays: (() => { try { return computeModule4Summary(project).approvedEotDays || 0; } catch (e) { return 0; } })(), status, secRows, unlinked, totalValue, log, base, baseByName };
       }
 
       function schSnapshot(project) {
@@ -9597,7 +9597,7 @@ ${lines.join('\n')}`;
             <tr><td class="py-1.5 px-2 text-slate-200">Original schedule (${escapeHTML(m.base.label)})</td><td class="py-1.5 px-2 font-mono-num">${schFmt(m.base.finish)}</td><td class="py-1.5 px-2 text-right text-slate-400">—</td></tr>
             <tr><td class="py-1.5 px-2 text-slate-200">Revised / current schedule (${escapeHTML(m.sch.fileName || '')})</td><td class="py-1.5 px-2 font-mono-num">${schFmt(m.finish)}</td><td class="py-1.5 px-2 text-right font-mono-num font-black ${m.base.finishSlip > 0 ? 'text-rose-400' : 'text-emerald-400'}">${m.base.finishSlip > 0 ? '+' + m.base.finishSlip + ' days later' : m.base.finishSlip < 0 ? Math.abs(m.base.finishSlip) + ' days earlier' : 'same date'}</td></tr>
             <tr><td class="py-1.5 px-2 text-slate-200">Projected from verified progress</td><td class="py-1.5 px-2 font-mono-num">${m.forecastFinish ? schFmt(m.forecastFinish) : '—'}</td><td class="py-1.5 px-2 text-right font-mono-num font-black ${m.base.forecastSlip > 0 ? 'text-rose-400' : 'text-emerald-400'}">${m.base.forecastSlip === null ? '—' : m.base.forecastSlip > 0 ? '+' + m.base.forecastSlip + ' days later' : m.base.forecastSlip < 0 ? Math.abs(m.base.forecastSlip) + ' days earlier' : 'same date'}</td></tr>
-            ${m.contractFinish ? `<tr><td class="py-1.5 px-2 text-slate-200">Contract completion (with approved EOT)</td><td class="py-1.5 px-2 font-mono-num">${schFmt(m.contractFinish)}</td><td class="py-1.5 px-2 text-right font-mono-num text-slate-300">${schDays(m.base.finish, m.contractFinish) >= 0 ? '+' : ''}${schDays(m.base.finish, m.contractFinish)} days</td></tr>` : ''}
+            ${m.contractFinish ? `<tr><td class="py-1.5 px-2 text-slate-200">Contract completion (${m.eotDays > 0 ? 'original + ' + m.eotDays + ' days approved EOT' : 'original date — no EOT approved'})</td><td class="py-1.5 px-2 font-mono-num">${schFmt(m.contractFinish)}</td><td class="py-1.5 px-2 text-right font-mono-num text-slate-300">${schDays(m.base.finish, m.contractFinish) >= 0 ? '+' : ''}${schDays(m.base.finish, m.contractFinish)} days</td></tr>` : ''}
           </tbody></table></div><div class="text-[10px] text-slate-500 mt-1">A revised schedule that moves the finish date may be legitimate (approved EOT, instructed changes) or may hide slippage. Compare the revised dates with approved EOT days and instructions before accepting them.</div></div>` : ''}
           <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
             ${tile('Planned today', m.plannedPct.toFixed(1) + '%', 'Per contractor\'s dates, value-weighted', SCH_COL.planned)}
@@ -14767,7 +14767,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-ag';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-ah';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
