@@ -6832,6 +6832,25 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         return Math.round((b.getTime() - a.getTime()) / 86400000);
       }
 
+      function schHomeSummary(project) {
+        try {
+          const m = schModel(project);
+          if (!m || m.empty) return { has: false };
+          return { has: true, status: m.status, spi: m.spi, planned: m.plannedPct, actual: m.actualPct, forecastFinish: m.forecastFinish, daysLate: m.daysLate, finish: m.finish, value: m.totalValue };
+        } catch (e) { return { has: false }; }
+      }
+      const HOME_SLOTS_MAX = 6;
+      function homeSlotIds(projects) {
+        let saved = [];
+        try { saved = JSON.parse(localStorage.getItem('prometheus_home_slots') || '[]'); } catch (e) { saved = []; }
+        const valid = new Set(projects.map((p) => p.id));
+        const ids = [];
+        saved.forEach((id) => { if (valid.has(id) && !ids.includes(id) && ids.length < HOME_SLOTS_MAX) ids.push(id); });
+        projects.forEach((p) => { if (ids.length < HOME_SLOTS_MAX && !ids.includes(p.id)) ids.push(p.id); });
+        return ids;
+      }
+      function saveHomeSlots(ids) { try { localStorage.setItem('prometheus_home_slots', JSON.stringify(ids)); } catch (e) { /* ignore */ } }
+
       function buildHomeSummary(project) {
         const c = project.computed;
         const m2 = computeModule2Certificate(project);
@@ -6900,8 +6919,12 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           add('INFO', `${m4.pendingEotDays} day(s) of EOT claims awaiting review`, 'module4_field_ops:eot_register');
         if (!claimLocked && claim.claimNumber)
           add('INFO', `${claim.claimNumber} is still a draft — not yet certified`, 'module2_claims:ipc_workbook');
+        const sched = schHomeSummary(project);
+        if (sched.has && (sched.status === 'BEHIND' || sched.status === 'SLIPPING')) {
+          add('ATTENTION', `Programme ${sched.status === 'BEHIND' ? 'behind' : 'slipping'}: verified ${sched.actual.toFixed(0)}% vs planned ${sched.planned.toFixed(0)}%${sched.forecastFinish ? ` — forecast finish ${schFmt(sched.forecastFinish)}${sched.daysLate > 0 ? ` (${sched.daysLate} days late)` : ''}` : ''}`, 'module8_schedule');
+        }
 
-        return { c, m2, m3, m4, m5, audit, physicalPct, financialPct, timePct, elapsedDays, totalDays, adjustedSum,
+        return { c, m2, m3, m4, m5, audit, sched, physicalPct, financialPct, timePct, elapsedDays, totalDays, adjustedSum,
           pendingVos, pendingVoValue, openSis, diary, lastDiaryDate, highAudit, claim, claimLocked, items };
       }
 
@@ -7072,6 +7095,16 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         const projects = state.projects || [];
         const port = computeModule5Portfolio(projects, state.m5AgingThresholdDays);
         const summaries = projects.map((p) => ({ p, h: buildHomeSummary(p) }));
+        const slotIds = homeSlotIds(projects);
+        const shown = slotIds.map((id) => summaries.find((x) => x.p.id === id)).filter(Boolean);
+        const hidden = summaries.filter((x) => !slotIds.includes(x.p.id));
+        const schedRows = summaries.filter((x) => x.h.sched && x.h.sched.has);
+        const schCount = (st) => schedRows.filter((x) => x.h.sched.status === st).length;
+        const schBehind = schCount('BEHIND'); const schSlip = schCount('SLIPPING');
+        const schOk = schCount('ON_TRACK') + schCount('COMPLETE') + schCount('NOT_STARTED');
+        const schVal = schedRows.reduce((a, x) => a + x.h.sched.value, 0);
+        const schPlan = schVal > 0 ? schedRows.reduce((a, x) => a + x.h.sched.planned * x.h.sched.value, 0) / schVal : 0;
+        const schAct = schVal > 0 ? schedRows.reduce((a, x) => a + x.h.sched.actual * x.h.sched.value, 0) / schVal : 0;
         const LEVEL = {
           CRITICAL: { icon: '🔴', label: 'Critical', cls: 'bg-rose-500/15 border-rose-400/50 text-rose-200' },
           ATTENTION: { icon: '🟠', label: 'Attention', cls: 'bg-amber-500/15 border-amber-400/50 text-amber-200' },
@@ -7123,13 +7156,24 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               </div>
             </div>
 
-            <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+            <div class="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
               ${kpi('Total contract value', formatJMD(port.totalAdjustedContractSum), `${projects.length} project${projects.length === 1 ? '' : 's'}`, '#10b981')}
               ${kpi('Certified to date', formatJMD(totalCertified), `${port.portfolioFinancialPct.toFixed(1)}% of contract value`, '#8b5cf6')}
               ${kpi('Physical progress', `${port.portfolioPhysicalPct.toFixed(1)}%`, 'weighted across projects', '#0ea5e9')}
               ${kpi('Certified, not yet paid', formatJMD(port.totalUnpaidCertifiedExposure), `${port.overdueCertificatesCount} past the ${state.m5AgingThresholdDays}-day limit`, port.overdueCertificatesCount > 0 ? '#f43f5e' : '#f59e0b')}
               ${kpi('Open SIs & NCRs', port.totalOpenSisAndNcrs, `Contingency left ${formatJMD(port.totalRemainingContingency)}`, '#f59e0b')}
+              ${kpi('Programme', schedRows.length ? `${schBehind} behind · ${schSlip} slipping · ${schOk} ok` : 'No schedules loaded', schedRows.length ? `${schedRows.length} of ${projects.length} scheduled · planned ${schPlan.toFixed(0)}% vs verified ${schAct.toFixed(0)}%` : 'Load a contractor schedule in each project', schBehind ? '#f43f5e' : schSlip ? '#fbbf24' : '#34d399')}
             </div>
+            ${
+              projects.length > HOME_SLOTS_MAX
+                ? `<div class="prom-card p-3 flex flex-wrap items-end gap-2">
+                    <div class="text-[11px] text-slate-400 mr-2">Showing ${shown.length} of ${projects.length} projects. Totals above cover all ${projects.length}.</div>
+                    <label class="text-[10px] uppercase font-bold text-slate-400">Bring up<select id="homeSwapIn" class="block mt-0.5 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs max-w-[240px]">${hidden.map((x) => `<option value="${escapeHTML(x.p.id)}">${escapeHTML(x.p.contractRef || x.p.name)} — ${escapeHTML(x.p.name).slice(0, 40)}</option>`).join('')}</select></label>
+                    <label class="text-[10px] uppercase font-bold text-slate-400">in place of<select id="homeSwapOut" class="block mt-0.5 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs max-w-[240px]">${shown.map((x) => `<option value="${escapeHTML(x.p.id)}">${escapeHTML(x.p.contractRef || x.p.name)} — ${escapeHTML(x.p.name).slice(0, 40)}</option>`).join('')}</select></label>
+                    <button type="button" id="homeSwapBtn" class="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-black cursor-pointer">Swap</button>
+                  </div>`
+                : ''
+            }
 
             ${
               topItems.length
@@ -7163,7 +7207,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 : ''
             }
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              ${summaries
+              ${shown
                 .map(({ p, h }) => {
                   const crit = h.items.filter((i) => i.level === 'CRITICAL').length;
                   const att = h.items.filter((i) => i.level === 'ATTENTION').length;
@@ -7206,6 +7250,13 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                           </div>`
                         : ''
                     }
+                    ${(() => {
+                      const sc = h.sched;
+                      if (!sc || !sc.has) return `<div class="text-[11px] text-slate-500 pt-1 border-t border-slate-800/80">Programme: no schedule loaded · <button type="button" data-open-project="${escapeHTML(p.id)}:module8_schedule" class="text-sky-300 font-bold cursor-pointer">Load one →</button></div>`;
+                      const col = { ON_TRACK: '#34d399', COMPLETE: '#34d399', SLIPPING: '#fbbf24', BEHIND: '#f43f5e', NOT_STARTED: '#94a3b8' }[sc.status];
+                      const lbl = { ON_TRACK: 'On track', COMPLETE: 'Complete', SLIPPING: 'Slipping', BEHIND: 'Behind', NOT_STARTED: 'Not started' }[sc.status];
+                      return `<div class="pt-1 border-t border-slate-800/80 flex flex-col gap-1.5"><div class="flex flex-wrap items-center justify-between gap-2 text-[11px]"><span class="font-black uppercase" style="color:${col}">Programme: ${lbl}${sc.spi !== null ? ` · SPI ${sc.spi.toFixed(2)}` : ''}</span><span class="text-slate-300 font-mono-num">${sc.forecastFinish ? `Forecast ${schFmt(sc.forecastFinish)}${sc.daysLate > 0 ? ` (+${sc.daysLate} d)` : sc.daysLate < 0 ? ` (${sc.daysLate} d)` : ''}` : 'No forecast yet'}</span></div><div class="grid grid-cols-2 gap-3">${bar('Planned (schedule)', sc.planned, '#38bdf8')}${bar('Verified', sc.actual, col)}</div></div>`;
+                    })()}
                     <div class="grid grid-cols-3 gap-2 pt-1 border-t border-slate-800/80">
                       ${[['qs','QS'],['engineer','Engineer'],['procurement','Procurement']].map(([k,l]) => `<label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-500">${l}<input type="text" data-team-field="${k}" data-team-pid="${escapeHTML(p.id)}" value="${escapeHTML((p.team && p.team[k]) || '')}" placeholder="name(s)" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-white normal-case font-normal" /></label>`).join('')}
                     </div>
@@ -7213,6 +7264,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                       <button type="button" data-open-project="${escapeHTML(p.id)}" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase cursor-pointer">Open project →</button>
                       <button type="button" data-open-project="${escapeHTML(p.id)}:module2_claims" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-200 cursor-pointer">Claims</button>
                       <button type="button" data-open-project="${escapeHTML(p.id)}:bq_baseline" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-200 cursor-pointer">Bill of Quantities</button>
+                      <button type="button" data-open-project="${escapeHTML(p.id)}:module8_schedule" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-200 cursor-pointer">Schedule</button>
                       <button type="button" data-delete-project="${escapeHTML(p.id)}" class="ml-auto px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-rose-950 border border-rose-900/60 text-[11px] font-bold text-rose-300 cursor-pointer" title="Permanently delete this project">🗑 Delete</button>
                     </div>
                   </div>`;
@@ -14531,7 +14583,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-w';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-x';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
@@ -15090,6 +15142,12 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             renderApp();
             window.scrollTo(0, 0);
           });
+        });
+        document.getElementById('homeSwapBtn')?.addEventListener('click', () => {
+          const inId = document.getElementById('homeSwapIn')?.value; const outId = document.getElementById('homeSwapOut')?.value;
+          if (!inId || !outId) return;
+          const ids = homeSlotIds(state.projects || []).map((id) => (id === outId ? inId : id));
+          saveHomeSlots(ids); renderApp();
         });
         document.getElementById('portfolioNewProjectBtn')?.addEventListener('click', () => {
           state.newProjectModal = true;
