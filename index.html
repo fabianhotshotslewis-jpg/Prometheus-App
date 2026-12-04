@@ -139,6 +139,20 @@ html[data-theme="light"] body :is([class*=" text-violet-200"],[class^="text-viol
 html[data-theme="light"] body .bg-emerald-500{color:var(--accent-ink) !important}
 html[data-theme="light"] body input::placeholder,html[data-theme="light"] body textarea::placeholder{color:#94a3b8}
 html[data-theme="light"] #themeToggleBtn{color:var(--accent-ink)}
+/* Light theme: yellow/gold text and inline-coloured text that was made for dark backgrounds */
+html[data-theme="light"] body :is([class*=" text-yellow-"],[class^="text-yellow-"],[class*=" text-amber-100"],[class^="text-amber-100"],[class*=" text-lime-"],[class^="text-lime-"]):not([class*=" bg-yellow-300"]):not([class*=" bg-amber-500"]){color:#854d0e !important}
+html[data-theme="light"] body [class*="bg-yellow-500/"]{background-color:#fef3c7 !important}
+html[data-theme="light"] body [style*="color:#fbbf24"]{color:#92400e !important}
+html[data-theme="light"] body [style*="color:#34d399"]{color:#047857 !important}
+html[data-theme="light"] body [style*="color:#f43f5e"]{color:#be123c !important}
+html[data-theme="light"] body [style*="color:#94a3b8"]{color:#475569 !important}
+html[data-theme="light"] body [style*="color:#a78bfa"]{color:#6d28d9 !important}
+html[data-theme="light"] body [style*="color:#38bdf8"]{color:#0369a1 !important}
+html[data-theme="light"] body .bg-white\/80{background-color:#0f172a !important}
+html[data-theme="light"] body svg[aria-label*="S-curve"] text{fill:#334155 !important}
+html[data-theme="light"] body svg[aria-label*="S-curve"] line[stroke="#334155"]{stroke:#cbd5e1 !important}
+html[data-theme="light"] body svg[aria-label*="S-curve"] line[stroke="#e2e8f0"]{stroke:#0f172a !important}
+html[data-theme="light"] body svg[aria-label*="S-curve"] text[fill="#fbbf24"]{fill:#92400e !important}
 
 /* ============ TYPOGRAPHY BOOST: bolder, larger, higher-contrast lettering ============ */
 html body{font-weight:500;letter-spacing:.005em;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
@@ -14598,7 +14612,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-z';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-aa';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
