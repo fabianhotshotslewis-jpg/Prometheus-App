@@ -9551,7 +9551,7 @@ ${lines.join('\n')}`;
           <div class="prom-card p-4 border-amber-400/60">
             <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
               <div class="w-full flex flex-wrap items-center gap-2 pb-1">${imp.as === 'EDIT' ? '<span class="text-[10px] text-amber-300 font-bold">Editing the links of the current schedule. Dates and names are kept.</span>' : ''}<label class="text-[10px] uppercase font-bold text-slate-400 ${imp.as === 'EDIT' ? 'hidden' : ''}">This file is the</label><select id="schImportAs" class="${imp.as === 'EDIT' ? 'hidden ' : ''}bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs">${(project.schedule ? [['REVISED', 'Revised / current schedule (keep the original for comparison)'], ['BASELINE', 'Original baseline only (keep the current schedule as it is)'], ['BOTH', 'Original AND current (replace everything)']] : [['BOTH', 'Original and current (first schedule loaded)'], ['BASELINE', 'Original baseline only']]).map(([v, l]) => `<option value="${v}" ${imp.as === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="text-[10px] text-slate-500 ${imp.as === 'EDIT' ? 'hidden' : ''}">The original is what the contractor first promised; the revised one is the programme now being worked to. The app compares both.</span></div>
-              <div><div class="text-xs font-black uppercase tracking-wider text-amber-300">Check the schedule before it is applied</div>
+              <div><div class="text-xs font-black uppercase tracking-wider text-amber-300">Check the schedule before it is applied</div>${state.schMsg ? `<div class="mt-1 mb-1 px-2 py-1 rounded bg-rose-500/15 border border-rose-400/50 text-[11px] font-bold text-rose-200">${escapeHTML(state.schMsg)}</div>` : ''}${physSecs.length ? '' : '<div class="mt-1 mb-1 px-2 py-1 rounded bg-amber-500/15 border border-amber-400/50 text-[11px] font-bold text-amber-200">This project has no BQ section with physical work value yet, so there is nothing to link tasks to. Load or finish the BQ for this project first (Module 1).</div>'}
               <div class="text-[11px] text-slate-400">${escapeHTML(imp.fileName)} · ${imp.tasks.length} tasks read${imp.droppedSummaries ? ` · ${imp.droppedSummaries} summary rows left out` : ''}. Pick the BQ section each task belongs to — that is what links the contractor's dates to your verified progress. Untick anything that is not work on site.</div></div>
               <div class="flex flex-wrap items-center gap-2"><select id="schBulkSec" class="bg-slate-950 border border-slate-700 rounded px-1 py-1 text-[11px] max-w-[220px]"><option value="">Link all unlinked tasks to…</option>${physSecs.map((x) => `<option value="${escapeHTML(x)}">${escapeHTML(x)}</option>`).join('')}</select><button type="button" id="schBulkBtn" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer">Apply to unlinked</button><button type="button" id="schApplyBtn" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer">Apply schedule</button><button type="button" id="schCancelBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer">Cancel</button></div>
             </div>
@@ -9624,7 +9624,7 @@ ${lines.join('\n')}`;
         const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
         on('schImportBtn', 'click', () => document.getElementById('scheduleFileInput')?.click());
         on('schAddTaskBtn', 'click', () => { state.schAdd = !state.schAdd; renderApp(); });
-        on('schCancelBtn', 'click', () => { state.schImport = null; renderApp(); });
+        on('schCancelBtn', 'click', () => { state.schImport = null; state.schMsg = ''; renderApp(); });
         on('schEditLinksBtn', 'click', () => {
           if (!project.schedule) return;
           state.schImport = { fileName: project.schedule.fileName || 'Current schedule', tasks: JSON.parse(JSON.stringify(project.schedule.tasks)), droppedSummaries: 0, as: 'EDIT' };
@@ -9698,12 +9698,13 @@ ${lines.join('\n')}`;
         on('schApplyBtn', 'click', () => {
           const imp = state.schImport; if (!imp) return;
           const used = imp.tasks.filter((t) => t.include !== false);
-          if (!used.length) { notify('⚠️ Tick at least one task.'); return; }
-          if (!used.some((t) => t.section)) { notify('⚠️ Link at least one task to a BQ section, otherwise there is no progress to compare against.'); return; }
+          if (!used.length) { state.schMsg = 'Tick at least one task.'; notify('⚠️ Tick at least one task.'); renderApp(); return; }
+          if (!used.some((t) => t.section)) { state.schMsg = 'Nothing was applied: no ticked task is linked to a BQ section. Pick a section in the BQ section column for at least one task.'; notify('⚠️ Link at least one task to a BQ section.'); renderApp(); return; }
+          state.schMsg = '';
           if (imp.as === 'EDIT') {
             project.schedule.tasks = imp.tasks.map((t) => ({ ...t, finish: t.finish < t.start ? t.start : t.finish }));
             appendImmutableAuditEntry(project, { projectSection: 'Schedule & Programme', fieldChanged: 'Schedule task links edited', oldValue: '', newValue: `${used.length} tasks`, reasonNote: 'PM changed task links to BQ sections / trades' });
-            state.schImport = null; state.schAi = null; persistState(); notify('🔗 Task links saved'); renderApp(); return;
+            state.schImport = null; state.schAi = null; state.schMsg = ''; persistState(); notify('🔗 Task links saved'); renderApp(); return;
           }
           const old = project.schedule ? (project.schedule.tasks || []).length : 0;
           const mode = imp.as || (project.schedule ? 'REVISED' : 'BOTH');
@@ -14767,7 +14768,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-ah';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-ai';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
