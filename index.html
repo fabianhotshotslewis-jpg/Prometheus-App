@@ -2453,6 +2453,49 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
       }
 
       /**
+       * Invoice-style claims (typically scanned PDFs): each row is "description | qty | unit | rate | amount" with no
+       * previous / present columns and often no item numbers. Rows are matched to BQ lines by wording (tolerant of OCR
+       * damage) and the amount claimed is turned into a percentage of that BQ line's value.
+       */
+      function assignAmountClaim(lines, rows) {
+        const letters = (t) => String(t || '').toLowerCase().replace(/[^a-z]/g, '');
+        const tri = (t) => { const L = letters(t); const m = new Map(); for (let i = 0; i + 3 <= L.length; i++) { const g = L.slice(i, i + 3); m.set(g, (m.get(g) || 0) + 1); } return m; };
+        const dice = (A, B) => { let hit = 0; let a = 0; let b = 0; A.forEach((v) => { a += v; }); B.forEach((v) => { b += v; }); A.forEach((v, g) => { if (B.has(g)) hit += Math.min(v, B.get(g)); }); const d = a + b ? (2 * hit) / (a + b) : 0; const o = Math.min(a, b) >= 30 ? (0.9 * hit) / Math.min(a, b) : 0; return Math.max(d, o); };
+        const amountOf = (cells) => {
+          for (let i = cells.length - 1; i >= 0; i--) {
+            const c = String(cells[i] || '').replace(/[|\])(\[\s]/g, '');
+            if (/^\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(c) || /^\d+\.\d{2}$/.test(c) || /^\d{4,}$/.test(c)) { const n = parseNumericToken(c); if (!isNaN(n) && n > 0) return n; }
+          }
+          return null;
+        };
+        const recs = []; let pending = [];
+        rows.forEach((r) => {
+          const cells = (r.cells || []).map((c) => String(c ?? ''));
+          const amt = amountOf(cells);
+          const txt = cells.filter((c) => /[A-Za-z]{3,}/.test(c)).join(' ').replace(/\b(sum|item|nr|ps)\b\]?/gi, ' ').trim();
+          if (amt === null) { if (/[A-Za-z]{4,}/.test(txt) && !/camscanner|anchovy|invoice|salesperson|payment|subtotal|summary|page\s*\d|project:|national education|ref\.|description|emergency repair/i.test(txt)) pending.push(txt); else if (/subtotal|summary|total/i.test(txt)) pending = []; return; }
+          if (/subtotal|total|summary/i.test(txt) && !/[A-Za-z]{4,}\s+[A-Za-z]{4,}\s+[A-Za-z]{4,}/.test(txt.replace(/sub-?total|summary|total/gi, ''))) { pending = []; return; }
+          const variants = [txt, (pending.slice(-1).join(' ') + ' ' + txt).trim(), (pending.slice(-3).join(' ') + ' ' + txt).trim()].filter((v) => letters(v).length >= 6);
+          const desc = variants[variants.length - 1] || txt;
+          pending = [];
+          if (variants.length) recs.push({ desc, amt, tris: variants.map(tri), used: false });
+        });
+        const map = new Map(); const unmatched = [];
+        recs.forEach((rec) => {
+          const cands = lines.map((l, idx) => {
+            const val = (Number(l.contractQty) || 0) * (Number(l.contractRate) || 0);
+            const lt = tri(l.description); const sim = Math.max(...rec.tris.map((t) => dice(t, lt)));
+            return { l, idx, val, sim };
+          }).filter((c) => c.sim >= 0.55 && c.val > 0 && rec.amt <= c.val * 1.001 && !map.has(c.l.bqItemId));
+          if (!cands.length) { unmatched.push(rec); return; }
+          const top = Math.max(...cands.map((c) => c.sim));
+          const best = cands.filter((c) => c.sim >= top - 0.04).sort((a, b) => a.idx - b.idx)[0];
+          map.set(best.l.bqItemId, { amt: rec.amt, val: best.val, desc: rec.desc });
+        });
+        return { map, unmatched, rowCount: recs.length };
+      }
+
+      /**
        * Reads a claim that states its progress as percentages (e.g. "Supervision 2,800,000.00 30% 840,000.00") and
        * pairs each such row with one BQ line. The claim follows the BQ's order, so it walks the BQ forward, taking
        * the next unused line with the same amount (and the best matching wording when several share an amount).
@@ -2616,8 +2659,23 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         const structuredAssign = rows.some((r) => r.cm) ? assignClaimRowsToLines(claim.lines, rows) : null;
 
         const pctAssign = sheetWritesPercents ? assignPercentClaim(claim.lines, rows) : null;
+        const amtTry = (ext === 'pdf' && !pctAssign && !rows.some((r) => r.cm)) ? assignAmountClaim(claim.lines, rows) : null;
+        const amtAssign = amtTry && amtTry.map.size >= 3 ? amtTry : null;
 
         claim.lines.forEach((line) => {
+          if (amtAssign) {
+            const hit = amtAssign.map.get(line.bqItemId);
+            if (hit) {
+              const pct = Math.max(0, Math.min(100, Math.round((hit.amt / hit.val) * 10000) / 100));
+              matchedCount += 1;
+              line.claimedPct = pct;
+              line.totalClaimedQty = Math.round(((line.contractQty * pct) / 100) * 1000) / 1000;
+              line.presentQty = Math.max(0, Math.round((line.totalClaimedQty - (Number(line.prevCertifiedQty) || 0)) * 1000) / 1000);
+              line.claimedRate = line.contractRate;
+              line.claimRef = 'claim file (amount)';
+            }
+            return;
+          }
           if (pctAssign) {
             // percentage sheet: take the percentage the claim states for this line (no row -> not claimed yet)
             if (pctAssign.map.has(line.bqItemId)) {
@@ -2815,6 +2873,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           }
         });
 
+        if (amtAssign) amtAssign.unmatched.forEach((u) => unmatchedLines.push(`claim row "${String(u.desc).trim().slice(0, 40)}" (${Math.round(u.amt).toLocaleString()}) matches no BQ line`));
         if (pctAssign) pctAssign.unmatched.forEach((u) => unmatchedLines.push(`claim row ${String(u.desc).trim().slice(0, 40)} (${u.pct}% of ${Math.round(u.amount).toLocaleString()}) matches no BQ line`));
         // Nothing above 100% can come from a sensible reading: leave those lines unclaimed and say so
         const implausible = [];
@@ -5244,6 +5303,29 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         };
       }
 
+      // Turn a canvas by 0/90/180/270 degrees (clockwise).
+      function ocrRotateCanvas(cv, deg) {
+        if (!deg) return cv;
+        const out = document.createElement('canvas');
+        const swap = deg === 90 || deg === 270;
+        out.width = swap ? cv.height : cv.width; out.height = swap ? cv.width : cv.height;
+        const c = out.getContext('2d');
+        c.translate(out.width / 2, out.height / 2); c.rotate((deg * Math.PI) / 180); c.drawImage(cv, -cv.width / 2, -cv.height / 2);
+        return out;
+      }
+      // Reads a small copy of the page at each orientation and keeps the one that yields the most real words.
+      async function ocrUprightCanvas(worker, canvas) {
+        try {
+          const k = Math.min(1, 1100 / Math.max(canvas.width, canvas.height));
+          const small = document.createElement('canvas'); small.width = Math.max(1, Math.round(canvas.width * k)); small.height = Math.max(1, Math.round(canvas.height * k));
+          small.getContext('2d').drawImage(canvas, 0, 0, small.width, small.height);
+          const score = async (deg) => { const r = await worker.recognize(ocrRotateCanvas(small, deg)); return ((r && r.data && r.data.words) || []).filter((w) => /^[A-Za-z]{3,}$/.test(String(w.text || '')) && (w.confidence || 0) >= 70).length; };
+          let best = 0; let bestScore = await score(0);
+          if (bestScore < 25) for (const deg of [90, 270, 180]) { const sc = await score(deg); if (sc > bestScore) { bestScore = sc; best = deg; } }
+          return ocrRotateCanvas(canvas, best);
+        } catch (e) { return canvas; }
+      }
+
       /**
        * Extracts rows of text tokens from a PDF, one array of left-to-right tokens per visual
        * row, the same shape parseNormalizedSheets expects from an .xlsx sheet's rows. Most BQ
@@ -5311,7 +5393,9 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             const ctx = canvas.getContext('2d');
             await page.render({ canvasContext: ctx, viewport }).promise;
 
-            const { data } = await ocrWorker.recognize(canvas);
+            // Phone scans (CamScanner etc.) are often sideways or upside down: find the orientation first.
+            const upright = await ocrUprightCanvas(ocrWorker, canvas);
+            const { data } = await ocrWorker.recognize(upright);
             (data.lines || []).forEach((line) => {
               const rowTokens = (line.words || [])
                 .map((w) => String(w.text || '').trim())
@@ -14814,7 +14898,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-al';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-ao';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
