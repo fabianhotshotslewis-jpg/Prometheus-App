@@ -9689,10 +9689,10 @@ ${lines.join('\n')}`;
         return sections.filter((x) => x.items.length);
       }
       function bqTri(t) { const L = String(t || '').toLowerCase().replace(/\b(supply|supplying|install|installing|installed|and|the|to|of|for|complete|with|allow|including|fix|fixing|fixed|new|provide|all|necessary|as|per|in|on|a|an|existing)\b/g, ' ').replace(/[^a-z]/g, ''); const m = new Map(); for (let i = 0; i + 3 <= L.length; i++) { const g = L.slice(i, i + 3); m.set(g, (m.get(g) || 0) + 1); } return m; }
-      function bqTextSim(a, b) {
+      function bqTextSim(a, b, loose) {
         const A = a instanceof Map ? a : bqTri(a); const B = b instanceof Map ? b : bqTri(b); let hit = 0; let x = 0; let y = 0;
         A.forEach((v) => { x += v; }); B.forEach((v) => { y += v; }); A.forEach((v, g) => { if (B.has(g)) hit += Math.min(v, B.get(g)); });
-        return x + y ? (2 * hit) / (x + y) : 0;
+        const dice = x + y ? (2 * hit) / (x + y) : 0; const cont = loose && Math.min(x, y) >= 5 ? (0.8 * hit) / Math.min(x, y) : 0; return Math.max(dice, cont);
       }
       function bqUnitNorm(u) { return String(u || '').toLowerCase().replace(/\s/g, '').replace(/m2|sqm|sq\.?m/g, 'm²').replace(/m3|cum/g, 'm³').replace(/^no\.?$|^nr$|^number$|^each$|^ea$/, 'no.').replace(/^lm$|^l\.m\.?$|^lin\.?m$|^mtr?s?$|^metres?$/, 'm').replace(/^item$|^ps$|^lump$|^lumpsum$/, 'sum'); }
       // Rates the user has already used in other projects' BQs, as a library to price new lines from.
@@ -9852,7 +9852,7 @@ ${String(dr.text || '').slice(0, 7000) || '(none)'}`;
         bq.sections.forEach((s) => s.items.forEach((it) => {
           if (String(it.qty ?? '').trim() !== '') return; const u = bqUnitNorm(it.unit); if (!u || u === 'sum') return;
           const tg = bqTri(it.description); let best = null; let top = 0.5;
-          pool.forEach((c) => { if (c.u !== u) return; const sim = bqTextSim(tg, c.t); if (sim >= top) { top = sim; best = c; } });
+          pool.forEach((c) => { if (c.u !== u) return; const sim = bqTextSim(tg, c.t, true); if (sim >= top) { top = sim; best = c; } });
           if (!best) return; it.qty = String(Math.round(best.q * factor * 100) / 100); it.qtySrc = `scaled x${factor} from ${rec.name}`; filled += 1;
         }));
         return filled;
@@ -9865,7 +9865,7 @@ ${String(dr.text || '').slice(0, 7000) || '(none)'}`;
         bq.sections.forEach((s) => s.items.forEach((it) => {
           if (String(it.qty ?? '').trim() !== '') return; const u = bqUnitNorm(it.unit); if (u !== 'm²' && u !== 'm' && u !== 'm³') return;
           const tg = bqTri(it.description); let best = []; let top = 0;
-          pool.forEach((c) => { if (c.u !== u) return; const sim = bqTextSim(tg, c.t); if (sim >= 0.5) { best.push({ sim, c }); if (sim > top) top = sim; } });
+          pool.forEach((c) => { if (c.u !== u) return; const sim = bqTextSim(tg, c.t, true); if (sim >= 0.5) { best.push({ sim, c }); if (sim > top) top = sim; } });
           best = best.filter((x) => x.sim >= top - 0.05).slice(0, 5); if (!best.length) return;
           const rs = best.map((x) => x.c.ratio).sort((a, b) => a - b); const med = rs[Math.floor(rs.length / 2)];
           it.qty = String(Math.round(med * newFloor * 10) / 10); it.qtySrc = `estimated: ${med.toFixed(2)} per m² floor, from ${best[0].c.ref}${rs.length > 1 ? ' and ' + (rs.length - 1) + ' other line(s)' : ''}`; filled += 1;
