@@ -7661,6 +7661,9 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 <button type="button" id="openBqImportBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-cyan-500/50 text-cyan-300 text-xs font-bold cursor-pointer">
                   📥 Upload BQ (.xlsx / .csv / .pdf)
                 </button>
+                <button type="button" id="exportBqBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-emerald-500/50 text-emerald-300 text-xs font-bold cursor-pointer">
+                  📤 Export BQ (Excel)
+                </button>
 
                 ${project.headingsRefreshed === 'v3' ? '' : `<button type="button" id="openBqHeadingsBtn" title="Reads the same BQ file again and only adds the Substructure / Superstructure headings to the items already loaded. Nothing else changes." class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-400/60 text-amber-300 text-xs font-bold cursor-pointer">
                   🏷 Refresh headings &amp; wording from BQ file
@@ -15216,7 +15219,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-as';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-at';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
@@ -16120,6 +16123,25 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           persistState();
           notify(`🏷 Headings added to ${matched} of ${total} BQ lines${fixedDesc ? ` · ${fixedDesc} descriptions completed` : ''}${matched < total ? ' — the rest did not match this file' : ''}`);
           renderApp();
+        });
+
+        document.getElementById('exportBqBtn')?.addEventListener('click', () => {
+          const project = getCurrentProject(); if (!project) return;
+          const items = (project.bqItems || []).filter((i) => !i.isOmitted);
+          if (!items.length) { notify('⚠️ This project has no BQ lines to export.'); return; }
+          const aoa = [[project.name || 'Bill of Quantities'], ['Exported ' + new Date().toLocaleDateString() + (project.revisionCode ? ' · ' + project.revisionCode : '')], [], ['Item', 'Description', 'Unit', 'Quantity', 'Rate', 'Amount', 'Verified %', 'Verified value']];
+          const secs = []; items.forEach((i) => { const k = i.billSection || 'BQ'; let g = secs.find((x) => x.name === k); if (!g) { g = { name: k, rows: [] }; secs.push(g); } g.rows.push(i); });
+          const subtotalRows = []; let gAmt = 0; let gVer = 0;
+          secs.forEach((g) => {
+            aoa.push(['', String(g.name).toUpperCase(), '', '', '', '', '', '']); const first = aoa.length + 1; let sA = 0; let sV = 0;
+            g.rows.forEach((i) => { const r = aoa.length + 1; const q = Number(i.contractQty) || 0; const rate = Number(i.rate) || 0; const isFlat = !(q > 0 && rate > 0); const amt = isFlat ? (Number(i.amount) || 0) : q * rate; const ver = amt * (Number(i.pmVerifiedPct) || 0) / 100; sA += amt; sV += ver; aoa.push([i.itemCode || '', i.description || '', i.unit || '', q || '', rate || '', isFlat ? (amt || '') : { f: `D${r}*E${r}`, t: 'n', v: amt }, Number(i.pmVerifiedPct) || 0, { f: `F${r}*G${r}/100`, t: 'n', v: ver }]); });
+            const last = aoa.length; const r2 = aoa.length + 1; aoa.push(['', 'Sub-total: ' + g.name, '', '', '', { f: `SUM(F${first}:F${last})`, t: 'n', v: sA }, '', { f: `SUM(H${first}:H${last})`, t: 'n', v: sV }]); subtotalRows.push(r2); gAmt += sA; gVer += sV; aoa.push([]);
+          });
+          const gr = aoa.length + 1; aoa.push(['', 'BQ TOTAL', '', '', '', { f: subtotalRows.map((r) => 'F' + r).join('+'), t: 'n', v: gAmt }, '', { f: subtotalRows.map((r) => 'H' + r).join('+'), t: 'n', v: gVer }]);
+          const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = [{ wch: 8 }, { wch: 70 }, { wch: 8 }, { wch: 12 }, { wch: 14 }, { wch: 16 }, { wch: 11 }, { wch: 16 }];
+          const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'BQ');
+          XLSX.writeFile(wb, String(project.name || 'Project').replace(/[^\w\- ]+/g, '') + ' - BQ.xlsx');
+          notify(`📤 Exported ${items.length} BQ lines`);
         });
 
         // Full BQ Import (.xlsx / .xls / .csv / .pdf)
