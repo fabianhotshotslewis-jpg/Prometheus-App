@@ -9650,6 +9650,36 @@ ${lines.join('\n')}`;
       // =========================================================================
       // SCOPE OF WORKS BUILDER: site document + photos + a short brief -> scope of works
       // =========================================================================
+      // Reads the text of a Word (.docx) file: a docx is a zip, and the words are in word/document.xml.
+      async function docxToText(file) {
+        const buf = new Uint8Array(await file.arrayBuffer());
+        const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+        let eocd = -1; for (let i = buf.length - 22; i >= 0 && i > buf.length - 70000; i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+        if (eocd < 0) throw new Error('Not a Word file');
+        let off = dv.getUint32(eocd + 16, true); const n = dv.getUint16(eocd + 10, true);
+        for (let k = 0; k < n; k++) {
+          const method = dv.getUint16(off + 10, true); const csize = dv.getUint32(off + 20, true); const nlen = dv.getUint16(off + 28, true); const elen = dv.getUint16(off + 30, true); const clen = dv.getUint16(off + 32, true); const lho = dv.getUint32(off + 42, true);
+          const name = new TextDecoder().decode(buf.subarray(off + 46, off + 46 + nlen));
+          if (name === 'word/document.xml') {
+            const start = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true); let data = buf.subarray(start, start + csize);
+            if (method === 8) { const ds = new DecompressionStream('deflate-raw'); const wr = ds.writable.getWriter(); wr.write(data); wr.close(); const rd = ds.readable.getReader(); const parts = []; for (;;) { const r = await rd.read(); if (r.done) break; parts.push(r.value); } let tot = 0; parts.forEach((x) => { tot += x.length; }); data = new Uint8Array(tot); let o = 0; parts.forEach((x) => { data.set(x, o); o += x.length; }); }
+            const xml = new TextDecoder().decode(data);
+            return xml.split(/<\/w:p>/).map((par) => { const t = (par.match(/<w:t[^>]*>[^<]*<\/w:t>/g) || []).map((x) => x.replace(/<[^>]+>/g, '')).join('').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'"); return t.trim() ? (/<w:numPr>/.test(par) ? '• ' : '') + t.trim() : ''; }).filter(Boolean).join('\n');
+          }
+          off += 46 + nlen + elen + clen;
+        }
+        throw new Error('No text found in the Word file');
+      }
+      // If the document is already a scope (work packages with bullet points), keep its structure.
+      function scopeParseExisting(text) {
+        const lines = String(text || '').split('\n').map((x) => x.trim()).filter(Boolean);
+        const sections = []; let cur = null;
+        lines.forEach((ln) => {
+          if (/^(work\s*package|section|part|package|bill)\s*\w*/i.test(ln) || (/^[A-Z0-9&,:\-\s]{8,}$/.test(ln) && !ln.startsWith('•') && ln.length < 90 && sections.length + 1)) { if (/^(work\s*package|section|part|package|bill)/i.test(ln)) { cur = { heading: ln.replace(/^(work\s*package\s*\d*\s*[:\-–]?\s*)/i, '').trim() || ln, items: [] }; sections.push(cur); } return; }
+          if (cur && (ln.startsWith('•') || ln.length > 25)) cur.items.push({ description: ln.replace(/^•\s*/, ''), unit: '', qty: '', note: '' });
+        });
+        return sections.filter((x) => x.items.length);
+      }
       function scopeDraft() { if (!state.scopeDraft) state.scopeDraft = { title: '', brief: '', files: [], scope: null, busy: false, note: '' }; return state.scopeDraft; }
       const SCOPE_KEYWORDS = [
         [/roof|zinc|sheet|purlin|rafter|gutter|fascia/i, 'Roofing', [['Strip off damaged roof sheeting and cart away', 'm²'], ['Supply and fix new roof sheeting complete with fixings', 'm²'], ['Repair or replace damaged purlins and rafters', 'm'], ['Supply and fix ridge and flashings', 'm'], ['Supply and fix gutters and downpipes', 'm']]],
@@ -9680,7 +9710,7 @@ ${lines.join('\n')}`;
             <div class="text-[11px] text-slate-400 mb-2">Upload the site description (PDF, text) and photos, add a short brief, and PROMETHEUS drafts a scope of works. Quantities are left "to be measured" unless the document states them: photos cannot give reliable measurements.</div>
             <div class="grid md:grid-cols-2 gap-2">
               <div><label class="text-[10px] uppercase font-bold text-slate-400">Title</label><input id="scopeTitle" value="${escapeHTML(d.title)}" class="${inp}" placeholder="e.g. Emergency repairs, Frome Technical High School" /></div>
-              <div><label class="text-[10px] uppercase font-bold text-slate-400">Documents and photos</label><div class="flex flex-wrap items-center gap-2"><button type="button" id="scopeAddFiles" class="px-2 py-1 text-xs rounded border border-slate-600 text-slate-100 cursor-pointer">+ Add files</button><span class="text-[10px] text-slate-400">${d.files.length ? d.files.map((f) => escapeHTML(f.name)).join(', ') : 'none yet'}</span>${d.files.length ? '<button type="button" id="scopeClearFiles" class="text-[10px] text-rose-300 cursor-pointer">clear</button>' : ''}</div><input type="file" id="scopeFileInput" multiple accept=".pdf,.txt,.md,image/*" class="hidden" /></div>
+              <div><label class="text-[10px] uppercase font-bold text-slate-400">Documents and photos</label><div class="flex flex-wrap items-center gap-2"><button type="button" id="scopeAddFiles" class="px-2 py-1 text-xs rounded border border-slate-600 text-slate-100 cursor-pointer">+ Add files</button><span class="text-[10px] text-slate-400">${d.files.length ? d.files.map((f) => escapeHTML(f.name)).join(', ') : 'none yet'}</span>${d.files.length ? '<button type="button" id="scopeClearFiles" class="text-[10px] text-rose-300 cursor-pointer">clear</button>' : ''}</div><input type="file" id="scopeFileInput" multiple accept=".pdf,.docx,.txt,.md,image/*" class="hidden" /></div>
             </div>
             <label class="text-[10px] uppercase font-bold text-slate-400 mt-2 block">Brief (what happened, what the client wants, anything not in the documents)</label>
             <textarea id="scopeBrief" rows="3" class="${inp}">${escapeHTML(d.brief)}</textarea>
@@ -9719,6 +9749,7 @@ ${lines.join('\n')}`;
           for (const f of d.files) {
             try {
               if (/\.pdf$/i.test(f.name)) { const rows = await extractPdfTextLines(f); docText += `\n--- ${f.name} ---\n` + rows.map((r) => (Array.isArray(r) ? r.join(' ') : (r.cells || []).join(' '))).join('\n'); }
+              else if (/\.docx$/i.test(f.name)) docText += `\n--- ${f.name} ---\n` + (await docxToText(f));
               else if (/^image\//.test(f.type)) { if (images.length < 3) images.push(await compressImageFileToDataUrl(f, 1200, 0.7)); else skipped.push(f.name); }
               else docText += `\n--- ${f.name} ---\n` + (await f.text());
             } catch (err) { skipped.push(f.name); }
@@ -9729,6 +9760,7 @@ ${lines.join('\n')}`;
           if (sample) {
             const prompt = `You are a quantity surveyor in Jamaica drafting a SCOPE OF WORKS for a construction repair or building project.
 Use only what the documents, photos and brief show. Do not invent measurements: if a quantity is not stated in the documents, leave "qty" as an empty string. Use metric units (m, m², m³, no., sum). Use Jamaican BQ style wording ("Allow for", "Supply and install", "Remove and cart away"). Always include a Preliminaries section.
+If the document is already a scope of works with work packages and bullet points, keep each work package as a section and break every bullet into measurable BQ lines (for example a new building becomes substructure, frame, walls, roof, finishes, electrical and plumbing lines), keeping the wording of the original.
 BRIEF FROM THE PROJECT MANAGER:
 ${d.brief || '(none)'}
 DOCUMENT TEXT:
@@ -9739,7 +9771,7 @@ Reply with JSON only, in this exact shape:
             try { const res = await sample(prompt, { images, cache: false, maxTokens: 4000 }); const pj = aiParseJson(res && res.text); if (pj && Array.isArray(pj.sections)) result = { summary: pj.summary || '', sections: pj.sections.map((s) => ({ heading: String(s.heading || 'Section'), items: (s.items || []).map((it) => ({ description: String(it.description || ''), unit: String(it.unit || ''), qty: it.qty === null || it.qty === undefined ? '' : String(it.qty), note: String(it.note || '') })) })), assumptions: pj.assumptions || [], exclusions: pj.exclusions || [], siteChecks: pj.siteChecks || [] }; else d.note = 'The AI answer could not be read, so a keyword starter scope was used instead.'; }
             catch (err) { d.note = aiErrText(err) + ' A keyword starter scope was used instead.'; }
           } else d.note = 'No AI is connected (Security Settings), so this is a keyword-based starter scope.';
-          if (!result) result = scopeFallback(d.brief, docText);
+          if (!result) { const ex = scopeParseExisting(docText); result = ex.length ? { summary: 'Structure taken directly from the uploaded scope. Each bullet is one line: add units and quantities, or connect an AI to break them into measurable BQ lines.', sections: ex, assumptions: ['Quantities to be measured from drawings or on site.'], exclusions: [], siteChecks: [] } : scopeFallback(d.brief, docText); }
           if (images.length && !aiCanSeeImages() && !(window.claude && window.claude.use)) d.note += ' Photos were not analysed: a vision-capable AI endpoint is needed.';
           if (skipped.length) d.note += ' Not used: ' + skipped.join(', ') + '.';
           d.scope = result; d.busy = false; renderApp();
@@ -15012,7 +15044,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-ap';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-aq';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
