@@ -9680,6 +9680,30 @@ ${lines.join('\n')}`;
         });
         return sections.filter((x) => x.items.length);
       }
+      function bqTri(t) { const L = String(t || '').toLowerCase().replace(/[^a-z]/g, ''); const m = new Map(); for (let i = 0; i + 3 <= L.length; i++) { const g = L.slice(i, i + 3); m.set(g, (m.get(g) || 0) + 1); } return m; }
+      function bqTextSim(a, b) {
+        const A = a instanceof Map ? a : bqTri(a); const B = b instanceof Map ? b : bqTri(b); let hit = 0; let x = 0; let y = 0;
+        A.forEach((v) => { x += v; }); B.forEach((v) => { y += v; }); A.forEach((v, g) => { if (B.has(g)) hit += Math.min(v, B.get(g)); });
+        return x + y ? (2 * hit) / (x + y) : 0;
+      }
+      function bqUnitNorm(u) { return String(u || '').toLowerCase().replace(/\s/g, '').replace(/m2|sqm|sq\.?m/g, 'm²').replace(/m3|cum/g, 'm³').replace(/^no\.?$|^nr$|^number$|^each$|^ea$/, 'no.').replace(/^lm$|^l\.m\.?$|^lin\.?m$|^mtr?s?$|^metres?$/, 'm').replace(/^item$|^ps$|^lump$|^lumpsum$/, 'sum'); }
+      // Rates the user has already used in other projects' BQs, as a library to price new lines from.
+      function scopeRateLibrary(excludeId) {
+        const lib = [];
+        (state.projects || []).forEach((pr) => { if (pr.id === excludeId) return; (pr.bqItems || []).forEach((it) => { const r = Number(it.rate) || 0; if (r > 0 && !it.isOmitted && String(it.description || '').length > 6) lib.push({ d: it.description, t: null, u: bqUnitNorm(it.unit), r, p: pr.name || pr.projectName || 'another project' }); }); });
+        return lib;
+      }
+      function scopePriceItem(it, lib) {
+        const u = bqUnitNorm(it.unit); if (!u || u === 'sum' || !lib.length) return;
+        let best = []; let top = 0;
+        const tgt = bqTri(it.description);
+        lib.forEach((c) => { if (c.u !== u) return; if (!c.t) c.t = bqTri(c.d); const sim = bqTextSim(tgt, c.t); if (sim >= 0.5) { best.push({ sim, c }); if (sim > top) top = sim; } });
+        best = best.filter((x) => x.sim >= top - 0.05).sort((a, b) => b.sim - a.sim).slice(0, 3);
+        if (!best.length) return;
+        const rs = best.map((x) => x.c.r).sort((a, b) => a - b); const med = rs[Math.floor(rs.length / 2)];
+        it.rate = med; it.rateSrc = `${best[0].c.p} · ${Math.round(best[0].sim * 100)}% match${rs.length > 1 ? ` · median of ${rs.length}` : ''}`;
+      }
+      function scopeCode(i) { return String.fromCharCode(65 + (i % 26)) + (i >= 26 ? Math.floor(i / 26) : ''); }
       function scopeDraft() { if (!state.scopeDraft) state.scopeDraft = { title: '', brief: '', files: [], scope: null, busy: false, note: '' }; return state.scopeDraft; }
       const SCOPE_KEYWORDS = [
         [/roof|zinc|sheet|purlin|rafter|gutter|fascia/i, 'Roofing', [['Strip off damaged roof sheeting and cart away', 'm²'], ['Supply and fix new roof sheeting complete with fixings', 'm²'], ['Repair or replace damaged purlins and rafters', 'm'], ['Supply and fix ridge and flashings', 'm'], ['Supply and fix gutters and downpipes', 'm']]],
@@ -9717,9 +9741,16 @@ ${lines.join('\n')}`;
             <div class="flex flex-wrap items-center gap-2 mt-2"><button type="button" id="scopeGenBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-emerald-400/60 text-emerald-300 text-xs font-bold cursor-pointer" ${d.busy ? 'disabled' : ''}>${d.busy ? 'Working…' : '✨ Draft the scope of works'}</button><span id="aiModeBadge" class="text-[10px] font-bold text-slate-400"></span>${d.note ? `<span class="text-[11px] text-amber-300 font-bold">${escapeHTML(d.note)}</span>` : ''}</div>
           </div>
           ${sc ? `<div class="prom-card p-3"><div class="text-xs font-black uppercase tracking-wider text-sky-300 mb-1">Summary of the site and the work</div><textarea data-scope-summary rows="3" class="${inp}">${escapeHTML(sc.summary || '')}</textarea></div>${rows}<button type="button" id="scopeAddSec" class="px-3 py-1.5 text-xs rounded border border-slate-600 text-slate-100 cursor-pointer">+ Add section</button>${lists}
-          <div class="flex flex-wrap gap-2"><button type="button" id="scopeSave" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-sky-400/60 text-sky-300 text-xs font-bold cursor-pointer">Save to this project</button><button type="button" id="scopeDoc" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-600 text-slate-100 text-xs font-bold cursor-pointer">Download as Word</button><button type="button" id="scopeXlsx" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-600 text-slate-100 text-xs font-bold cursor-pointer">Download as BQ template (Excel)</button></div>` : ''}
+          <div class="flex flex-wrap gap-2"><button type="button" id="scopeSave" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-sky-400/60 text-sky-300 text-xs font-bold cursor-pointer">Save to this project</button><button type="button" id="scopeDoc" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-600 text-slate-100 text-xs font-bold cursor-pointer">Download as Word</button><button type="button" id="scopeXlsx" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-600 text-slate-100 text-xs font-bold cursor-pointer">Download as BQ template (Excel)</button><button type="button" id="scopeToBq" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-emerald-400/60 text-emerald-300 text-xs font-bold cursor-pointer" ${d.bqBusy ? 'disabled' : ''}>${d.bqBusy ? 'Building BQ…' : '🧱 Turn this scope into a BQ'}</button></div>` : ''}
+          ${d.bq ? scopeBqHtml(d, inp) : ''}
           ${saved.length ? `<div class="prom-card p-3"><div class="text-xs font-black uppercase tracking-wider text-sky-300 mb-1">Saved scopes</div>${saved.map((x, i) => `<div class="flex items-center gap-2 text-xs py-0.5"><span class="flex-1 text-slate-200">${escapeHTML(x.title || 'Untitled')} <span class="text-slate-500">· ${escapeHTML(x.savedAt || '')}</span></span><button type="button" data-scope-open="${i}" class="px-2 py-0.5 rounded border border-slate-600 text-slate-200 cursor-pointer">Open</button><button type="button" data-scope-del="${i}" class="px-2 py-0.5 rounded border border-rose-500/50 text-rose-300 cursor-pointer">Delete</button></div>`).join('')}</div>` : ''}
         </div>`;
+      }
+      function scopeBqHtml(d, inp) {
+        let grand = 0;
+        const body = d.bq.sections.map((s, si) => { let st = 0; const rows = s.items.map((it, ii) => { const amt = (Number(it.qty) || 0) * (Number(it.rate) || 0); st += amt; return `<div class="grid gap-1 mb-1 items-center" style="grid-template-columns:34px 1fr 54px 70px 86px 96px 24px"><span class="text-[10px] text-slate-400 font-mono-num">${escapeHTML(it.code)}</span><input data-bq-d="${si}:${ii}" value="${escapeHTML(it.description)}" class="${inp}" /><input data-bq-u="${si}:${ii}" value="${escapeHTML(it.unit)}" class="${inp}" /><input data-bq-q="${si}:${ii}" value="${escapeHTML(String(it.qty ?? ''))}" class="${inp}" placeholder="qty" /><input data-bq-r="${si}:${ii}" value="${escapeHTML(String(it.rate ?? ''))}" class="${inp}" placeholder="rate" title="${escapeHTML(it.rateSrc || 'no rate suggested')}" /><span class="text-[11px] text-right font-mono-num text-slate-200">${amt ? Math.round(amt).toLocaleString() : '—'}</span><button type="button" data-bq-del="${si}:${ii}" class="text-rose-300 text-xs cursor-pointer">✕</button></div>${it.rateSrc ? `<div class="text-[9px] text-slate-500 -mt-0.5 mb-1 pl-9">rate suggested from ${escapeHTML(it.rateSrc)}</div>` : ''}`; }).join(''); grand += st; return `<div class="prom-card p-3 mb-2"><div class="flex items-center justify-between mb-1"><div class="text-xs font-black text-slate-100">${escapeHTML(s.heading)}</div><div class="text-[11px] font-mono-num text-sky-300">${Math.round(st).toLocaleString()}</div></div>${rows}</div>`; }).join('');
+        const priced = d.bq.sections.reduce((a, s) => a + s.items.filter((i) => Number(i.rate) > 0).length, 0); const total = d.bq.sections.reduce((a, s) => a + s.items.length, 0);
+        return `<div class="prom-card p-3 border-emerald-400/40"><div class="text-xs font-black uppercase tracking-wider text-emerald-300 mb-1">Draft Bill of Quantities</div><div class="text-[11px] text-slate-400 mb-2">${total} lines · ${priced} with a suggested rate from your other projects (hover or read the line under it for the source). Rates and quantities are drafts: measure, then confirm each one. Lines with no quantity count as zero.${d.bqNote ? ' ' + escapeHTML(d.bqNote) : ''}</div>${body}<div class="flex items-center justify-between mt-2"><div class="text-sm font-black text-slate-100">Draft total: <span class="font-mono-num text-sky-300">${Math.round(grand).toLocaleString()}</span> JMD</div><div class="flex gap-2"><button type="button" id="bqXlsx" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-600 text-slate-100 text-xs font-bold cursor-pointer">Download BQ (Excel)</button><button type="button" id="bqApply" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-emerald-400/60 text-emerald-300 text-xs font-bold cursor-pointer">Use as this project's BQ</button></div></div></div>`;
       }
       function scopeToHtml(d) {
         const sc = d.scope; const li = (a) => (a && a.length ? '<ul>' + a.map((x) => `<li>${escapeHTML(x)}</li>`).join('') + '</ul>' : '<p>None stated.</p>');
@@ -9729,7 +9760,7 @@ ${lines.join('\n')}`;
         const project = getCurrentProject(); if (!project) return;
         const d = scopeDraft();
         const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
-        const keep = () => { const t = document.getElementById('scopeTitle'); if (t) d.title = t.value; const b = document.getElementById('scopeBrief'); if (b) d.brief = b.value; };
+        const keep = () => { try { pullBq(); } catch (e) { /* not ready */ } const t = document.getElementById('scopeTitle'); if (t) d.title = t.value; const b = document.getElementById('scopeBrief'); if (b) d.brief = b.value; };
         const pull = () => { // copy everything typed in the editor back into the draft
           if (!d.scope) return; const sc = d.scope;
           document.querySelectorAll('[data-scope-h]').forEach((el) => { sc.sections[+el.dataset.scopeH].heading = el.value; });
@@ -9780,6 +9811,47 @@ Reply with JSON only, in this exact shape:
         document.querySelectorAll('[data-scope-delsec]').forEach((b) => b.addEventListener('click', () => { keep(); pull(); d.scope.sections.splice(+b.dataset.scopeDelsec, 1); renderApp(); }));
         document.querySelectorAll('[data-scope-addit]').forEach((b) => b.addEventListener('click', () => { keep(); pull(); d.scope.sections[+b.dataset.scopeAddit].items.push({ description: '', unit: '', qty: '', note: '' }); renderApp(); }));
         document.querySelectorAll('[data-scope-delit]').forEach((b) => b.addEventListener('click', () => { keep(); pull(); const [si, ii] = b.dataset.scopeDelit.split(':').map(Number); d.scope.sections[si].items.splice(ii, 1); renderApp(); }));
+        const pullBq = () => {
+          if (!d.bq) return;
+          ['d', 'u', 'q', 'r'].forEach((k) => document.querySelectorAll(`[data-bq-${k}]`).forEach((el) => { const [si, ii] = el.dataset['bq' + k.toUpperCase()].split(':').map(Number); const it = d.bq.sections[si] && d.bq.sections[si].items[ii]; if (!it) return; if (k === 'd') it.description = el.value; else if (k === 'u') it.unit = el.value; else if (k === 'q') it.qty = el.value; else { if (String(it.rate ?? '') !== el.value) it.rateSrc = el.value ? 'typed by you' : ''; it.rate = el.value; } }));
+        };
+        on('scopeToBq', 'click', async () => {
+          keep(); pull(); d.bqBusy = true; d.bqNote = ''; renderApp();
+          const sample = await aiGetSample(); const secs = [];
+          const prelim = d.scope.sections.some((s) => /prelim/i.test(s.heading));
+          for (const s of d.scope.sections) {
+            let items = null;
+            if (sample && s.items.length) {
+              const prompt = `You are a quantity surveyor in Jamaica turning one section of a scope of works into Bill of Quantities lines.
+For each scope line, write the separate measurable BQ items a contractor would price (for a new building: excavation, foundations, columns and beams, slabs, walling, roof, plaster, paint, doors and windows, electrical, plumbing, as relevant to the line). Use Jamaican BQ wording ("Supply and install", "Allow for", "Remove and cart away"). Use only these units: m, m², m³, no., kg, sum. Put a quantity in "qty" ONLY if the scope text itself states the number (for example "12 classrooms" gives no. 12); otherwise leave "qty" as an empty string. Never invent measurements.
+SECTION: ${s.heading}
+SCOPE LINES:
+${s.items.map((it) => '- ' + it.description + (it.qty ? ` (qty ${it.qty} ${it.unit})` : '')).join('\n')}
+Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
+              try { const res = await sample(prompt, { cache: false, maxTokens: 4000 }); const pj = aiParseJson(res && res.text); if (pj && Array.isArray(pj.items) && pj.items.length) items = pj.items.map((x) => ({ description: String(x.description || ''), unit: String(x.unit || ''), qty: x.qty === null || x.qty === undefined ? '' : String(x.qty) })); } catch (err) { d.bqNote = 'Some sections were not broken down because the AI did not answer; those keep the scope lines as they are.'; }
+            }
+            if (!items) items = s.items.map((it) => ({ description: it.description, unit: it.unit, qty: it.qty }));
+            secs.push({ heading: s.heading, items });
+          }
+          if (!prelim) secs.unshift({ heading: 'Preliminaries', items: [{ description: 'Setting out, supervision and site safety', unit: 'sum', qty: '1' }, { description: 'Temporary works, protection and hoarding', unit: 'sum', qty: '1' }, { description: 'Removal of rubbish and site clean-up', unit: 'sum', qty: '1' }] });
+          if (!sample) d.bqNote = (d.bqNote ? d.bqNote + ' ' : '') + 'No AI is connected, so each scope line became one BQ line. Connect an AI to break them into measurable items.';
+          const lib = scopeRateLibrary(project.id);
+          secs.forEach((s) => s.items.forEach((it, i) => { it.code = scopeCode(i); it.rate = ''; it.rateSrc = ''; scopePriceItem(it, lib); }));
+          if (!lib.length) d.bqNote = (d.bqNote ? d.bqNote + ' ' : '') + 'No other project has a BQ with rates yet, so no rates were suggested.';
+          d.bq = { sections: secs }; d.bqBusy = false; renderApp();
+        });
+        document.querySelectorAll('[data-bq-del]').forEach((b) => b.addEventListener('click', () => { keep(); pull(); pullBq(); const [si, ii] = b.dataset.bqDel.split(':').map(Number); d.bq.sections[si].items.splice(ii, 1); d.bq.sections[si].items.forEach((it, i) => { it.code = scopeCode(i); }); renderApp(); }));
+        const bqRows = () => { pullBq(); const out = []; d.bq.sections.forEach((s) => s.items.forEach((it, i) => { if (String(it.description || '').trim()) out.push({ section: s.heading, code: scopeCode(i), description: it.description.trim(), unit: it.unit, qty: Number(it.qty) || 0, rate: Number(it.rate) || 0 }); })); return out; };
+        on('bqXlsx', 'click', () => { keep(); pull(); const rows = bqRows(); const aoa = [['Item', 'Description', 'Unit', 'Quantity', 'Rate', 'Amount']]; let last = null; rows.forEach((r) => { if (r.section !== last) { aoa.push(['', r.section.toUpperCase(), '', '', '', '']); last = r.section; } aoa.push([r.code, r.description, r.unit, r.qty || '', r.rate || '', r.qty && r.rate ? r.qty * r.rate : '']); }); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'BQ'); XLSX.writeFile(wb, (d.title || 'Draft BQ').replace(/[^\w\- ]+/g, '') + ' - draft BQ.xlsx'); });
+        on('bqApply', 'click', () => {
+          keep(); pull(); const rows = bqRows(); if (!rows.length) { notify('⚠️ The BQ is empty.'); return; }
+          if (project.baselineLocked && (project.bqItems || []).length) { notify('⚠️ This project\'s BQ baseline is locked. Download the Excel and use Import BQ with the admin PIN instead.'); return; }
+          if ((project.bqItems || []).length && !window.confirm(`This project already has ${(project.bqItems || []).length} BQ lines. Replace them with these ${rows.length} draft lines?`)) return;
+          const ts = Date.now();
+          project.bqItems = rows.map((r, i) => ({ id: `bq-${ts}-${i}`, billSection: r.section, subHeading: '', itemCode: r.code, description: r.description, unit: r.unit, contractQty: r.qty, rate: r.rate, amount: Math.round(r.qty * r.rate * 100) / 100, poolCategory: 'PHYSICAL', poolType: 'PHYSICAL', pmVerifiedPct: 0, isOmitted: false, areaHeading: '', structureHeading: '', structurePart: '', partName: '', partLabel: '' }));
+          project.headingsRefreshed = 'v3'; project.generalSummaryBenchmark = []; project.generalSummaryContractSum = 0; project.revisionCode = 'Rev 0 (draft built from scope of works)';
+          recalculateTwoPoolMetrics(project); ensureModule2ProjectData(project); persistState(); notify(`🧱 ${rows.length} draft BQ lines saved to this project. Check the quantities and rates in the BQ tab.`); renderApp();
+        });
         on('scopeSave', 'click', () => { keep(); pull(); project.scopeDocs = project.scopeDocs || []; project.scopeDocs.unshift({ title: d.title || 'Scope of works', savedAt: new Date().toLocaleString(), scope: JSON.parse(JSON.stringify(d.scope)) }); persistState(); notify('✅ Scope saved to this project'); renderApp(); });
         on('scopeDoc', 'click', () => { keep(); pull(); const blob = new Blob(['﻿' + scopeToHtml(d)], { type: 'application/msword' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (d.title || 'Scope of works').replace(/[^\w\- ]+/g, '') + '.doc'; document.body.appendChild(a); a.click(); a.remove(); });
         on('scopeXlsx', 'click', () => {
@@ -15044,7 +15116,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-aq';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-ar';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
