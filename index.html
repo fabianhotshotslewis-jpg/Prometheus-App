@@ -9889,6 +9889,167 @@ ${String(dr.text || '').slice(0, 7000) || '(none)'}`;
         SCOPE_KEYWORDS.forEach(([re, h, items]) => { if (re.test(src)) sections.push({ heading: h, items }); });
         return { summary: 'Starter scope built from keywords only (no AI connected). Edit it to suit the site.', sections: sections.map((s) => ({ heading: s.heading, items: s.items.map(([d, u]) => ({ description: d, unit: u, qty: '', note: '' })) })), assumptions: ['Quantities to be measured on site.'], exclusions: [], siteChecks: [] };
       }
+      // ===== Measurements: read a site measurement sheet and calculate quantities by formula (no guessing) =====
+      function measSize(v) {
+        if (typeof v === 'number') return [v];
+        const s = String(v == null ? '' : v).trim().replace(/,/g, '');
+        const m = s.match(/^([\d.]+)\s*[xX×*]\s*([\d.]+)(?:\s*[xX×*]\s*([\d.]+))?$/);
+        if (m) return [m[1], m[2], m[3]].filter((x) => x !== undefined).map(Number);
+        return /^[\d.]+$/.test(s) ? [Number(s)] : [];
+      }
+      function measParseSheet(aoa) {
+        let hr = -1; let ci = { l: 1, s: 2, u: 3, a: 4 };
+        for (let r = 0; r < aoa.length; r++) {
+          const row = (aoa[r] || []).map((x) => String(x == null ? '' : x).trim().toLowerCase());
+          const li = row.indexOf('item'); const si = row.indexOf('size');
+          if (li >= 0 && si >= 0) { hr = r; ci = { l: li, s: si, u: row.indexOf('unit'), a: row.findIndex((x) => /^(amount|qty|quantity|no\.?|number)$/.test(x)) }; break; }
+        }
+        if (hr < 0) return { rows: [], title: '', error: 'No header row with ITEM and SIZE columns was found.' };
+        let title = '';
+        for (let r = 0; r < hr; r++) (aoa[r] || []).forEach((c) => { if (!title && typeof c === 'string' && c.trim().length > 8) title = c.trim(); });
+        const rows = []; let section = ''; let prevBlank = true; let first = true;
+        for (let r = hr + 1; r < aoa.length; r++) {
+          const row = aoa[r] || []; const cell = (i) => (i >= 0 && row[i] != null ? row[i] : '');
+          const label = String(cell(ci.l)).trim();
+          if (!label) { prevBlank = true; continue; }
+          const size = cell(ci.s); const unit = String(cell(ci.u)).trim(); const amt = cell(ci.a);
+          if (size === '' && !unit && amt === '' && prevBlank) { section = label; prevBlank = false; first = false; continue; }
+          if (first) { section = label; first = false; }
+          rows.push({ section, label, size: String(size), unit, amount: amt === '' ? '' : String(amt) });
+          prevBlank = false;
+        }
+        return { rows, title };
+      }
+      function measCalc(rows, opts) {
+        opts = opts || {}; const H = Number(opts.height) || 3;
+        const out = []; const notes = [];
+        const R = (n, p) => Math.round(n * (p || 100)) / (p || 100);
+        const f = (n) => String(R(n, 100));
+        const U = (u) => String(u || '').toLowerCase().replace(/[\s.]/g, '');
+        const conv = (v, u) => (u === 'mm' ? v / 1000 : (u === 'ft' || u === 'feet') ? v * 0.3048 : v);
+        const thick = (t) => { const m = String(t).match(/([\d.]+)\s*(inch|inches|in|")\s*thick/i) || String(t).match(/([\d.]+)\s*(ft|foot|feet)\s*thick/i) || String(t).match(/([\d.]+)\s*(mm)\s*thick/i); if (!m) return null; const v = Number(m[1]); const u = m[2].toLowerCase(); return u === 'mm' ? v / 1000 : /^(ft|foot|feet)$/.test(u) ? v * 0.3048 : v * 0.0254; };
+        const thTxt = (t) => { const m = String(t).match(/([\d.]+\s*(?:inch|inches|in|"|ft|foot|feet|mm))\s*thick/i); return m ? m[1].replace(/\s+/g, ' ') : ''; };
+        const items = rows.map((r, i) => {
+          const lab = String(r.label || '').trim(); const u = U(r.unit); const raw = String(r.amount == null ? '' : r.amount).replace(/,/g, '').trim();
+          const hasAmt = raw !== '' && isFinite(Number(raw)); const n = hasAmt ? Number(raw) : 1;
+          const par = lab.match(/\(\s*([\d.]+)\s*[xX×]\s*([\d.]+)\s*(mm|m)?\s*\)/i);
+          const pu = par ? (par[3] || 'mm').toLowerCase() : 'mm';
+          return { i, lab, L: lab.toLowerCase(), sec: String(r.section || '').toLowerCase(), raw: measSize(r.size), u, n, hasAmt, lsec: par ? { w: conv(Number(par[1]), pu), d: conv(Number(par[2]), pu), wt: par[1], dt: par[2], un: pu } : null, th: thick(lab), tt: thTxt(lab) };
+        });
+        items.forEach((x) => { x.dims = x.raw.map((v) => conv(v, x.u)); });
+        const find = (re, sec) => items.find((x) => re.test(x.L) && (!sec || sec.test(x.sec)));
+        const used = new Set();
+        const add = (o) => { out.push(Object.assign({ assumed: [], info: false, rx: '' }, o)); };
+        const mm = (v) => String(R(v * 1000, 10));
+        // Floor areas
+        const fpRow = find(/floor area/);
+        let fp = null;
+        if (fpRow && fpRow.dims.length >= 2) { used.add(fpRow.i); const a = fpRow.dims[0]; const b = fpRow.dims[1]; const area = a * b * fpRow.n; fp = { a, b, area }; add({ key: 'footprint', section: 'Floor area', label: 'Building footprint', unit: 'm²', qty: area, working: `${f(a)} × ${f(b)}${fpRow.n !== 1 ? ' × ' + fpRow.n : ''} = ${f(area)} m²`, info: true }); }
+        items.filter((x) => /floor/.test(x.sec) && !used.has(x.i)).forEach((x) => {
+          used.add(x.i);
+          if (x.dims.length >= 2) { const area = x.dims[0] * x.dims[1] * x.n; add({ key: 'area' + x.i, section: 'Floor area', label: x.lab, unit: 'm²', qty: area, working: `${x.n !== 1 ? x.n + ' × ' : ''}(${f(x.dims[0])} × ${f(x.dims[1])})${x.u === 'ft' ? ' [' + x.raw[0] + ' × ' + x.raw[1] + ' ft]' : ''} = ${f(area)} m²`, info: true, assumed: x.hasAmt ? [] : ['no amount given, taken as 1'] }); }
+        });
+        // Openings
+        let openArea = 0; const openRows = [];
+        items.filter((x) => /window|door/.test(x.L) && !used.has(x.i)).forEach((x) => {
+          used.add(x.i); let per = 0; let wk = '';
+          if (x.dims.length >= 2) { per = x.dims[0] * x.dims[1]; wk = `${f(x.dims[0])} × ${f(x.dims[1])}`; }
+          else if (x.dims.length === 1 && x.u === 'sqft') { per = x.dims[0] * 0.09290304; wk = `${x.raw[0]} sq ft × 0.0929`; }
+          else if (x.dims.length === 1 && /sq|msq|m2/.test(x.u)) { per = x.dims[0]; wk = f(x.dims[0]); }
+          const tot = per * x.n; openArea += tot; openRows.push({ x, per, tot, wk });
+        });
+        openRows.forEach(({ x, per, tot, wk }) => {
+          const isDoor = /door/.test(x.L); const sz = x.dims.length >= 2 ? ` ${mm(x.dims[0])} × ${mm(x.dims[1])} mm` : (x.dims.length === 1 && x.u === 'sqft' ? `, ${x.raw[0]} sq ft each` : '');
+          const side = /back/.test(x.L) ? ' (rear)' : /front/.test(x.L) ? ' (front)' : '';
+          add({ key: 'open' + x.i, section: 'Doors and windows', label: x.lab, bq: `Supply and install ${isDoor ? 'doors, complete with frames and ironmongery,' : 'windows'}${sz}${side}`, unit: 'no.', qty: x.n, working: `${x.n} no.`, rx: (/back/.test(x.L) ? 'window.*(back|rear)|(back|rear).*window' : /door/.test(x.L) ? 'door' : 'window(?!.*(back|rear))') });
+          add({ key: 'openarea' + x.i, section: 'Doors and windows', label: x.lab + ' (area deducted from walls)', unit: 'm²', qty: tot, working: `${x.n} × ${wk}${per ? ' = ' + f(per) + ' each' : ''} = ${f(tot)} m²`, info: true });
+        });
+        // Walls and finishes (net of openings)
+        const wallRows = items.filter((x) => /block wall|construction of block|walling|render|roughcast|rough cast|plaster|paint/.test(x.L) && !used.has(x.i));
+        wallRows.forEach((x) => {
+          used.add(x.i); const g = x.dims.length === 1 ? x.dims[0] : (x.dims.length >= 2 ? x.dims[0] * x.dims[1] * x.n : 0); if (!g) return;
+          const net = Math.max(g - openArea, 0); const kind = /paint/.test(x.L) ? ['Prepare and apply paint system to walls (net of openings)', 'paint'] : /roughcast|rough cast/.test(x.L) ? ['Roughcast finish to walls (net of openings)', 'rough ?cast'] : /render|plaster/.test(x.L) ? ['Cement and sand rendering to walls (net of openings)', 'render|plaster'] : ['Construct block walling (net of door and window openings)', '^(?!.*(render|plaster|rough ?cast|paint)).*(block|walling)'];
+          add({ key: 'wall' + x.i, section: 'Walls and finishes', label: x.lab, bq: kind[0], unit: 'm²', qty: net, working: `${f(g)} − ${f(openArea)} (doors and windows) = ${f(net)} m²`, rx: kind[1], assumed: ['reveals and sills ignored'] });
+        });
+        // Foundation and steel (counts and running lengths)
+        const iso = find(/isolat/, /found/); const strip = find(/strip/, /found/);
+        const stiff = find(/stiffener/, /steel/); const cols = find(/^columns?\b/, /steel/); const belt = find(/belt/, /steel/); const lint = find(/lintel/, /steel/);
+        [iso, strip].forEach((x) => { if (x) used.add(x.i); });
+        if (iso && iso.dims.length >= 2) add({ key: 'isoCount', section: 'Foundation', label: 'Isolated footings', unit: 'no.', qty: iso.n, working: `${iso.n} no. at ${mm(iso.dims[0])} × ${mm(iso.dims[1])} mm`, info: true });
+        if (strip) { const len = strip.dims[0] || 0; add({ key: 'stripLen', section: 'Foundation', label: 'Strip footing (running length)', unit: 'm', qty: len, working: `${f(len)} m run`, info: true }); }
+        const steelRow = (x, label, unit, qty, wk, rx) => { used.add(x.i); add({ key: 'steel' + x.i, section: 'Steel works', label, bq: label, unit, qty, working: wk, rx }); };
+        if (stiff && stiff.dims.length >= 2) steelRow(stiff, `Supply, cut, bend and fix reinforcement to stiffener columns ${mm(stiff.dims[0])} × ${mm(stiff.dims[1])} mm`, 'no.', stiff.n, `${stiff.n} no.`, 'stiffener');
+        if (cols && cols.dims.length >= 2) steelRow(cols, `Supply, cut, bend and fix reinforcement to columns ${mm(cols.dims[0])} × ${mm(cols.dims[1])} mm`, 'no.', cols.n, `${cols.n} no.`, 'column(?!.*beam)');
+        if (belt && belt.lsec) steelRow(belt, `Supply, cut, bend and fix reinforcement to belt beam ${mm(belt.lsec.w)} × ${mm(belt.lsec.d)} mm`, 'm', belt.dims[0], `${f(belt.dims[0])} m run`, 'belt');
+        if (lint && lint.lsec) steelRow(lint, `Supply, cut, bend and fix reinforcement to lintels ${mm(lint.lsec.w)} × ${mm(lint.lsec.d)} mm`, 'm', lint.dims[0], `${f(lint.dims[0])} m run`, 'lintel');
+        // Carpentry (formwork areas as given)
+        items.filter((x) => /carp/.test(x.sec) && !used.has(x.i)).forEach((x) => {
+          used.add(x.i); const area = x.dims.length >= 2 ? x.dims[0] * x.dims[1] * x.n : (x.dims[0] || 0); const what = /beam/.test(x.L) ? 'beams' : /lintel/.test(x.L) ? 'lintels' : /roof|slab/.test(x.L) ? 'roof slab soffit' : x.lab.toLowerCase();
+          add({ key: 'form' + x.i, section: 'Carpentry', label: 'Formwork to ' + what, bq: `Formwork to ${what}`, unit: 'm²', qty: area, working: x.dims.length >= 2 ? `${f(x.dims[0])} × ${f(x.dims[1])} = ${f(area)} m²` : `${f(area)} m² as measured`, rx: 'form ?work|shutter.*' + (/beam/.test(what) ? 'beam' : /lintel/.test(what) ? 'lintel' : /roof/.test(what) ? 'slab|soffit|roof' : what.split(' ')[0]), fw: true });
+        });
+        // Concrete (volume = measured sizes and amounts × thickness)
+        const wcol = cols && cols.dims.length >= 2 ? cols.dims[0] * cols.dims[1] : 0; const wst = stiff && stiff.dims.length >= 2 ? stiff.dims[0] * stiff.dims[1] : 0;
+        items.filter((x) => /concrete/.test(x.sec) && !used.has(x.i) && !/back ?fill/.test(x.L)).forEach((x) => {
+          used.add(x.i); const th = x.th; const vol = (key, label, rx, v, wk, extra) => add({ key, section: 'Concrete', label, bq: label, unit: 'm³', qty: v, working: wk, rx, assumed: extra || [] });
+          if (/roof slab/.test(x.L)) { const area = x.dims.length >= 2 ? x.dims[0] * x.dims[1] * x.n : (fp ? fp.area : 0); if (th && area) vol('c' + x.i, `Supply and place reinforced concrete to roof slab ${thTxt2(x)} thick`, 'roof|suspended', area * th, `${f(area)} m² × ${f(th)} m = ${f(area * th)} m³`); else notes.push('Roof slab concrete: thickness or size missing.'); }
+          else if (/columns? and beams?/.test(x.L)) {
+            const parts = []; let v = 0;
+            if (cols && wcol) { const q = cols.n * wcol * H; v += q; parts.push(`columns ${cols.n} × ${f(wcol)} × ${f(H)} = ${f(q)}`); }
+            if (stiff && wst) { const q = stiff.n * wst * H; v += q; parts.push(`stiffeners ${stiff.n} × ${f(wst)} × ${f(H)} = ${f(q)}`); }
+            if (belt && belt.lsec) { const q = belt.dims[0] * belt.lsec.w * belt.lsec.d; v += q; parts.push(`belt beam ${f(belt.dims[0])} × ${f(belt.lsec.w)} × ${f(belt.lsec.d)} = ${f(q)}`); }
+            vol('c' + x.i, 'Supply and place reinforced concrete to columns, stiffeners and belt beam', 'column|beam|stiffener', v, parts.join(' + ') + ` = ${f(v)} m³`, [`column and stiffener height taken as ${f(H)} m (change it above)`]);
+          }
+          else if (/cast floor|floor/.test(x.L)) { const area = fp ? fp.area : 0; if (th && area) vol('c' + x.i, `Supply and place concrete to ground floor slab ${thTxt2(x)} thick`, 'floor|ground slab', area * th, `${f(area)} m² × ${f(th)} m = ${f(area * th)} m³`); else notes.push('Cast floor: footprint or thickness missing.'); }
+          else if (/stiffener/.test(x.L)) { if (stiff && wst && th) vol('c' + x.i, `Supply and place concrete to stiffener foundations ${thTxt2(x)} thick`, 'stiffener.*found|found.*stiffener', stiff.n * wst * th, `${stiff.n} × ${f(wst)} m² × ${f(th)} m = ${f(stiff.n * wst * th)} m³`, ['footing plan size taken as the stiffener size']); else notes.push('Stiffener foundation: stiffener size or thickness missing.'); }
+          else if (/isolat/.test(x.L)) { if (iso && iso.dims.length >= 2 && th) { const q = iso.n * iso.dims[0] * iso.dims[1] * th; vol('c' + x.i, `Supply and place concrete to isolated footings ${thTxt2(x)} thick`, 'isolat', q, `${iso.n} × ${f(iso.dims[0])} × ${f(iso.dims[1])} × ${f(th)} = ${f(q)} m³`); } else notes.push('Isolated foundation: size or thickness missing.'); }
+          else if (/lintel/.test(x.L)) { if (lint && lint.lsec && th) { const q = lint.dims[0] * lint.lsec.w * th; vol('c' + x.i, `Supply and place concrete to lintels ${thTxt2(x)} thick`, 'lintel', q, `${f(lint.dims[0])} m × ${f(lint.lsec.w)} m × ${f(th)} m = ${f(q)} m³`); } else notes.push('Lintel concrete: lintel length, width or thickness missing.'); }
+          else notes.push(`Concrete line "${x.lab}" was not recognised: add its quantity by hand.`);
+        });
+        if (strip && strip.lsec) { const q = strip.dims[0] * strip.lsec.w * strip.lsec.d; add({ key: 'cStrip', section: 'Concrete', label: 'Supply and place concrete to strip footings', bq: `Supply and place concrete to strip footings ${strip.lsec.wt} × ${strip.lsec.dt} mm`, unit: 'm³', qty: q, working: `${f(strip.dims[0])} m × ${f(strip.lsec.w)} × ${f(strip.lsec.d)} = ${f(q)} m³`, rx: 'strip', assumed: ['not on your concrete list; calculated from the foundation section'] }); }
+        // Back fill and anything not recognised
+        items.filter((x) => !used.has(x.i)).forEach((x) => {
+          used.add(x.i);
+          if (/back ?fill|fill/.test(x.L)) { const area = x.dims.length >= 2 ? x.dims[0] * x.dims[1] * x.n : (x.dims[0] || (fp ? fp.area : 0)); add({ key: 'fill' + x.i, section: 'Earthworks', label: 'Back fill', bq: 'Back fill, compact in layers, to building area', unit: 'm²', qty: area, working: x.dims.length >= 2 ? `${f(x.dims[0])} × ${f(x.dims[1])} = ${f(area)} m²` : `${f(area)} m²`, rx: 'back ?fill|filling', assumed: ['area only: no depth was given'] }); return; }
+          if (x.dims.length >= 2) { const a = x.dims[0] * x.dims[1] * x.n; add({ key: 'o' + x.i, section: x.sec || 'Other', label: x.lab, bq: x.lab, unit: 'm²', qty: a, working: `${f(x.dims[0])} × ${f(x.dims[1])}${x.n !== 1 ? ' × ' + x.n : ''} = ${f(a)} m²`, assumed: ['no rule for this line: area only'], rx: x.L.split(' ')[0] }); }
+          else if (x.dims.length === 1) add({ key: 'o' + x.i, section: x.sec || 'Other', label: x.lab, bq: x.lab, unit: /sq|m2/.test(x.u) ? 'm²' : x.u === 'ft' || x.u === 'm' || x.u === 'mm' ? 'm' : 'no.', qty: x.dims[0] * (x.hasAmt ? x.n : 1), working: `${f(x.dims[0])} as measured`, assumed: ['no rule for this line: taken as measured'], rx: x.L.split(' ')[0] });
+          else notes.push(`"${x.lab}" has no size, so no quantity was calculated.`);
+        });
+        out.forEach((q) => { q.qty = R(q.qty, 100); });
+        const ord = ['Floor area', 'Foundation', 'Earthworks', 'Concrete', 'Steel works', 'Carpentry', 'Walls and finishes', 'Doors and windows']; const rk = (q) => { const k = ord.indexOf(q.section); return k < 0 ? 99 : k; };
+        out.forEach((q, i) => { q._o = i; }); out.sort((a, b) => rk(a) - rk(b) || a._o - b._o);
+        if (openArea) notes.push(`Door and window openings deducted from wall and finishes: ${f(openArea)} m².`);
+        return { qty: out, notes, openArea };
+        function thTxt2(x) { return x.tt || (x.th ? mm(x.th) + ' mm' : ''); }
+      }
+      function measLinkBq(bq, quantities) {
+        let n = 0;
+        const pool = quantities.filter((q) => q.bq);
+        bq.sections.forEach((s) => s.items.forEach((it) => {
+          if (it.measKey || String(it.qty || '').trim() !== '') return;
+          const desc = String(it.description || ''); const u = bqUnitNorm(it.unit); const fw = /form ?work|shutter/i.test(desc);
+          const hit = pool.find((q) => bqUnitNorm(q.unit) === u && !!q.fw === fw && q.rx && new RegExp(q.rx, 'i').test(desc));
+          if (hit) { it.qty = String(hit.qty); it.measKey = hit.key; it.qtySrc = 'from measurements: ' + hit.working; n++; }
+        }));
+        return n;
+      }
+      function measBqFrom(quantities) {
+        const order = ['Earthworks', 'Concrete', 'Steel works', 'Carpentry', 'Walls and finishes', 'Doors and windows']; const secs = [];
+        order.forEach((h) => { const items = quantities.filter((q) => q.bq && q.section === h).map((q) => ({ description: q.bq, unit: q.unit, qty: String(q.qty), measKey: q.key, qtySrc: 'from measurements: ' + q.working })); if (items.length) secs.push({ heading: h, items }); });
+        quantities.filter((q) => q.bq && !order.includes(q.section)).forEach((q) => { let s = secs.find((x) => x.heading === q.section); if (!s) { s = { heading: q.section, items: [] }; secs.push(s); } s.items.push({ description: q.bq, unit: q.unit, qty: String(q.qty), measKey: q.key, qtySrc: 'from measurements: ' + q.working }); });
+        secs.unshift({ heading: 'Preliminaries', items: [{ description: 'Setting out, supervision and site safety', unit: 'sum', qty: '1' }, { description: 'Temporary works, protection and hoarding', unit: 'sum', qty: '1' }, { description: 'Removal of rubbish and site clean-up', unit: 'sum', qty: '1' }] });
+        return { sections: secs };
+      }
+      function measHtml(d, inp) {
+        const m = d.meas;
+        const head = `<div class="prom-card p-3"><div class="text-xs font-black uppercase tracking-wider text-sky-300 mb-1">Measurements (site measurement sheet)</div><div class="text-[11px] text-slate-400 mb-2">Upload the measurement sheet (Excel or CSV with ITEM, SIZE, UNIT and AMOUNT columns). PROMETHEUS reads it, converts feet and millimetres to metres, then calculates every quantity with a formula and shows the working. Nothing is estimated: change a row and the quantities change.</div><div class="flex flex-wrap items-center gap-2"><button type="button" id="measAdd" class="px-2 py-1 text-xs rounded border border-slate-600 text-slate-100 cursor-pointer">+ Upload measurement sheet</button><input type="file" id="measFile" accept=".xlsx,.xls,.csv" class="hidden" />${m ? `<span class="text-[11px] text-slate-300">${escapeHTML(m.fileName || '')}</span>` : ''}${d.measNote ? `<span class="text-[11px] text-amber-300 font-bold">${escapeHTML(d.measNote)}</span>` : ''}</div></div>`;
+        if (!m) return head;
+        const rowsHtml = m.rows.map((r, i) => `<div class="grid gap-1 mb-1 items-center" style="grid-template-columns:100px 1fr 90px 60px 60px 24px"><input data-m-section="${i}" value="${escapeHTML(r.section)}" class="${inp}" title="Section" /><input data-m-label="${i}" value="${escapeHTML(r.label)}" class="${inp}" /><input data-m-size="${i}" value="${escapeHTML(r.size)}" class="${inp}" placeholder="size" /><input data-m-unit="${i}" value="${escapeHTML(r.unit)}" class="${inp}" placeholder="unit" /><input data-m-amount="${i}" value="${escapeHTML(r.amount)}" class="${inp}" placeholder="no." /><button type="button" data-m-del="${i}" class="text-rose-300 text-xs cursor-pointer">✕</button></div>`).join('');
+        const res = m.result;
+        const fm = (n) => (Math.round(n * 100) / 100).toLocaleString();
+        let secName = ''; const resHtml = res ? res.qty.map((q) => { const h = q.section !== secName ? `<div class="text-[10px] font-black uppercase text-sky-300 mt-2">${escapeHTML(secName = q.section)}</div>` : ''; return `${h}<div class="grid gap-2 items-baseline text-xs py-0.5 border-b border-slate-800" style="grid-template-columns:1fr 90px 40px"><div><span class="${q.info ? 'text-slate-400' : 'text-slate-100'}">${escapeHTML(q.label)}</span><div class="text-[10px] text-slate-500 font-mono-num">${escapeHTML(q.working)}${q.assumed.length ? ' · <span class="text-amber-400">' + escapeHTML(q.assumed.join('; ')) + '</span>' : ''}</div></div><div class="text-right font-mono-num ${q.info ? 'text-slate-400' : 'text-sky-300 font-bold'}">${fm(q.qty)}</div><div class="text-slate-400">${escapeHTML(q.unit)}</div></div>`; }).join('') : '';
+        return `${head}<div class="prom-card p-3"><div class="text-[11px] text-slate-400 mb-2">${m.rows.length} rows read${m.title ? ' from "' + escapeHTML(m.title) + '"' : ''}. Check the rows (section, item, size, unit, number), fix anything wrong, then calculate.</div><div class="grid gap-1 text-[10px] uppercase font-bold text-slate-500 mb-1" style="grid-template-columns:100px 1fr 90px 60px 60px 24px"><span>Section</span><span>Item</span><span>Size</span><span>Unit</span><span>No.</span><span></span></div>${rowsHtml}<div class="flex flex-wrap items-center gap-2 mt-2"><button type="button" id="measAddRow" class="px-2 py-1 text-[10px] rounded border border-slate-600 text-slate-200 cursor-pointer">+ Add row</button><label class="text-[10px] uppercase font-bold text-slate-400">Storey height (m), for column concrete</label><input id="measHeight" value="${escapeHTML(String(m.height || '3'))}" class="w-14 ${inp}" /><button type="button" id="measCalc" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-emerald-400/60 text-emerald-300 text-xs font-bold cursor-pointer">Calculate quantities</button></div></div>
+        ${res ? `<div class="prom-card p-3 border-emerald-400/40"><div class="text-xs font-black uppercase tracking-wider text-emerald-300 mb-1">Calculated quantities</div>${resHtml}${res.notes.length ? `<div class="mt-2 text-[11px] text-amber-300">${res.notes.map((n) => '• ' + escapeHTML(n)).join('<br>')}</div>` : ''}<div class="flex flex-wrap gap-2 mt-3"><button type="button" id="measToBq" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-emerald-400/60 text-emerald-300 text-xs font-bold cursor-pointer">🧱 Build a BQ from these quantities</button>${d.bq ? '<button type="button" id="measFill" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-violet-400/60 text-violet-300 text-xs font-bold cursor-pointer">Fill blank quantities in the draft BQ</button>' : ''}</div></div>` : ''}`;
+      }
       function renderScopeTab(project) {
         const d = scopeDraft(); const sc = d.scope;
         const saved = project.scopeDocs || [];
@@ -9897,7 +10058,9 @@ ${String(dr.text || '').slice(0, 7000) || '(none)'}`;
           ${s.items.map((it, ii) => `<div class="grid gap-1 mb-1 items-center" style="grid-template-columns:1fr 70px 90px 30px"><input data-scope-d="${si}:${ii}" value="${escapeHTML(it.description)}" class="${inp}" /><input data-scope-u="${si}:${ii}" value="${escapeHTML(it.unit)}" class="${inp}" placeholder="unit" /><input data-scope-q="${si}:${ii}" value="${escapeHTML(String(it.qty ?? ''))}" class="${inp}" placeholder="qty (TBM)" /><button type="button" data-scope-delit="${si}:${ii}" class="text-rose-300 text-xs cursor-pointer" title="Remove line">✕</button></div>`).join('')}
           <button type="button" data-scope-addit="${si}" class="mt-1 px-2 py-1 text-[10px] rounded border border-slate-600 text-slate-200 cursor-pointer">+ Add line</button></div>`).join('') : '';
         const lists = sc ? [['assumptions', 'Assumptions'], ['exclusions', 'Exclusions'], ['siteChecks', 'Check or photograph on the site visit']].map(([k, t]) => `<div class="prom-card p-3 mb-2"><div class="text-xs font-black uppercase tracking-wider text-sky-300 mb-1">${t}</div><textarea data-scope-list="${k}" rows="3" class="${inp}">${escapeHTML((sc[k] || []).join('\n'))}</textarea><div class="text-[10px] text-slate-500 mt-0.5">One per line.</div></div>`).join('') : '';
+        if (!d.meas && project.measurements) d.meas = JSON.parse(JSON.stringify(project.measurements));
         return `<div class="space-y-3">
+          ${measHtml(d, inp)}
           <div class="prom-card p-3">
             <div class="text-xs font-black uppercase tracking-wider text-sky-300 mb-1">Scope of works builder</div>
             <div class="text-[11px] text-slate-400 mb-2">Upload the site description (PDF, text) and photos, add a short brief, and PROMETHEUS drafts a scope of works. Quantities are left "to be measured" unless the document states them: photos cannot give reliable measurements.</div>
@@ -9923,7 +10086,7 @@ ${String(dr.text || '').slice(0, 7000) || '(none)'}`;
       }
       function scopeBqHtml(d, inp) {
         let grand = 0;
-        const body = d.bq.sections.map((s, si) => { let st = 0; const rows = s.items.map((it, ii) => { const amt = (Number(it.qty) || 0) * (Number(it.rate) || 0); st += amt; return `<div class="grid gap-1 mb-1 items-center" style="grid-template-columns:34px 1fr 54px 70px 86px 96px 24px"><span class="text-[10px] text-slate-400 font-mono-num">${escapeHTML(it.code)}</span><input data-bq-d="${si}:${ii}" value="${escapeHTML(it.description)}" class="${inp}" /><input data-bq-u="${si}:${ii}" value="${escapeHTML(it.unit)}" class="${inp}" /><input data-bq-q="${si}:${ii}" value="${escapeHTML(String(it.qty ?? ''))}" class="${inp}" placeholder="qty" /><input data-bq-r="${si}:${ii}" value="${escapeHTML(String(it.rate ?? ''))}" class="${inp}" placeholder="rate" title="${escapeHTML(it.rateSrc || 'no rate suggested')}" /><span class="text-[11px] text-right font-mono-num text-slate-200">${amt ? Math.round(amt).toLocaleString() : '—'}</span><button type="button" data-bq-del="${si}:${ii}" class="text-rose-300 text-xs cursor-pointer">✕</button></div>${(it.rateSrc || it.qtySrc) ? `<div class="text-[9px] -mt-0.5 mb-1 pl-9">${it.rateSrc ? `<span class="text-slate-500">rate suggested from ${escapeHTML(it.rateSrc)}</span>` : ''}${it.qtySrc ? ` <span class="text-amber-400">qty ${escapeHTML(it.qtySrc)}</span>` : ''}</div>` : ''}`; }).join(''); grand += st; return `<div class="prom-card p-3 mb-2"><div class="flex items-center justify-between mb-1"><div class="text-xs font-black text-slate-100">${escapeHTML(s.heading)}</div><div class="text-[11px] font-mono-num text-sky-300">${Math.round(st).toLocaleString()}</div></div>${rows}</div>`; }).join('');
+        const body = d.bq.sections.map((s, si) => { let st = 0; const rows = s.items.map((it, ii) => { const amt = (Number(it.qty) || 0) * (Number(it.rate) || 0); st += amt; return `<div class="grid gap-1 mb-1 items-center" style="grid-template-columns:34px 1fr 54px 70px 86px 96px 24px"><span class="text-[10px] text-slate-400 font-mono-num">${escapeHTML(it.code)}</span><input data-bq-d="${si}:${ii}" value="${escapeHTML(it.description)}" class="${inp}" /><input data-bq-u="${si}:${ii}" value="${escapeHTML(it.unit)}" class="${inp}" /><input data-bq-q="${si}:${ii}" value="${escapeHTML(String(it.qty ?? ''))}" class="${inp}" placeholder="qty" /><input data-bq-r="${si}:${ii}" value="${escapeHTML(String(it.rate ?? ''))}" class="${inp}" placeholder="rate" title="${escapeHTML(it.rateSrc || 'no rate suggested')}" /><span class="text-[11px] text-right font-mono-num text-slate-200">${amt ? Math.round(amt).toLocaleString() : '—'}</span><button type="button" data-bq-del="${si}:${ii}" class="text-rose-300 text-xs cursor-pointer">✕</button></div>${(it.rateSrc || it.qtySrc) ? `<div class="text-[9px] -mt-0.5 mb-1 pl-9">${it.rateSrc ? `<span class="text-slate-500">rate suggested from ${escapeHTML(it.rateSrc)}</span>` : ''}${it.qtySrc ? ` <span class="text-amber-400">qty ${escapeHTML(it.qtySrc)}</span>` : ''}</div>` : ''}${(d.meas && d.meas.result) ? `<div class="text-[9px] -mt-0.5 mb-1 pl-9 text-slate-500">linked to <select data-bq-link="${si}:${ii}" class="bg-slate-900 border border-slate-700 rounded px-1 text-[10px] text-slate-300"><option value="">not linked</option>${d.meas.result.qty.filter((q) => q.bq && bqUnitNorm(q.unit) === bqUnitNorm(it.unit)).map((q) => `<option value="${escapeHTML(q.key)}" ${it.measKey === q.key ? 'selected' : ''}>${escapeHTML(q.label.slice(0, 60))} (${q.qty} ${escapeHTML(q.unit)})</option>`).join('')}</select></div>` : ''}`; }).join(''); grand += st; return `<div class="prom-card p-3 mb-2"><div class="flex items-center justify-between mb-1"><div class="text-xs font-black text-slate-100">${escapeHTML(s.heading)}</div><div class="text-[11px] font-mono-num text-sky-300">${Math.round(st).toLocaleString()}</div></div>${rows}</div>`; }).join('');
         const priced = d.bq.sections.reduce((a, s) => a + s.items.filter((i) => Number(i.rate) > 0).length, 0); const total = d.bq.sections.reduce((a, s) => a + s.items.length, 0);
         return `<div class="prom-card p-3 border-emerald-400/40"><div class="text-xs font-black uppercase tracking-wider text-emerald-300 mb-1">Draft Bill of Quantities</div><div class="text-[11px] text-slate-400 mb-2">${total} lines · ${priced} with a suggested rate from your other projects (hover or read the line under it for the source). Rates and quantities are drafts: measure, then confirm each one. Lines with no quantity count as zero.${d.bqNote ? ' ' + escapeHTML(d.bqNote) : ''}</div>${body}<div class="flex flex-wrap items-center gap-2 mt-2 p-2 rounded border border-slate-700"><label class="text-[10px] uppercase font-bold text-slate-400">Scale from a past job</label><select id="bqScaleJob" class="bg-slate-900 border border-slate-600 rounded px-1 py-1 text-xs text-slate-100"><option value="">choose a job…</option>${(state.refLibrary || []).map((r) => libProjectBq(r).length ? `<option value="${escapeHTML(r.id)}" ${d.bqScaleJob === r.id ? 'selected' : ''}>${escapeHTML(r.name)}</option>` : '').join('')}</select><label class="text-[10px] uppercase font-bold text-slate-400">size vs that job</label><input id="bqScaleF" value="${escapeHTML(String(d.bqScaleF || '1'))}" class="w-14 bg-slate-900 border border-slate-600 rounded px-2 py-1 text-xs text-slate-100" title="1 = same size, 0.5 = half, 2 = double" /><button type="button" id="bqScaleBtn" class="px-2 py-1 text-xs rounded border border-violet-400/60 text-violet-300 font-bold cursor-pointer">Fill blank quantities</button></div>
           <div class="flex flex-wrap items-center gap-2 mt-2 p-2 rounded border border-slate-700"><label class="text-[10px] uppercase font-bold text-slate-400">Or by floor area of this new work (m²)</label><input id="bqFloor" value="${escapeHTML(String(d.bqFloor || ''))}" class="w-24 bg-slate-900 border border-slate-600 rounded px-2 py-1 text-xs text-slate-100" /><button type="button" id="bqEstimate" class="px-2 py-1 text-xs rounded border border-violet-400/60 text-violet-300 font-bold cursor-pointer">Estimate from all my jobs</button>${d.bqEstNote ? `<span class="text-[11px] text-amber-300 font-bold">${escapeHTML(d.bqEstNote)}</span>` : ''}</div>${scopeCostCheck(d, grand)}<div class="flex items-center justify-between mt-2"><div class="text-sm font-black text-slate-100">Draft total: <span class="font-mono-num text-sky-300">${Math.round(grand).toLocaleString()}</span> JMD</div><div class="flex gap-2"><button type="button" id="bqXlsx" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-600 text-slate-100 text-xs font-bold cursor-pointer">Download BQ (Excel)</button><button type="button" id="bqApply" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-emerald-400/60 text-emerald-300 text-xs font-bold cursor-pointer">Use as this project's BQ</button></div></div></div>`;
@@ -9945,6 +10108,42 @@ ${String(dr.text || '').slice(0, 7000) || '(none)'}`;
           document.querySelectorAll('[data-scope-list]').forEach((el) => { sc[el.dataset.scopeList] = el.value.split('\n').map((x) => x.trim()).filter(Boolean); });
         };
         aiProbeBadge();
+        const pullMeas = () => {
+          if (!d.meas) return;
+          document.querySelectorAll('[data-m-label]').forEach((el) => { const i = +el.dataset.mLabel; if (d.meas.rows[i]) d.meas.rows[i].label = el.value; });
+          ['section', 'size', 'unit', 'amount'].forEach((k) => document.querySelectorAll(`[data-m-${k}]`).forEach((el) => { const r = d.meas.rows[+el.dataset['m' + k[0].toUpperCase() + k.slice(1)]]; if (r) r[k] = el.value; }));
+          const h = document.getElementById('measHeight'); if (h) d.meas.height = h.value;
+        };
+        const measRun = () => { pullMeas(); d.meas.result = measCalc(d.meas.rows, { height: d.meas.height }); project.measurements = JSON.parse(JSON.stringify(d.meas)); persistState(); };
+        on('measAdd', 'click', () => document.getElementById('measFile')?.click());
+        on('measFile', 'change', async (e) => {
+          const f = (e.target.files || [])[0]; if (!f) return; keep();
+          try {
+            const buf = await f.arrayBuffer(); const wb = XLSX.read(buf, { type: 'array' }); const ws = wb.Sheets[wb.SheetNames[0]];
+            const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true }); const p = measParseSheet(aoa);
+            if (p.error || !p.rows.length) { d.measNote = p.error || 'No measurement rows were found in that sheet.'; renderApp(); return; }
+            d.meas = { fileName: f.name, title: p.title, rows: p.rows, height: '3', result: null }; d.measNote = '';
+            if (!d.title && p.title) d.title = p.title;
+            measRun();
+          } catch (err) { d.measNote = 'The sheet could not be read: ' + (err && err.message ? err.message : 'unknown error'); }
+          renderApp();
+        });
+        on('measAddRow', 'click', () => { keep(); pullMeas(); const last = d.meas.rows[d.meas.rows.length - 1]; d.meas.rows.push({ section: last ? last.section : '', label: '', size: '', unit: '', amount: '' }); renderApp(); });
+        document.querySelectorAll('[data-m-del]').forEach((b) => b.addEventListener('click', () => { keep(); pullMeas(); d.meas.rows.splice(+b.dataset.mDel, 1); measRun(); renderApp(); }));
+        on('measCalc', 'click', () => { keep(); measRun(); renderApp(); });
+        on('measToBq', 'click', () => {
+          keep(); measRun(); const bq = measBqFrom(d.meas.result.qty); const lib = scopeRateLibrary(project.id);
+          bq.sections.forEach((s) => s.items.forEach((it, i) => { it.code = scopeCode(i); it.rate = ''; it.rateSrc = ''; scopePriceItem(it, lib); }));
+          if (d.bq && d.bq.sections && !window.confirm('Replace the draft BQ below with one built from the measurements?')) return;
+          d.bq = bq; d.bqNote = 'Built from the measurement sheet: every quantity is calculated, with the working shown under it.' + (lib.length ? '' : ' No other project has a BQ with rates yet, so no rates were suggested.'); renderApp();
+        });
+        on('measFill', 'click', () => { keep(); measRun(); const n = measLinkBq(d.bq, d.meas.result.qty); d.bqEstNote = `${n} draft BQ line${n === 1 ? '' : 's'} linked to a measured quantity (amber text under each line). Use the "linked to" list under a line to change it.`; renderApp(); });
+        document.querySelectorAll('[data-bq-link]').forEach((el) => el.addEventListener('change', () => {
+          keep(); const [si, ii] = el.dataset.bqLink.split(':').map(Number); const it = d.bq.sections[si] && d.bq.sections[si].items[ii]; if (!it) return;
+          const q = d.meas && d.meas.result ? d.meas.result.qty.find((x) => x.key === el.value) : null;
+          if (q) { it.qty = String(q.qty); it.measKey = q.key; it.qtySrc = 'from measurements: ' + q.working; } else { it.measKey = ''; it.qtySrc = ''; }
+          renderApp();
+        }));
         on('scopeAddFiles', 'click', () => document.getElementById('scopeFileInput')?.click());
         on('scopeFileInput', 'change', (e) => { keep(); d.files = d.files.concat(Array.from(e.target.files || [])); renderApp(); });
         on('scopeClearFiles', 'click', () => { keep(); d.files = []; renderApp(); });
@@ -15306,7 +15505,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-ax';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 6-Dec-a';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
