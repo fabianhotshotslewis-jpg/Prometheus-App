@@ -9688,7 +9688,7 @@ ${lines.join('\n')}`;
         });
         return sections.filter((x) => x.items.length);
       }
-      function bqTri(t) { const L = String(t || '').toLowerCase().replace(/[^a-z]/g, ''); const m = new Map(); for (let i = 0; i + 3 <= L.length; i++) { const g = L.slice(i, i + 3); m.set(g, (m.get(g) || 0) + 1); } return m; }
+      function bqTri(t) { const L = String(t || '').toLowerCase().replace(/\b(supply|supplying|install|installing|installed|and|the|to|of|for|complete|with|allow|including|fix|fixing|fixed|new|provide|all|necessary|as|per|in|on|a|an|existing)\b/g, ' ').replace(/[^a-z]/g, ''); const m = new Map(); for (let i = 0; i + 3 <= L.length; i++) { const g = L.slice(i, i + 3); m.set(g, (m.get(g) || 0) + 1); } return m; }
       function bqTextSim(a, b) {
         const A = a instanceof Map ? a : bqTri(a); const B = b instanceof Map ? b : bqTri(b); let hit = 0; let x = 0; let y = 0;
         A.forEach((v) => { x += v; }); B.forEach((v) => { y += v; }); A.forEach((v, g) => { if (B.has(g)) hit += Math.min(v, B.get(g)); });
@@ -9716,6 +9716,19 @@ ${lines.join('\n')}`;
       // =========================================================================
       // REFERENCE LIBRARY: past jobs (drawings + BQ) used for analogous estimating
       // =========================================================================
+      // Every BQ line from every project and every uploaded past BQ, as one searchable repository.
+      function libAllItems() {
+        const out = []; const seen = new Set();
+        const add = (it, job, sec) => { const d = String(it.description || '').trim(); if (d.length < 6) return; const q = Number(it.contractQty) || 0; const r = Number(it.rate) || 0; out.push({ d, t: bqTri(d), u: bqUnitNorm(it.unit), unit: String(it.unit || ''), r, q, job, sec: sec || it.billSection || '' }); };
+        (state.projects || []).forEach((pr) => { seen.add(pr.id); (pr.bqItems || []).forEach((it) => { if (!it.isOmitted) add(it, pr.name || 'Project'); }); });
+        (state.refLibrary || []).forEach((rec) => { if (rec.projectId && seen.has(rec.projectId)) return; (rec.bq || []).forEach((it) => add(it, rec.name)); });
+        return out;
+      }
+      function libSearch(query, limit) {
+        const q = String(query || '').trim().toLowerCase(); if (!q) return [];
+        const words = q.split(/\s+/).filter((w) => w.length > 1); const qt = bqTri(q);
+        return libAllItems().map((x) => { const low = x.d.toLowerCase(); const all = words.length && words.every((w) => low.includes(w)); return { x, sc: all ? 1 + bqTextSim(qt, x.t) : bqTextSim(qt, x.t) }; }).filter((r) => r.sc >= 0.45).sort((a, b) => b.sc - a.sc).slice(0, limit || 30).map((r) => r.x);
+      }
       function libDraft() { if (!state.libDraft) state.libDraft = { name: '', projectId: '', jobType: '', storeys: '', rooms: '', floorArea: '', roofArea: '', notes: '', files: [], thumb: '', busy: false, note: '' }; return state.libDraft; }
       function libShrink(dataUrl, maxDim) {
         return new Promise((res) => { setTimeout(() => res(''), 4000); const img = new Image(); img.onerror = () => res(''); img.onload = () => { const k = Math.min(1, maxDim / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k)); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); try { res(c.toDataURL('image/jpeg', 0.55)); } catch (e) { res(''); } }; img.src = dataUrl; });
@@ -9735,7 +9748,7 @@ ${lines.join('\n')}`;
         const lab = 'text-[10px] uppercase font-bold text-slate-400';
         const projOpts = '<option value="">— not linked —</option>' + (state.projects || []).map((p) => `<option value="${escapeHTML(p.id)}" ${p.id === d.projectId ? 'selected' : ''}>${escapeHTML(p.name || 'Project')}${(p.bqItems || []).length ? '' : ' (no BQ yet)'}</option>`).join('');
         const f = (k, l, ph) => `<div><label class="${lab}">${l}</label><input data-lib-f="${k}" value="${escapeHTML(String(d[k] ?? ''))}" class="${inp}" placeholder="${ph || ''}" /></div>`;
-        const cards = lib.map((r, i) => { const rt = libRatios(r); const fm = (n) => Math.round(n).toLocaleString(); return `<div class="prom-card p-3 flex gap-3">${r.thumb ? `<img src="${r.thumb}" class="w-24 h-24 object-cover rounded border border-slate-700" />` : '<div class="w-24 h-24 rounded border border-slate-700 flex items-center justify-center text-[10px] text-slate-500">no preview</div>'}<div class="flex-1 min-w-0"><div class="text-sm font-black text-slate-100">${escapeHTML(r.name)} <span class="text-[10px] text-slate-400 font-normal">${escapeHTML(r.jobType || '')}</span></div><div class="text-[11px] text-slate-300 mt-0.5">${[r.floorArea ? fm(r.floorArea) + ' m² floor' : '', r.storeys ? r.storeys + ' storey(s)' : '', r.rooms ? r.rooms + ' rooms' : '', r.roofArea ? fm(r.roofArea) + ' m² roof' : ''].filter(Boolean).join(' · ') || 'no dimensions yet'}</div>${rt ? `<div class="text-[11px] text-emerald-300 mt-0.5">BQ total J$${fm(rt.total)} (${rt.lines} lines)${rt.costPerM2 ? ` · J$${fm(rt.costPerM2)} per m² floor` : ''}</div>${rt.costPerM2 ? `<div class="text-[10px] text-slate-400">per m² of floor: roof ${rt.roof.toFixed(2)} · walls/plaster ${rt.walls.toFixed(2)} · floor finishes ${rt.floors.toFixed(2)} · paint ${rt.paint.toFixed(2)} m²</div>` : ''}` : `<div class="text-[11px] text-amber-300 mt-0.5">${r.projectId ? 'linked project has no BQ yet' : 'no BQ for this job, so no rates or quantity ratios'}</div>`}${r.notes ? `<div class="text-[10px] text-slate-500 mt-0.5">${escapeHTML(r.notes)}</div>` : ''}${r.bqName ? `<div class="text-[10px] text-slate-500">BQ file: ${escapeHTML(r.bqName)}</div>` : ''}${(r.files || []).length ? `<div class="text-[10px] text-slate-500">drawings read: ${r.files.map(escapeHTML).join(', ')}</div>` : ''}<button type="button" data-lib-del="${i}" class="mt-1 px-2 py-0.5 text-[10px] rounded border border-rose-500/50 text-rose-300 cursor-pointer">Remove</button></div></div>`; }).join('');
+        const cards = lib.map((r, i) => { const rt = libRatios(r); const fm = (n) => Math.round(n).toLocaleString(); return `<div class="prom-card p-3 flex gap-3">${r.thumb ? `<img src="${r.thumb}" class="w-24 h-24 object-cover rounded border border-slate-700" />` : '<div class="w-24 h-24 rounded border border-slate-700 flex items-center justify-center text-[10px] text-slate-500">no preview</div>'}<div class="flex-1 min-w-0"><div class="text-sm font-black text-slate-100">${escapeHTML(r.name)} <span class="text-[10px] text-slate-400 font-normal">${escapeHTML(r.jobType || '')}</span></div><div class="text-[11px] text-slate-300 mt-0.5">${[r.floorArea ? fm(r.floorArea) + ' m² floor' : '', r.storeys ? r.storeys + ' storey(s)' : '', r.rooms ? r.rooms + ' rooms' : '', r.roofArea ? fm(r.roofArea) + ' m² roof' : ''].filter(Boolean).join(' · ') || 'no dimensions yet'}</div>${rt ? `<div class="text-[11px] text-emerald-300 mt-0.5">BQ total J$${fm(rt.total)} (${rt.lines} lines)${rt.costPerM2 ? ` · J$${fm(rt.costPerM2)} per m² floor` : ''}</div>${rt.costPerM2 ? `<div class="text-[10px] text-slate-400">per m² of floor: roof ${rt.roof.toFixed(2)} · walls/plaster ${rt.walls.toFixed(2)} · floor finishes ${rt.floors.toFixed(2)} · paint ${rt.paint.toFixed(2)} m²</div>` : ''}` : `<div class="text-[11px] text-amber-300 mt-0.5">${r.projectId ? 'linked project has no BQ yet' : 'no BQ for this job, so no rates or quantity ratios'}</div>`}${r.notes ? `<div class="text-[10px] text-slate-500 mt-0.5">${escapeHTML(r.notes)}</div>` : ''}${r.bqName ? `<div class="text-[10px] text-slate-500">BQ file: ${escapeHTML(r.bqName)}</div>` : ''}${(r.files || []).length ? `<div class="text-[10px] text-slate-500">drawings read: ${r.files.map(escapeHTML).join(', ')}</div>` : ''}<div class="mt-1 flex items-center gap-1"><span class="text-[10px] text-slate-400">Floor area m²</span><input data-lib-floor="${i}" value="${escapeHTML(String(r.floorArea || ''))}" class="w-20 bg-slate-900 border border-slate-600 rounded px-1 py-0.5 text-[11px] text-slate-100" /></div><button type="button" data-lib-del="${i}" class="mt-1 px-2 py-0.5 text-[10px] rounded border border-rose-500/50 text-rose-300 cursor-pointer">Remove</button></div></div>`; }).join('');
         return `<div class="space-y-3">
           <div class="prom-card p-3"><div class="text-xs font-black uppercase tracking-wider text-sky-300 mb-1">Reference library (past jobs for analogous estimating)</div>
             <div class="text-[11px] text-slate-400 mb-2">Add each past job once. Give it its BQ (upload the file here, or link a project that already has its BQ in PROMETHEUS), add its drawings, and confirm the key dimensions. From these PROMETHEUS works out cost per m² and quantity ratios, and uses them when you turn a scope into a BQ. The AI is not trained on this: the relevant records are read when you ask. Only dimensions and a small preview are kept, not the full drawings.</div>
@@ -9744,14 +9757,36 @@ ${lines.join('\n')}`;
             <div class="flex flex-wrap items-center gap-2 mt-2"><button type="button" id="libAddFiles" class="px-2 py-1 text-xs rounded border border-slate-600 text-slate-100 cursor-pointer">+ Add drawings (PDF or photos)</button><span class="text-[10px] text-slate-400">${d.files.length ? d.files.map((x) => escapeHTML(x.name)).join(', ') : 'none yet'}</span><input type="file" id="libFileInput" multiple accept=".pdf,image/*" class="hidden" />${d.files.length ? '<button type="button" id="libRead" class="px-3 py-1 text-xs rounded-lg bg-slate-900 border border-emerald-400/60 text-emerald-300 font-bold cursor-pointer" ' + (d.busy ? 'disabled' : '') + '>' + (d.busy ? 'Reading…' : '✨ Read dimensions from the drawings') + '</button>' : ''}<span id="aiModeBadge" class="text-[10px] font-bold text-slate-400"></span></div>
             ${d.thumb ? `<img src="${d.thumb}" class="mt-2 h-24 rounded border border-slate-700" />` : ''}${(d.findings || []).length ? `<div class="mt-2 text-[10px] text-slate-300"><div class="font-bold uppercase text-slate-400 mb-0.5">What was found on each page</div>${d.findings.map((x) => `<div>${escapeHTML(x.file)} p.${escapeHTML(String(x.page ?? ''))} · ${escapeHTML(String(x.kind || ''))}${x.floorArea ? ' · ' + escapeHTML(String(x.floorArea)) + ' m²' : ''}${x.rooms ? ' · ' + escapeHTML(String(x.rooms)) + ' rooms' : ''}${x.roofArea ? ' · roof ' + escapeHTML(String(x.roofArea)) + ' m²' : ''}${x.notes ? ' · ' + escapeHTML(String(x.notes)) : ''}</div>`).join('')}</div>` : ''}${d.note ? `<div class="text-[11px] text-amber-300 font-bold mt-1">${escapeHTML(d.note)}</div>` : ''}
             <button type="button" id="libSave" class="mt-2 px-3 py-1.5 rounded-lg bg-slate-900 border border-sky-400/60 text-sky-300 text-xs font-bold cursor-pointer">Add to the library</button></div>
+          <div class="prom-card p-3"><div class="text-xs font-black uppercase tracking-wider text-sky-300 mb-1">Add many past BQs at once</div><div class="text-[11px] text-slate-400 mb-2">Choose several BQ files (Excel, CSV or PDF). Each becomes one job named after its file. Afterwards enter each job's floor area on its card.</div><button type="button" id="libBulkBtn" class="px-3 py-1.5 text-xs rounded-lg bg-slate-900 border border-cyan-500/50 text-cyan-300 font-bold cursor-pointer" ${d.bulkBusy ? 'disabled' : ''}>${d.bulkBusy ? 'Reading BQs…' : '+ Choose BQ files'}</button><input type="file" id="libBulkInput" multiple accept=".xlsx,.xls,.csv,.pdf" class="hidden" /><span class="text-[11px] text-amber-300 font-bold ml-2">${escapeHTML(d.bulkNote || '')}</span></div>
+          ${libSearchHtml()}
           ${lib.length ? cards : '<div class="text-xs text-slate-400">No past jobs in the library yet.</div>'}
         </div>`;
+      }
+      function libSearchHtml() {
+        const q = state.libQuery || ''; const res = q ? libSearch(q, 30) : [];
+        const fm = (n) => Math.round(n).toLocaleString();
+        let summary = '';
+        if (res.length) { const byU = new Map(); res.filter((x) => x.r > 0).forEach((x) => { if (!byU.has(x.u)) byU.set(x.u, []); byU.get(x.u).push(x.r); }); summary = [...byU.entries()].map(([u, rs]) => { rs.sort((a, b) => a - b); return `${escapeHTML(u || 'no unit')}: J$${fm(rs[0])} to J$${fm(rs[rs.length - 1])} (middle J$${fm(rs[Math.floor(rs.length / 2)])}, ${rs.length} line${rs.length === 1 ? '' : 's'})`; }).join(' · '); }
+        return `<div class="prom-card p-3"><div class="text-xs font-black uppercase tracking-wider text-sky-300 mb-1">Search all past BQs (${libAllItems().length.toLocaleString()} lines)</div><div class="flex gap-2"><input id="libQuery" value="${escapeHTML(q)}" placeholder="e.g. 150mm block wall, roof sheeting, plaster" class="flex-1 bg-slate-900 border border-slate-600 rounded px-2 py-1 text-xs text-slate-100" /><button type="button" id="libQueryBtn" class="px-3 py-1 text-xs rounded border border-slate-600 text-slate-100 font-bold cursor-pointer">Search</button></div>${q && !res.length ? '<div class="text-[11px] text-slate-400 mt-1">Nothing similar found.</div>' : ''}${res.length ? `<div class="text-[11px] text-emerald-300 font-bold mt-1">${summary || 'No rates on these lines.'}</div><div class="mt-1 max-h-72 overflow-auto"><table class="w-full text-[11px]"><thead><tr class="text-left text-slate-400"><th class="pr-2">Description</th><th class="pr-2">Unit</th><th class="pr-2 text-right">Rate</th><th class="pr-2 text-right">Qty</th><th>Job</th></tr></thead><tbody>${res.map((x) => `<tr class="border-t border-slate-800"><td class="pr-2 py-0.5 text-slate-200">${escapeHTML(x.d.slice(0, 110))}</td><td class="pr-2">${escapeHTML(x.unit)}</td><td class="pr-2 text-right font-mono-num">${x.r ? fm(x.r) : '—'}</td><td class="pr-2 text-right font-mono-num">${x.q ? Math.round(x.q * 100) / 100 : '—'}</td><td class="text-slate-400">${escapeHTML(x.job)}</td></tr>`).join('')}</tbody></table></div>` : ''}</div>`;
       }
       function bindLibraryTab() {
         const d = libDraft();
         const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
         const keep = () => document.querySelectorAll('[data-lib-f]').forEach((el) => { d[el.dataset.libF] = el.value; });
         aiProbeBadge();
+        on('libBulkBtn', 'click', () => document.getElementById('libBulkInput')?.click());
+        on('libBulkInput', 'change', async (e) => {
+          const files = Array.from(e.target.files || []); if (!files.length) return; keep(); d.bulkBusy = true; d.bulkNote = ''; renderApp();
+          let ok = 0; const bad = [];
+          for (const f of files) {
+            try { const parsed = await parseBqFile(f); const bq = (parsed.items || []).filter((i) => !i.isOmitted).map((i) => ({ description: i.description, unit: i.unit, contractQty: Number(i.contractQty) || 0, rate: Number(i.rate) || 0, amount: Number(i.amount) || 0, billSection: i.billSection || '' })); if (!bq.length) { bad.push(f.name); continue; } state.refLibrary = state.refLibrary || []; state.refLibrary.unshift({ id: 'ref-' + Date.now() + '-' + ok, bq, bqName: f.name, name: f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' '), projectId: '', jobType: '', storeys: '', rooms: '', floorArea: '', roofArea: '', notes: '', thumb: '', files: [], addedAt: new Date().toISOString() }); ok += 1; } catch (err) { bad.push(f.name); }
+          }
+          persistState(); d.bulkBusy = false; d.bulkNote = `${ok} BQ${ok === 1 ? '' : 's'} added.` + (bad.length ? ' Could not read: ' + bad.join(', ') + '.' : ''); renderApp();
+        });
+        const runSearch = () => { const el = document.getElementById('libQuery'); state.libQuery = el ? el.value : ''; renderApp(); };
+        on('libQueryBtn', 'click', runSearch);
+        const qi = document.getElementById('libQuery'); if (qi) qi.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') runSearch(); });
+        document.querySelectorAll('[data-lib-floor]').forEach((el) => el.addEventListener('change', () => { const r = (state.refLibrary || [])[+el.dataset.libFloor]; if (r) { r.floorArea = Number(String(el.value).replace(/,/g, '')) || ''; persistState(); renderApp(); } }));
         on('libAddBq', 'click', () => document.getElementById('libBqInput')?.click());
         on('libBqInput', 'change', (e) => { keep(); d.bqFile = (e.target.files || [])[0] || null; renderApp(); });
         on('libBqClear', 'click', () => { keep(); d.bqFile = null; renderApp(); });
@@ -9944,20 +9979,22 @@ Reply with JSON only, in this exact shape:
         });
         on('scopeToBq', 'click', async () => {
           keep(); pull(); d.bqBusy = true; d.bqNote = ''; renderApp();
-          const sample = await aiGetSample(); const secs = [];
+          const sample = await aiGetSample(); const secs = []; const pool = libAllItems();
           const prelim = d.scope.sections.some((s) => /prelim/i.test(s.heading));
           for (const s of d.scope.sections) {
             let items = null;
+            const refLines = s.items.map((it) => { const tg = bqTri(it.description); const top = pool.map((c) => ({ c, sim: bqTextSim(tg, c.t) })).filter((x) => x.sim >= 0.4).sort((a, b) => b.sim - a.sim).slice(0, 4); return { it, top }; });
+            const refText = refLines.filter((x) => x.top.length).map((x) => `- scope line "${x.it.description.slice(0, 80)}" resembles past BQ lines: ` + x.top.map((y) => `"${y.c.d.slice(0, 100)}" [${y.c.unit || 'no unit'}]`).join('; ')).join('\n');
             if (sample && s.items.length) {
               const prompt = `You are a quantity surveyor in Jamaica turning one section of a scope of works into Bill of Quantities lines.
 For each scope line, write the separate measurable BQ items a contractor would price (for a new building: excavation, foundations, columns and beams, slabs, walling, roof, plaster, paint, doors and windows, electrical, plumbing, as relevant to the line). Use Jamaican BQ wording ("Supply and install", "Allow for", "Remove and cart away"). Use only these units: m, m², m³, no., kg, sum. Put a quantity in "qty" ONLY if the scope text itself states the number (for example "12 classrooms" gives no. 12); otherwise leave "qty" as an empty string. Never invent measurements.
-SECTION: ${s.heading}
+${refText ? 'REFERENCE: the contractor\'s own past BQs contain these similar lines. Follow their wording, units and level of breakdown where they fit:\n' + refText + '\n' : ''}SECTION: ${s.heading}
 SCOPE LINES:
 ${s.items.map((it) => '- ' + it.description + (it.qty ? ` (qty ${it.qty} ${it.unit})` : '')).join('\n')}
 Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
               try { const res = await sample(prompt, { cache: false, maxTokens: 4000 }); const pj = aiParseJson(res && res.text); if (pj && Array.isArray(pj.items) && pj.items.length) items = pj.items.map((x) => ({ description: String(x.description || ''), unit: String(x.unit || ''), qty: x.qty === null || x.qty === undefined ? '' : String(x.qty) })); } catch (err) { d.bqNote = 'Some sections were not broken down because the AI did not answer; those keep the scope lines as they are.'; }
             }
-            if (!items) items = s.items.map((it) => ({ description: it.description, unit: it.unit, qty: it.qty }));
+            if (!items) items = refLines.map(({ it, top }) => (top.length && top[0].sim >= 0.5 ? { description: top[0].c.d, unit: top[0].c.unit || it.unit, qty: it.qty } : { description: it.description, unit: it.unit, qty: it.qty }));
             secs.push({ heading: s.heading, items });
           }
           if (!prelim) secs.unshift({ heading: 'Preliminaries', items: [{ description: 'Setting out, supervision and site safety', unit: 'sum', qty: '1' }, { description: 'Temporary works, protection and hoarding', unit: 'sum', qty: '1' }, { description: 'Removal of rubbish and site clean-up', unit: 'sum', qty: '1' }] });
@@ -15243,7 +15280,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-av';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-aw';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
