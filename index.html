@@ -10026,7 +10026,7 @@ ${String(dr.text || '').slice(0, 7000) || '(none)'}`;
         const pool = quantities.filter((q) => q.bq);
         bq.sections.forEach((s) => s.items.forEach((it) => {
           if (it.measKey || String(it.qty || '').trim() !== '') return;
-          const desc = String(it.description || ''); const u = bqUnitNorm(it.unit); const fw = /form ?work|shutter/i.test(desc);
+          const desc = String(it.description || ''); if (/\b(remove|repair|cut out|strip off|demolish|make good|damaged|clear)/i.test(desc)) return; const u = bqUnitNorm(it.unit); const fw = /form ?work|shutter/i.test(desc);
           const hit = pool.find((q) => bqUnitNorm(q.unit) === u && !!q.fw === fw && q.rx && new RegExp(q.rx, 'i').test(desc));
           if (hit) { it.qty = String(hit.qty); it.measKey = hit.key; it.qtySrc = 'from measurements: ' + hit.working; n++; }
         }));
@@ -10114,7 +10114,7 @@ ${String(dr.text || '').slice(0, 7000) || '(none)'}`;
           ['section', 'size', 'unit', 'amount'].forEach((k) => document.querySelectorAll(`[data-m-${k}]`).forEach((el) => { const r = d.meas.rows[+el.dataset['m' + k[0].toUpperCase() + k.slice(1)]]; if (r) r[k] = el.value; }));
           const h = document.getElementById('measHeight'); if (h) d.meas.height = h.value;
         };
-        const measRun = () => { pullMeas(); d.meas.result = measCalc(d.meas.rows, { height: d.meas.height }); project.measurements = JSON.parse(JSON.stringify(d.meas)); persistState(); };
+        const measRun = () => { pullMeas(); d.meas.result = measCalc(d.meas.rows, { height: d.meas.height }); if (d.bq && d.bq.sections) { const nl = measLinkBq(d.bq, d.meas.result.qty); if (nl) d.bqEstNote = `${nl} blank BQ line${nl === 1 ? '' : 's'} filled from the measurements.`; } project.measurements = JSON.parse(JSON.stringify(d.meas)); persistState(); };
         on('measAdd', 'click', () => document.getElementById('measFile')?.click());
         on('measFile', 'change', async (e) => {
           const f = (e.target.files || [])[0]; if (!f) return; keep();
@@ -10227,7 +10227,9 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
           const lib = scopeRateLibrary(project.id);
           secs.forEach((s) => s.items.forEach((it, i) => { it.code = scopeCode(i); it.rate = ''; it.rateSrc = ''; scopePriceItem(it, lib); }));
           if (!lib.length) d.bqNote = (d.bqNote ? d.bqNote + ' ' : '') + 'No other project has a BQ with rates yet, so no rates were suggested.';
-          d.bq = { sections: secs }; d.bqBusy = false; renderApp();
+          d.bq = { sections: secs };
+          if (d.meas && d.meas.result) { const nl = measLinkBq(d.bq, d.meas.result.qty); d.bqNote = (d.bqNote ? d.bqNote + ' ' : '') + `${nl} line${nl === 1 ? '' : 's'} took their quantity from the measurement sheet (amber text under each line); the rest are still blank.`; }
+          d.bqBusy = false; renderApp();
         });
         document.querySelectorAll('[data-bq-del]').forEach((b) => b.addEventListener('click', () => { keep(); pull(); pullBq(); const [si, ii] = b.dataset.bqDel.split(':').map(Number); d.bq.sections[si].items.splice(ii, 1); d.bq.sections[si].items.forEach((it, i) => { it.code = scopeCode(i); }); renderApp(); }));
         const bqRows = () => { pullBq(); const out = []; d.bq.sections.forEach((s) => s.items.forEach((it, i) => { if (String(it.description || '').trim()) out.push({ section: s.heading, code: scopeCode(i), description: it.description.trim(), unit: it.unit, qty: Number(it.qty) || 0, rate: Number(it.rate) || 0 }); })); return out; };
@@ -15505,7 +15507,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 6-Dec-a';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 6-Dec-b';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
