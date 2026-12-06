@@ -9718,7 +9718,7 @@ ${lines.join('\n')}`;
       // =========================================================================
       function libDraft() { if (!state.libDraft) state.libDraft = { name: '', projectId: '', jobType: '', storeys: '', rooms: '', floorArea: '', roofArea: '', notes: '', files: [], thumb: '', busy: false, note: '' }; return state.libDraft; }
       function libShrink(dataUrl, maxDim) {
-        return new Promise((res) => { const img = new Image(); img.onerror = () => res(''); img.onload = () => { const k = Math.min(1, maxDim / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k)); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); try { res(c.toDataURL('image/jpeg', 0.55)); } catch (e) { res(''); } }; img.src = dataUrl; });
+        return new Promise((res) => { setTimeout(() => res(''), 4000); const img = new Image(); img.onerror = () => res(''); img.onload = () => { const k = Math.min(1, maxDim / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k)); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); try { res(c.toDataURL('image/jpeg', 0.55)); } catch (e) { res(''); } }; img.src = dataUrl; });
       }
       function libProjectBq(rec) { if (Array.isArray(rec.bq) && rec.bq.length) return rec.bq; const pr = (state.projects || []).find((x) => x.id === rec.projectId); return pr ? (pr.bqItems || []).filter((i) => !i.isOmitted) : []; }
       function libRatios(rec) {
@@ -9742,7 +9742,7 @@ ${lines.join('\n')}`;
             <div class="grid md:grid-cols-3 gap-2">${f('name', 'Job name', 'e.g. Kings Primary classroom block')}<div><label class="${lab}">Or link an existing project (its BQ is used)</label><select data-lib-f="projectId" class="${inp}">${projOpts}</select></div>${f('jobType', 'Type of building', 'school block, fence, drains…')}${f('floorArea', 'Floor area (m²)')}${f('storeys', 'Storeys')}${f('rooms', 'Rooms')}${f('roofArea', 'Roof area (m²)')}<div class="md:col-span-2">${f('notes', 'Notes', 'construction type, anything unusual')}</div></div>
             <div class="flex flex-wrap items-center gap-2 mt-2 p-2 rounded border border-slate-700"><button type="button" id="libAddBq" class="px-2 py-1 text-xs rounded border border-cyan-500/50 text-cyan-300 font-bold cursor-pointer">+ Upload this job's BQ (Excel, CSV or PDF)</button><span class="text-[10px] text-slate-400">${d.bqFile ? escapeHTML(d.bqFile.name) : 'or link a project above instead'}</span><input type="file" id="libBqInput" accept=".xlsx,.xls,.csv,.pdf" class="hidden" />${d.bqFile ? '<button type="button" id="libBqClear" class="text-[10px] text-rose-300 cursor-pointer">clear</button>' : ''}</div>
             <div class="flex flex-wrap items-center gap-2 mt-2"><button type="button" id="libAddFiles" class="px-2 py-1 text-xs rounded border border-slate-600 text-slate-100 cursor-pointer">+ Add drawings (PDF or photos)</button><span class="text-[10px] text-slate-400">${d.files.length ? d.files.map((x) => escapeHTML(x.name)).join(', ') : 'none yet'}</span><input type="file" id="libFileInput" multiple accept=".pdf,image/*" class="hidden" />${d.files.length ? '<button type="button" id="libRead" class="px-3 py-1 text-xs rounded-lg bg-slate-900 border border-emerald-400/60 text-emerald-300 font-bold cursor-pointer" ' + (d.busy ? 'disabled' : '') + '>' + (d.busy ? 'Reading…' : '✨ Read dimensions from the drawings') + '</button>' : ''}<span id="aiModeBadge" class="text-[10px] font-bold text-slate-400"></span></div>
-            ${d.thumb ? `<img src="${d.thumb}" class="mt-2 h-24 rounded border border-slate-700" />` : ''}${d.note ? `<div class="text-[11px] text-amber-300 font-bold mt-1">${escapeHTML(d.note)}</div>` : ''}
+            ${d.thumb ? `<img src="${d.thumb}" class="mt-2 h-24 rounded border border-slate-700" />` : ''}${(d.findings || []).length ? `<div class="mt-2 text-[10px] text-slate-300"><div class="font-bold uppercase text-slate-400 mb-0.5">What was found on each page</div>${d.findings.map((x) => `<div>${escapeHTML(x.file)} p.${escapeHTML(String(x.page ?? ''))} · ${escapeHTML(String(x.kind || ''))}${x.floorArea ? ' · ' + escapeHTML(String(x.floorArea)) + ' m²' : ''}${x.rooms ? ' · ' + escapeHTML(String(x.rooms)) + ' rooms' : ''}${x.roofArea ? ' · roof ' + escapeHTML(String(x.roofArea)) + ' m²' : ''}${x.notes ? ' · ' + escapeHTML(String(x.notes)) : ''}</div>`).join('')}</div>` : ''}${d.note ? `<div class="text-[11px] text-amber-300 font-bold mt-1">${escapeHTML(d.note)}</div>` : ''}
             <button type="button" id="libSave" class="mt-2 px-3 py-1.5 rounded-lg bg-slate-900 border border-sky-400/60 text-sky-300 text-xs font-bold cursor-pointer">Add to the library</button></div>
           ${lib.length ? cards : '<div class="text-xs text-slate-400">No past jobs in the library yet.</div>'}
         </div>`;
@@ -9758,21 +9758,35 @@ ${lines.join('\n')}`;
         on('libAddFiles', 'click', () => document.getElementById('libFileInput')?.click());
         on('libFileInput', 'change', (e) => { keep(); d.files = d.files.concat(Array.from(e.target.files || [])); renderApp(); });
         on('libRead', 'click', async () => {
-          keep(); d.busy = true; d.note = ''; renderApp();
+          keep(); d.busy = true; d.note = ''; d.findings = []; renderApp();
           try {
-            let text = ''; let img = '';
-            for (const f of d.files.slice(0, 3)) { const dr = await aiReadDrawing({ file: f }, { pages: [1, 2] }); text += '\n' + (dr.text || ''); if (!img && dr.images && dr.images[0]) img = dr.images[0]; }
-            if (img) d.thumb = await libShrink(img, 360);
-            const sample = await aiGetSample(); let got = null;
-            if (sample) {
-              const prompt = `You are reading architectural or structural drawings of a building. From the drawing text below${img && aiCanSeeImages() ? ' and the attached drawing image' : ''}, extract ONLY figures that are actually written or clearly dimensioned. Do not guess.
-Reply with JSON only: {"floorArea": total gross floor area in m² or null, "storeys": number or null, "rooms": number of rooms or null, "roofArea": roof area in m² or null, "jobType": "short type of building", "notes": "construction type or anything useful, max 20 words"}
+            const sample = await aiGetSample();
+            if (!sample) { d.note = 'No AI is connected (Security Settings), so the drawings cannot be read automatically. Type the floor area and other figures yourself.'; d.busy = false; renderApp(); return; }
+            const vision = aiCanSeeImages() || !!(window.claude && typeof window.claude.use === 'function');
+            const finds = []; let thumb = '';
+            for (const f of d.files) {
+              const info = await aiReadDrawing({ file: f }, { countOnly: true }); const total = Math.min(Math.max(info.pages || 1, 1), 24);
+              for (let start = 1; start <= total; start += 3) {
+                const batch = []; for (let k = start; k < start + 3 && k <= total; k++) batch.push(k);
+                d.note = `Reading ${f.name}: pages ${batch[0]}${batch.length > 1 ? '-' + batch[batch.length - 1] : ''} of ${total}…`; renderApp();
+                const dr = await aiReadDrawing({ file: f }, { pages: batch });
+                if (!thumb && dr.images && dr.images[0]) thumb = dr.images[0];
+                const prompt = `You are reading pages of a building drawing set. For EACH page given (page numbers ${batch.join(', ')} of the file "${f.name}"), say what the page shows and extract only figures that are written or clearly dimensioned. Do not guess or compute areas from a scale unless the dimensions are written.
+Reply with JSON only: {"pages":[{"page":number,"kind":"ground floor plan|first floor plan|second floor plan|third floor plan|roof plan|elevation|section|site plan|detail|schedule|other","floorArea":gross floor area in m² for that level or null,"rooms":number of rooms on that level or null,"roofArea":roof area in m² or null,"notes":"max 15 words"}],"jobType":"short building type or empty"}
+${dr.pages > 1 || batch.length > 1 ? 'The attached images are the pages in the order listed.' : ''}
 DRAWING TEXT:
-${text.slice(0, 9000) || '(none)'}`;
-              try { const res = await sample(prompt, { images: img && aiCanSeeImages() ? [img] : [], cache: false, maxTokens: 500 }); got = aiParseJson(res && res.text); } catch (err) { d.note = aiErrText(err); }
+${String(dr.text || '').slice(0, 7000) || '(none)'}`;
+                try { const res = await sample(prompt, { images: vision ? (dr.images || []).slice(0, 3) : [], cache: false, maxTokens: 1200 }); const pj = aiParseJson(res && res.text); if (pj && Array.isArray(pj.pages)) { pj.pages.forEach((x) => finds.push({ file: f.name, ...x })); if (pj.jobType && !d.jobType) d.jobType = String(pj.jobType); } } catch (err) { d.note = aiErrText(err); }
+              }
             }
-            if (got) { ['floorArea', 'storeys', 'rooms', 'roofArea'].forEach((k) => { if (got[k] && !String(d[k] || '').trim()) d[k] = String(got[k]); }); if (got.jobType && !d.jobType) d.jobType = String(got.jobType); if (got.notes && !d.notes) d.notes = String(got.notes); d.note = 'Read from the drawings: please check every figure before adding. ' + (d.note || ''); }
-            else { const cand = []; (text.match(/[^\n]{0,40}\d[\d,\.]*\s*(?:m²|m2|sq\.?\s*m)[^\n]{0,20}/gi) || []).slice(0, 8).forEach((x) => cand.push(x.trim())); d.note = (d.note ? d.note + ' ' : '') + (sample ? 'Nothing could be read reliably.' : 'No AI is connected, so nothing was filled in.') + (cand.length ? ' Areas found in the drawing text (check them yourself): ' + cand.join(' | ') : ''); }
+            if (thumb) d.thumb = await libShrink(thumb, 360);
+            d.findings = finds;
+            // Combine: one floor per distinct level (largest figure if a level appears on several pages); roof from the roof plan.
+            const lv = new Map(); finds.forEach((x) => { const k = String(x.kind || '').toLowerCase(); if (/floor plan/.test(k) && Number(x.floorArea) > 0) { const cur = lv.get(k) || { area: 0, rooms: 0 }; lv.set(k, { area: Math.max(cur.area, Number(x.floorArea)), rooms: Math.max(cur.rooms, Number(x.rooms) || 0) }); } });
+            const roof = finds.filter((x) => Number(x.roofArea) > 0).reduce((a, x) => Math.max(a, Number(x.roofArea)), 0);
+            if (lv.size) { let fa = 0; let rm = 0; lv.forEach((v) => { fa += v.area; rm += v.rooms; }); d.floorArea = String(Math.round(fa * 10) / 10); d.storeys = String(lv.size); if (rm) d.rooms = String(rm); }
+            if (roof) d.roofArea = String(roof);
+            d.note = finds.length ? `Read ${finds.length} page(s). Floor area is the sum of each floor-level plan found (${lv.size} level${lv.size === 1 ? '' : 's'}). Check the list below and correct anything wrong before adding.` : 'Nothing could be read reliably from these drawings. Type the figures yourself.';
           } catch (err) { d.note = 'The drawings could not be read: ' + (err && err.message ? err.message : 'unknown error'); }
           d.busy = false; renderApp();
         });
@@ -15229,7 +15243,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-au';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-av';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
