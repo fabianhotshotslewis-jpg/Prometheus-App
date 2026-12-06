@@ -78,6 +78,7 @@ html body [data-module1-tab="module5_executive"]{--tc:#f43f5e}
 html body [data-module1-tab="module6_qs_eng"]{--tc:#14b8a6}
 html body [data-module1-tab="module7_procurement"]{--tc:#6366f1}
 html body [data-module1-tab="module8_schedule"]{--tc:#fbbf24}
+html body [data-module1-tab="module9_scope"]{--tc:#34d399}
 html body input:focus,html body select:focus,html body textarea:focus{outline:none;box-shadow:0 0 0 2px rgba(var(--glow),.50)}
 html body tbody tr:hover{background:rgba(var(--glow),.07)}
 #themeToggleBtn{position:fixed;right:14px;bottom:14px;z-index:70;padding:7px 13px;border-radius:999px;font:700 12px Inter,sans-serif;cursor:pointer;
@@ -6877,6 +6878,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                     label: `Schedule & Programme${(project.schedule && project.schedule.tasks && project.schedule.tasks.length) ? ' (' + project.schedule.tasks.length + ')' : ''}`,
                     alert: false
                   },
+                  { id: 'module9_scope', label: 'Scope of Works', alert: false },
                   {
                     id: 'module7_procurement',
                     label: `Module 7: Procurement (${computeModule7Summary(project).receivedCount} New)`,
@@ -6887,10 +6889,10 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                     const role = state.security.currentRole;
                     if (!role || role === 'PM') return true;
                     if (role === 'QS') {
-                      return ['home', 'project_home', 'bq_baseline', 'module2_claims', 'module3_variations', 'module6_qs_eng', 'module8_schedule'].includes(tab.id);
+                      return ['home', 'project_home', 'bq_baseline', 'module2_claims', 'module3_variations', 'module6_qs_eng', 'module8_schedule', 'module9_scope'].includes(tab.id);
                     }
                     if (role === 'ENGINEER') {
-                      return ['home', 'project_home', 'bq_baseline', 'module4_field_ops', 'module6_qs_eng', 'module8_schedule'].includes(tab.id);
+                      return ['home', 'project_home', 'bq_baseline', 'module4_field_ops', 'module6_qs_eng', 'module8_schedule', 'module9_scope'].includes(tab.id);
                     }
                     if (role === 'PROCUREMENT') {
                       return ['home', 'project_home', 'module7_procurement'].includes(tab.id);
@@ -9643,6 +9645,118 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
 TASK: You are advising the Project Manager on programme. From ONLY the data below write: (1) a two-sentence verdict on whether the contractor is ahead, on track or behind; (2) the three sections or tasks driving any delay, with the numbers; (3) five specific recovery actions the PM can ask the contractor for, in priority order (for example resequencing, overlapping activities, extra crews or shifts, material or procurement chasers), each tied to a section named in the data; (4) what to request in writing from the contractor, such as a recovery programme or revised dates, and whether the delay position bears on any extension of time; (5) two risks to watch. Keep it practical and under 350 words. Do not invent causes, weather, dates or figures that are not in the data; say when the data cannot support a point.
 DATA:
 ${lines.join('\n')}`;
+      }
+
+      // =========================================================================
+      // SCOPE OF WORKS BUILDER: site document + photos + a short brief -> scope of works
+      // =========================================================================
+      function scopeDraft() { if (!state.scopeDraft) state.scopeDraft = { title: '', brief: '', files: [], scope: null, busy: false, note: '' }; return state.scopeDraft; }
+      const SCOPE_KEYWORDS = [
+        [/roof|zinc|sheet|purlin|rafter|gutter|fascia/i, 'Roofing', [['Strip off damaged roof sheeting and cart away', 'm²'], ['Supply and fix new roof sheeting complete with fixings', 'm²'], ['Repair or replace damaged purlins and rafters', 'm'], ['Supply and fix ridge and flashings', 'm'], ['Supply and fix gutters and downpipes', 'm']]],
+        [/wall|crack|block|masonry|plaster|render/i, 'Masonry and walls', [['Cut out cracked blockwork and make good', 'm²'], ['Repair cracks and re-plaster', 'm²'], ['Prepare and apply paint system', 'm²']]],
+        [/drain|flood|culvert|gully|sewer|septic/i, 'Drainage', [['Clear and desilt existing drains', 'm'], ['Construct or repair concrete drains', 'm'], ['Make good surrounding ground', 'sum']]],
+        [/fenc|gate|boundary/i, 'Fencing and gates', [['Remove damaged fencing', 'm'], ['Supply and install new fencing', 'm'], ['Supply and hang gates', 'no.']]],
+        [/window|louvre|glaz|door/i, 'Windows and doors', [['Remove damaged windows and doors', 'no.'], ['Supply and install new windows', 'no.'], ['Supply and hang new doors with ironmongery', 'no.']]],
+        [/electric|wiring|light|power|switch/i, 'Electrical', [['Isolate, test and remove damaged wiring', 'sum'], ['Supply and install wiring, switches and light fittings', 'sum'], ['Test, certify and obtain inspection', 'sum']]],
+        [/floor|tile|ceiling/i, 'Floors and ceilings', [['Remove damaged floor or ceiling finish', 'm²'], ['Supply and lay new finish', 'm²']]]
+      ];
+      function scopeFallback(brief, docText) {
+        const src = String(brief || '') + ' ' + String(docText || '');
+        const sections = [{ heading: 'Preliminaries', items: [['Setting out, supervision and site safety', 'sum'], ['Protection of existing works, hoarding, temporary services', 'sum'], ['Removal of rubbish and site clean-up', 'sum']] }];
+        SCOPE_KEYWORDS.forEach(([re, h, items]) => { if (re.test(src)) sections.push({ heading: h, items }); });
+        return { summary: 'Starter scope built from keywords only (no AI connected). Edit it to suit the site.', sections: sections.map((s) => ({ heading: s.heading, items: s.items.map(([d, u]) => ({ description: d, unit: u, qty: '', note: '' })) })), assumptions: ['Quantities to be measured on site.'], exclusions: [], siteChecks: [] };
+      }
+      function renderScopeTab(project) {
+        const d = scopeDraft(); const sc = d.scope;
+        const saved = project.scopeDocs || [];
+        const inp = 'w-full bg-slate-900 border border-slate-600 rounded px-2 py-1 text-xs text-slate-100';
+        const rows = sc ? sc.sections.map((s, si) => `<div class="prom-card p-3 mb-2"><div class="flex items-center gap-2 mb-2"><input data-scope-h="${si}" value="${escapeHTML(s.heading)}" class="${inp} font-black" /><button type="button" data-scope-delsec="${si}" class="px-2 py-1 text-[10px] rounded border border-rose-500/50 text-rose-300 cursor-pointer">Remove section</button></div>
+          ${s.items.map((it, ii) => `<div class="grid gap-1 mb-1 items-center" style="grid-template-columns:1fr 70px 90px 30px"><input data-scope-d="${si}:${ii}" value="${escapeHTML(it.description)}" class="${inp}" /><input data-scope-u="${si}:${ii}" value="${escapeHTML(it.unit)}" class="${inp}" placeholder="unit" /><input data-scope-q="${si}:${ii}" value="${escapeHTML(String(it.qty ?? ''))}" class="${inp}" placeholder="qty (TBM)" /><button type="button" data-scope-delit="${si}:${ii}" class="text-rose-300 text-xs cursor-pointer" title="Remove line">✕</button></div>`).join('')}
+          <button type="button" data-scope-addit="${si}" class="mt-1 px-2 py-1 text-[10px] rounded border border-slate-600 text-slate-200 cursor-pointer">+ Add line</button></div>`).join('') : '';
+        const lists = sc ? [['assumptions', 'Assumptions'], ['exclusions', 'Exclusions'], ['siteChecks', 'Check or photograph on the site visit']].map(([k, t]) => `<div class="prom-card p-3 mb-2"><div class="text-xs font-black uppercase tracking-wider text-sky-300 mb-1">${t}</div><textarea data-scope-list="${k}" rows="3" class="${inp}">${escapeHTML((sc[k] || []).join('\n'))}</textarea><div class="text-[10px] text-slate-500 mt-0.5">One per line.</div></div>`).join('') : '';
+        return `<div class="space-y-3">
+          <div class="prom-card p-3">
+            <div class="text-xs font-black uppercase tracking-wider text-sky-300 mb-1">Scope of works builder</div>
+            <div class="text-[11px] text-slate-400 mb-2">Upload the site description (PDF, text) and photos, add a short brief, and PROMETHEUS drafts a scope of works. Quantities are left "to be measured" unless the document states them: photos cannot give reliable measurements.</div>
+            <div class="grid md:grid-cols-2 gap-2">
+              <div><label class="text-[10px] uppercase font-bold text-slate-400">Title</label><input id="scopeTitle" value="${escapeHTML(d.title)}" class="${inp}" placeholder="e.g. Emergency repairs, Frome Technical High School" /></div>
+              <div><label class="text-[10px] uppercase font-bold text-slate-400">Documents and photos</label><div class="flex flex-wrap items-center gap-2"><button type="button" id="scopeAddFiles" class="px-2 py-1 text-xs rounded border border-slate-600 text-slate-100 cursor-pointer">+ Add files</button><span class="text-[10px] text-slate-400">${d.files.length ? d.files.map((f) => escapeHTML(f.name)).join(', ') : 'none yet'}</span>${d.files.length ? '<button type="button" id="scopeClearFiles" class="text-[10px] text-rose-300 cursor-pointer">clear</button>' : ''}</div><input type="file" id="scopeFileInput" multiple accept=".pdf,.txt,.md,image/*" class="hidden" /></div>
+            </div>
+            <label class="text-[10px] uppercase font-bold text-slate-400 mt-2 block">Brief (what happened, what the client wants, anything not in the documents)</label>
+            <textarea id="scopeBrief" rows="3" class="${inp}">${escapeHTML(d.brief)}</textarea>
+            <div class="flex flex-wrap items-center gap-2 mt-2"><button type="button" id="scopeGenBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-emerald-400/60 text-emerald-300 text-xs font-bold cursor-pointer" ${d.busy ? 'disabled' : ''}>${d.busy ? 'Working…' : '✨ Draft the scope of works'}</button><span id="aiModeBadge" class="text-[10px] font-bold text-slate-400"></span>${d.note ? `<span class="text-[11px] text-amber-300 font-bold">${escapeHTML(d.note)}</span>` : ''}</div>
+          </div>
+          ${sc ? `<div class="prom-card p-3"><div class="text-xs font-black uppercase tracking-wider text-sky-300 mb-1">Summary of the site and the work</div><textarea data-scope-summary rows="3" class="${inp}">${escapeHTML(sc.summary || '')}</textarea></div>${rows}<button type="button" id="scopeAddSec" class="px-3 py-1.5 text-xs rounded border border-slate-600 text-slate-100 cursor-pointer">+ Add section</button>${lists}
+          <div class="flex flex-wrap gap-2"><button type="button" id="scopeSave" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-sky-400/60 text-sky-300 text-xs font-bold cursor-pointer">Save to this project</button><button type="button" id="scopeDoc" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-600 text-slate-100 text-xs font-bold cursor-pointer">Download as Word</button><button type="button" id="scopeXlsx" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-600 text-slate-100 text-xs font-bold cursor-pointer">Download as BQ template (Excel)</button></div>` : ''}
+          ${saved.length ? `<div class="prom-card p-3"><div class="text-xs font-black uppercase tracking-wider text-sky-300 mb-1">Saved scopes</div>${saved.map((x, i) => `<div class="flex items-center gap-2 text-xs py-0.5"><span class="flex-1 text-slate-200">${escapeHTML(x.title || 'Untitled')} <span class="text-slate-500">· ${escapeHTML(x.savedAt || '')}</span></span><button type="button" data-scope-open="${i}" class="px-2 py-0.5 rounded border border-slate-600 text-slate-200 cursor-pointer">Open</button><button type="button" data-scope-del="${i}" class="px-2 py-0.5 rounded border border-rose-500/50 text-rose-300 cursor-pointer">Delete</button></div>`).join('')}</div>` : ''}
+        </div>`;
+      }
+      function scopeToHtml(d) {
+        const sc = d.scope; const li = (a) => (a && a.length ? '<ul>' + a.map((x) => `<li>${escapeHTML(x)}</li>`).join('') + '</ul>' : '<p>None stated.</p>');
+        return `<html><head><meta charset="utf-8"><title>${escapeHTML(d.title || 'Scope of Works')}</title><style>body{font-family:Calibri,Arial,sans-serif;font-size:11pt}table{border-collapse:collapse;width:100%}td,th{border:1px solid #888;padding:4px;font-size:10pt}th{background:#eee}h1{font-size:18pt}h2{font-size:13pt;margin-top:16px}</style></head><body><h1>Scope of Works</h1><p><b>${escapeHTML(d.title || '')}</b></p><h2>Summary</h2><p>${escapeHTML(sc.summary || '')}</p>${sc.sections.map((s, i) => `<h2>${i + 1}. ${escapeHTML(s.heading)}</h2><table><tr><th style="width:8%">Item</th><th>Description</th><th style="width:10%">Unit</th><th style="width:14%">Quantity</th></tr>${s.items.map((it, j) => `<tr><td>${i + 1}.${j + 1}</td><td>${escapeHTML(it.description)}</td><td>${escapeHTML(it.unit)}</td><td>${escapeHTML(String(it.qty || 'To be measured'))}</td></tr>`).join('')}</table>`).join('')}<h2>Assumptions</h2>${li(sc.assumptions)}<h2>Exclusions</h2>${li(sc.exclusions)}<h2>To check on the site visit</h2>${li(sc.siteChecks)}</body></html>`;
+      }
+      function bindScopeTab() {
+        const project = getCurrentProject(); if (!project) return;
+        const d = scopeDraft();
+        const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
+        const keep = () => { const t = document.getElementById('scopeTitle'); if (t) d.title = t.value; const b = document.getElementById('scopeBrief'); if (b) d.brief = b.value; };
+        const pull = () => { // copy everything typed in the editor back into the draft
+          if (!d.scope) return; const sc = d.scope;
+          document.querySelectorAll('[data-scope-h]').forEach((el) => { sc.sections[+el.dataset.scopeH].heading = el.value; });
+          ['d', 'u', 'q'].forEach((k) => document.querySelectorAll(`[data-scope-${k}]`).forEach((el) => { const [si, ii] = el.dataset['scope' + k.toUpperCase()].split(':').map(Number); const it = sc.sections[si] && sc.sections[si].items[ii]; if (it) it[{ d: 'description', u: 'unit', q: 'qty' }[k]] = el.value; }));
+          const sm = document.querySelector('[data-scope-summary]'); if (sm) sc.summary = sm.value;
+          document.querySelectorAll('[data-scope-list]').forEach((el) => { sc[el.dataset.scopeList] = el.value.split('\n').map((x) => x.trim()).filter(Boolean); });
+        };
+        aiProbeBadge();
+        on('scopeAddFiles', 'click', () => document.getElementById('scopeFileInput')?.click());
+        on('scopeFileInput', 'change', (e) => { keep(); d.files = d.files.concat(Array.from(e.target.files || [])); renderApp(); });
+        on('scopeClearFiles', 'click', () => { keep(); d.files = []; renderApp(); });
+        on('scopeGenBtn', 'click', async () => {
+          keep();
+          if (!d.brief.trim() && !d.files.length) { notify('⚠️ Add a document, photos or a short brief first.'); return; }
+          d.busy = true; d.note = ''; renderApp();
+          let docText = ''; const images = []; const skipped = [];
+          for (const f of d.files) {
+            try {
+              if (/\.pdf$/i.test(f.name)) { const rows = await extractPdfTextLines(f); docText += `\n--- ${f.name} ---\n` + rows.map((r) => (Array.isArray(r) ? r.join(' ') : (r.cells || []).join(' '))).join('\n'); }
+              else if (/^image\//.test(f.type)) { if (images.length < 3) images.push(await compressImageFileToDataUrl(f, 1200, 0.7)); else skipped.push(f.name); }
+              else docText += `\n--- ${f.name} ---\n` + (await f.text());
+            } catch (err) { skipped.push(f.name); }
+          }
+          docText = docText.slice(0, 14000);
+          const sample = await aiGetSample();
+          let result = null;
+          if (sample) {
+            const prompt = `You are a quantity surveyor in Jamaica drafting a SCOPE OF WORKS for a construction repair or building project.
+Use only what the documents, photos and brief show. Do not invent measurements: if a quantity is not stated in the documents, leave "qty" as an empty string. Use metric units (m, m², m³, no., sum). Use Jamaican BQ style wording ("Allow for", "Supply and install", "Remove and cart away"). Always include a Preliminaries section.
+BRIEF FROM THE PROJECT MANAGER:
+${d.brief || '(none)'}
+DOCUMENT TEXT:
+${docText || '(none)'}
+${images.length ? 'Photos of the site are attached: describe visible damage and defects in the scope.' : ''}
+Reply with JSON only, in this exact shape:
+{"summary":"2-4 sentences on the site and the work","sections":[{"heading":"...","items":[{"description":"...","unit":"m²","qty":"","note":""}]}],"assumptions":["..."],"exclusions":["..."],"siteChecks":["things to measure, check or photograph on the site visit"]}`;
+            try { const res = await sample(prompt, { images, cache: false, maxTokens: 4000 }); const pj = aiParseJson(res && res.text); if (pj && Array.isArray(pj.sections)) result = { summary: pj.summary || '', sections: pj.sections.map((s) => ({ heading: String(s.heading || 'Section'), items: (s.items || []).map((it) => ({ description: String(it.description || ''), unit: String(it.unit || ''), qty: it.qty === null || it.qty === undefined ? '' : String(it.qty), note: String(it.note || '') })) })), assumptions: pj.assumptions || [], exclusions: pj.exclusions || [], siteChecks: pj.siteChecks || [] }; else d.note = 'The AI answer could not be read, so a keyword starter scope was used instead.'; }
+            catch (err) { d.note = aiErrText(err) + ' A keyword starter scope was used instead.'; }
+          } else d.note = 'No AI is connected (Security Settings), so this is a keyword-based starter scope.';
+          if (!result) result = scopeFallback(d.brief, docText);
+          if (images.length && !aiCanSeeImages() && !(window.claude && window.claude.use)) d.note += ' Photos were not analysed: a vision-capable AI endpoint is needed.';
+          if (skipped.length) d.note += ' Not used: ' + skipped.join(', ') + '.';
+          d.scope = result; d.busy = false; renderApp();
+        });
+        on('scopeAddSec', 'click', () => { keep(); pull(); d.scope.sections.push({ heading: 'New section', items: [{ description: '', unit: '', qty: '', note: '' }] }); renderApp(); });
+        document.querySelectorAll('[data-scope-delsec]').forEach((b) => b.addEventListener('click', () => { keep(); pull(); d.scope.sections.splice(+b.dataset.scopeDelsec, 1); renderApp(); }));
+        document.querySelectorAll('[data-scope-addit]').forEach((b) => b.addEventListener('click', () => { keep(); pull(); d.scope.sections[+b.dataset.scopeAddit].items.push({ description: '', unit: '', qty: '', note: '' }); renderApp(); }));
+        document.querySelectorAll('[data-scope-delit]').forEach((b) => b.addEventListener('click', () => { keep(); pull(); const [si, ii] = b.dataset.scopeDelit.split(':').map(Number); d.scope.sections[si].items.splice(ii, 1); renderApp(); }));
+        on('scopeSave', 'click', () => { keep(); pull(); project.scopeDocs = project.scopeDocs || []; project.scopeDocs.unshift({ title: d.title || 'Scope of works', savedAt: new Date().toLocaleString(), scope: JSON.parse(JSON.stringify(d.scope)) }); persistState(); notify('✅ Scope saved to this project'); renderApp(); });
+        on('scopeDoc', 'click', () => { keep(); pull(); const blob = new Blob(['﻿' + scopeToHtml(d)], { type: 'application/msword' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (d.title || 'Scope of works').replace(/[^\w\- ]+/g, '') + '.doc'; document.body.appendChild(a); a.click(); a.remove(); });
+        on('scopeXlsx', 'click', () => {
+          keep(); pull(); const aoa = [['Item', 'Description', 'Unit', 'Quantity', 'Rate', 'Amount']];
+          d.scope.sections.forEach((s, i) => { aoa.push([String.fromCharCode(65 + (i % 26)), s.heading.toUpperCase(), '', '', '', '']); s.items.forEach((it, j) => aoa.push([`${i + 1}.${j + 1}`, it.description, it.unit, it.qty === '' ? '' : (isNaN(Number(it.qty)) ? '' : Number(it.qty)), '', ''])); });
+          const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Scope'); XLSX.writeFile(wb, (d.title || 'Scope of works').replace(/[^\w\- ]+/g, '') + ' - BQ template.xlsx');
+        });
+        document.querySelectorAll('[data-scope-open]').forEach((b) => b.addEventListener('click', () => { const x = (project.scopeDocs || [])[+b.dataset.scopeOpen]; if (x) { d.title = x.title; d.scope = JSON.parse(JSON.stringify(x.scope)); renderApp(); } }));
+        document.querySelectorAll('[data-scope-del]').forEach((b) => b.addEventListener('click', () => { (project.scopeDocs || []).splice(+b.dataset.scopeDel, 1); persistState(); renderApp(); }));
       }
 
       function renderModule8ScheduleTab(project) {
@@ -14898,7 +15012,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-ao';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 3-Dec-ap';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
@@ -15185,6 +15299,8 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           mainPanelHtml = renderModule3VariationsTab(project);
         } else if (state.activeTab === 'module4_field_ops') {
           mainPanelHtml = renderModule4FieldOpsTab(project);
+        } else if (state.activeTab === 'module9_scope') {
+          mainPanelHtml = renderScopeTab(project);
         } else if (state.activeTab === 'module8_schedule') {
           schSnapshot(project);
           mainPanelHtml = renderModule8ScheduleTab(project);
@@ -15728,6 +15844,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         });
 
         if (state.activeTab === 'module8_schedule') bindScheduleTab();
+        if (state.activeTab === 'module9_scope') bindScopeTab();
         document.querySelectorAll('select[data-set-part]').forEach((sel) => {
           sel.addEventListener('change', () => {
             const val = sel.value;
