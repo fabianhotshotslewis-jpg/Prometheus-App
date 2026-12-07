@@ -6882,8 +6882,6 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                     label: `Schedule & Programme${(project.schedule && project.schedule.tasks && project.schedule.tasks.length) ? ' (' + project.schedule.tasks.length + ')' : ''}`,
                     alert: false
                   },
-                  { id: 'module9_scope', label: 'Scope of Works', alert: false },
-                  { id: 'module10_library', label: `Reference Library${(state.refLibrary || []).length ? ' (' + state.refLibrary.length + ')' : ''}`, alert: false },
                   {
                     id: 'module7_procurement',
                     label: `Module 7: Procurement (${computeModule7Summary(project).receivedCount} New)`,
@@ -6894,10 +6892,10 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                     const role = state.security.currentRole;
                     if (!role || role === 'PM') return true;
                     if (role === 'QS') {
-                      return ['home', 'project_home', 'bq_baseline', 'module2_claims', 'module3_variations', 'module6_qs_eng', 'module8_schedule', 'module9_scope', 'module10_library'].includes(tab.id);
+                      return ['home', 'project_home', 'bq_baseline', 'module2_claims', 'module3_variations', 'module6_qs_eng', 'module8_schedule'].includes(tab.id);
                     }
                     if (role === 'ENGINEER') {
-                      return ['home', 'project_home', 'bq_baseline', 'module4_field_ops', 'module6_qs_eng', 'module8_schedule', 'module9_scope', 'module10_library'].includes(tab.id);
+                      return ['home', 'project_home', 'bq_baseline', 'module4_field_ops', 'module6_qs_eng', 'module8_schedule'].includes(tab.id);
                     }
                     if (role === 'PROCUREMENT') {
                       return ['home', 'project_home', 'module7_procurement'].includes(tab.id);
@@ -15507,7 +15505,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 6-Dec-b';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 6-Dec-c';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
@@ -15794,10 +15792,8 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           mainPanelHtml = renderModule3VariationsTab(project);
         } else if (state.activeTab === 'module4_field_ops') {
           mainPanelHtml = renderModule4FieldOpsTab(project);
-        } else if (state.activeTab === 'module10_library') {
-          mainPanelHtml = renderLibraryTab(project);
-        } else if (state.activeTab === 'module9_scope') {
-          mainPanelHtml = renderScopeTab(project);
+        } else if (state.activeTab === 'module10_library' || state.activeTab === 'module9_scope') {
+          state.activeTab = 'project_home'; return renderApp();
         } else if (state.activeTab === 'module8_schedule') {
           schSnapshot(project);
           mainPanelHtml = renderModule8ScheduleTab(project);
@@ -16341,8 +16337,6 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         });
 
         if (state.activeTab === 'module8_schedule') bindScheduleTab();
-        if (state.activeTab === 'module9_scope') bindScopeTab();
-        if (state.activeTab === 'module10_library') bindLibraryTab();
         document.querySelectorAll('select[data-set-part]').forEach((sel) => {
           sel.addEventListener('change', () => {
             const val = sel.value;
