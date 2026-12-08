@@ -4680,6 +4680,13 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         `;
       }
 
+      if (!window.__promFocusFix) {
+        window.__promFocusFix = true;
+        document.addEventListener('mousedown', (ev) => {
+          const t = ev.target;
+          if (t && t.matches && t.matches('input, textarea, select')) { try { if (!document.hasFocus()) { window.blur(); window.focus(); } setTimeout(() => { try { t.focus(); } catch (e2) { /* ignore */ } }, 0); } catch (e1) { /* ignore */ } }
+        }, true);
+      }
       function openAdminPinGate({ title, description, defaultReason, onAuthorized }) {
         state.adminModal = {
           title,
@@ -16280,7 +16287,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-r';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-s';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -16996,6 +17003,10 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           renderApp();
         };
         document.getElementById('closeAdminPinModalBtn')?.addEventListener('click', closePinModal);
+        if (state.adminModal) {
+          const fixFocus = () => { try { if (!document.hasFocus()) { window.blur(); window.focus(); } const el = document.getElementById('modalAdminPinInput'); if (el && document.activeElement !== el && !(document.activeElement && document.activeElement.id === 'modalReasonNoteInput')) el.focus(); } catch (err) { /* ignore */ } };
+          setTimeout(fixFocus, 30); setTimeout(fixFocus, 250);
+        }
         document.getElementById('closeAdminPinModalBtn2')?.addEventListener('click', closePinModal);
 
         document.getElementById('adminPinConfirmForm')?.addEventListener('submit', async (e) => {
