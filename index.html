@@ -3525,6 +3525,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               netPayableTotal: m2.netPayableToContractor,
               approvedAt: proj.activeClaim.approvedAt || '2026-11-28T12:00:00.000Z',
               payoutStage: proj.activeClaim.payoutStage || 'CERTIFIED_LOCKED',
+              payments: proj.activeClaim.payments || [],
               submittedDate: proj.activeClaim.submittedDate || proj.activeClaim.valuationDate,
               approvedDisbursementDate: proj.activeClaim.approvedDisbursementDate || '',
               datePaid: proj.activeClaim.datePaid || '',
@@ -3539,9 +3540,11 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             const certDate = (cert.approvedAt || cert.valuationDate || '2026-11-28').slice(0, 10);
             const daysAged = isPaid ? 0 : computeDaysElapsedSince(certDate);
             const isOverdue = !isPaid && daysAged >= agingThresholdDays;
+            const paidSoFar = m5PaidSoFar(cert);
+            const stillOwed = isPaid ? 0 : Math.max(0, (Number(cert.netPayableTotal) || 0) - paidSoFar);
             if (!isPaid) {
-              projectUnpaidExposure += Number(cert.netPayableTotal) || 0;
-              totalUnpaidCertifiedExposure += Number(cert.netPayableTotal) || 0;
+              projectUnpaidExposure += stillOwed;
+              totalUnpaidCertifiedExposure += stillOwed;
               if (isOverdue) overdueCertificatesCount += 1;
             }
             allCertificates.push({
@@ -3552,7 +3555,9 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               contractorName: proj.contractorName,
               certDate,
               daysAged,
-              isOverdue
+              isOverdue,
+              paidSoFar,
+              stillOwed
             });
           });
 
@@ -3912,8 +3917,8 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               <td>${escapeHTML(cert.ipcNumber || '—')}</td>
               <td>${escapeHTML(cert.certDate || '—')}</td>
               <td class="num">${formatJMD(cert.netPayableTotal)}</td>
-              <td>${escapeHTML((cert.payoutStage || '').replace(/_/g, ' '))}</td>
-              <td>${cert.payoutStage === 'PAID' ? `${escapeHTML(cert.paymentVoucherRef || '—')} / ${escapeHTML(cert.datePaid || '—')}` : '—'}</td>
+              <td>${escapeHTML((cert.payoutStage || '').replace(/_/g, ' '))}${cert.payoutStage !== 'PAID' && m5PaidSoFar(cert) > 0 ? ' (part paid)' : ''}</td>
+              <td>${cert.payoutStage === 'PAID' ? `${escapeHTML(cert.paymentVoucherRef || '—')} / ${escapeHTML(cert.datePaid || '—')}` : (m5PaidSoFar(cert) > 0 ? `Paid ${formatJMD(m5PaidSoFar(cert))} of ${formatJMD(cert.netPayableTotal)}` : '—')}</td>
             </tr>`
           )
           .join('');
@@ -7260,15 +7265,16 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       }
       const PT_MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
       const ptMonLabel = (k) => PT_MN[Number(k.slice(5, 7)) - 1] + ' ' + k.slice(2, 4);
+      function ptShare(c) { const net = Number(c.netPayableTotal) || 0; const paid = (Array.isArray(c.payments) && c.payments.length) ? c.payments.reduce((a, x) => a + (Number(x.amount) || 0), 0) : 0; return net > 0 ? Math.min(1, paid / net) : 0; }
       function ptAutoClaims(p) {
         const out = []; let prev = 0;
-        (p.certifiedCertificates || []).forEach((c) => { const cum = Number(c.grossCertified) || 0; out.push({ date: String(c.valuationDate || c.approvedAt || '').slice(0, 10), claimed: null, certified: ptR(cum - prev), status: c.payoutStage === 'PAID' ? 'Paid' : 'Certified' }); prev = cum; });
+        (p.certifiedCertificates || []).forEach((c) => { const cum = Number(c.grossCertified) || 0; const ce = ptR(cum - prev); const share = ptShare(c); out.push({ date: String(c.valuationDate || c.approvedAt || '').slice(0, 10), claimed: null, certified: ce, status: c.payoutStage === 'PAID' ? 'Paid' : (share > 0 ? 'Part paid' : 'Certified'), paid: c.payoutStage === 'PAID' ? ce : (share > 0 ? ptR(ce * share) : null) }); prev = cum; });
         const a = p.activeClaim;
         if (a && a.claimNumber && !(p.certifiedCertificates || []).some((c) => c.ipcNumber === a.claimNumber)) {
           try {
             const m2 = computeModule2Certificate(p); const locked = a.status === 'ADMIN_APPROVED_LOCKED';
             const claimedThis = Math.max(0, ptR((Number(m2.totalContractorClaimedCum) || 0) - prev));
-            out.push({ date: String(a.valuationDate || '').slice(0, 10), claimed: claimedThis || null, certified: locked ? ptR((Number(m2.grossCertifiedToDate) || 0) - prev) : null, status: locked ? (a.payoutStage === 'PAID' ? 'Paid' : 'Certified') : (claimedThis ? 'Reviewing' : 'Received') });
+            out.push({ date: String(a.valuationDate || '').slice(0, 10), claimed: claimedThis || null, certified: locked ? ptR((Number(m2.grossCertifiedToDate) || 0) - prev) : null, status: locked ? (a.payoutStage === 'PAID' ? 'Paid' : (ptShare({ netPayableTotal: m2.netPayableToContractor, payments: a.payments }) > 0 ? 'Part paid' : 'Certified')) : (claimedThis ? 'Reviewing' : 'Received'), paid: locked ? (a.payoutStage === 'PAID' ? ptR((Number(m2.grossCertifiedToDate) || 0) - prev) : (ptShare({ netPayableTotal: m2.netPayableToContractor, payments: a.payments }) > 0 ? ptR(((Number(m2.grossCertifiedToDate) || 0) - prev) * ptShare({ netPayableTotal: m2.netPayableToContractor, payments: a.payments })) : null)) : null });
           } catch (e) { /* no active claim data */ }
         }
         return out;
@@ -7295,9 +7301,14 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           }
           else if (!r.locked) { r.date = a.date; if (a.claimed != null) r.claimed = a.claimed; r.certified = a.certified; r.status = a.status; r.dateFix = ''; }
         });
+        t.claims.forEach((r) => { if (r.ai != null && auto[r.ai]) r.autoPaid = auto[r.ai].paid; });
         for (let i = t.claims.length - 1; i >= 0; i--) if (t.claims[i].ai != null && t.claims[i].ai >= auto.length && !t.claims[i].locked) t.claims.splice(i, 1);
       }
-      function ptPaidOf(r) { const p = ptNum(r.paid); if (p != null) return p; return (r.status === 'Paid' && ptNum(r.certified) != null) ? ptNum(r.certified) : 0; }
+      function m5PaidSoFar(cert) {
+        if (Array.isArray(cert.payments) && cert.payments.length) return Math.round(cert.payments.reduce((a, x) => a + (Number(x.amount) || 0), 0) * 100) / 100;
+        return cert.payoutStage === 'PAID' ? Number(cert.netPayableTotal) || 0 : 0;
+      }
+      function ptPaidOf(r) { const p = ptNum(r.paid); if (p != null) return p; if (r.autoPaid != null) return r.autoPaid; return (r.status === 'Paid' && ptNum(r.certified) != null) ? ptNum(r.certified) : 0; }
       function ptSortClaims(t) { t.claims.sort((x, y) => (ptIsoOk(x.date) ? Date.parse(x.date) : 8e15) - (ptIsoOk(y.date) ? Date.parse(y.date) : 8e15)); }
       function ptBuild(c) {
         const t = c.kind === 'project' ? (c.p.payTracker || (c.p.payTracker = ptNew())) : c.x;
@@ -7404,7 +7415,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               <td class="px-1"><input type="date" data-pt="${key}|cdate|${i}" value="${ptIsoOk(r.date) ? r.date : ''}" class="${inp} ${r.dateFix ? 'border-amber-400' : ''}"/></td>
               <td class="px-1"><input data-pt="${key}|cclaimed|${i}" value="${ptIn(cl)}" inputmode="decimal" class="${inp} w-40 text-right font-mono-num"/></td>
               <td class="px-1"><input data-pt="${key}|ccert|${i}" value="${ptIn(ce)}" inputmode="decimal" class="${inp} w-40 text-right font-mono-num ${over ? 'border-rose-400' : ''}"/></td>
-              <td class="px-1"><input data-pt="${key}|cpaid|${i}" value="${ptIn(ptNum(r.paid))}" placeholder="${r.status === 'Paid' && ptNum(r.paid) == null && ce != null ? ptIn(ce) : 'paid out'}" inputmode="decimal" class="${inp} w-40 text-right font-mono-num"/></td>
+              <td class="px-1"><input data-pt="${key}|cpaid|${i}" value="${ptIn(ptNum(r.paid))}" placeholder="${ptNum(r.paid) == null && ptPaidOf(r) > 0 ? ptIn(ptPaidOf(r)) : 'paid out'}" inputmode="decimal" class="${inp} w-40 text-right font-mono-num"/></td>
               <td class="px-2 text-right font-mono-num ${ce != null && ce - ptPaidOf(r) > 0.5 ? 'text-amber-300' : 'text-slate-500'}">${ce != null ? ptM(ptR(ce - ptPaidOf(r))) : ''}</td>
               <td class="px-1"><select data-pt="${key}|cstatus|${i}" class="${inp}">${['', ...PT_STATUSES].map((s) => `<option ${(r.status || '') === s ? 'selected' : ''}>${s}</option>`).join('')}</select></td>
               <td class="px-1 text-[10px] text-slate-500">${c.kind === 'project' ? (r.locked ? (r.ai != null ? '<button type="button" data-pt-act="unlock|' + key + '|' + i + '" class="text-amber-300 cursor-pointer" title="Typed by you. Click to take the value from PROMETHEUS again.">✎ typed · ↺</button>' : '<span class="text-slate-400">entered by you</span>') : 'from PROMETHEUS') : ''}</td>
@@ -13378,8 +13389,8 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                               <div class="text-[11px] text-slate-300">${escapeHTML(cert.projectName)}</div>
                             </td>
                             <td class="py-2.5 px-3 font-mono-num text-slate-300 whitespace-nowrap">${escapeHTML(cert.certDate)}</td>
-                            <td class="py-2.5 px-3 text-right font-mono-num font-black text-white whitespace-nowrap">${formatJMD(cert.netPayableTotal)}</td>
-                            <td class="py-2.5 px-3 text-center whitespace-nowrap">${stageBadge(cert.payoutStage)}</td>
+                            <td class="py-2.5 px-3 text-right font-mono-num font-black text-white whitespace-nowrap">${formatJMD(cert.netPayableTotal)}${(cert.payments || []).length || isPaid ? `<div class="text-[10px] font-bold text-emerald-300">Paid ${formatJMD(cert.paidSoFar)}</div>${isPaid ? '' : `<div class="text-[10px] font-bold text-amber-300">Still owed ${formatJMD(cert.stillOwed)}</div>`}` : ''}</td>
+                            <td class="py-2.5 px-3 text-center whitespace-nowrap">${stageBadge(cert.payoutStage)}${!isPaid && cert.paidSoFar > 0 ? '<div class="text-[9px] font-black text-amber-300 uppercase">part paid</div>' : ''}</td>
                             <td class="py-2.5 px-3 text-center font-mono-num whitespace-nowrap">
                               ${
                                 isPaid
@@ -13817,6 +13828,11 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                 Recording settlement for <strong>${escapeHTML(vm.ipcNumber)}</strong> (${escapeHTML(vm.contractRef)}) — <strong class="font-mono-num text-emerald-300">${formatJMD(vm.netPayableTotal)}</strong>
               </div>
               <form id="m5RecordPaidForm" class="flex flex-col gap-3 text-xs">
+                <div>
+                  <label class="block text-[10px] font-bold uppercase text-emerald-300 mb-1">Amount paid this time (J$) — less than the balance if part-paid *</label>
+                  <input type="number" step="0.01" min="0.01" id="m5AmountPaidInput" required value="${Math.max(0, Math.round(((Number(vm.netPayableTotal) || 0) - (vm.paidSoFar || 0)) * 100) / 100)}" class="w-full bg-slate-950 border border-emerald-500/50 rounded-lg px-2.5 py-1.5 font-mono-num text-white" />
+                  <div class="text-[10px] text-slate-400 mt-1">${vm.paidSoFar > 0 ? `Already paid ${formatJMD(vm.paidSoFar)} · ` : ''}Balance owed ${formatJMD(Math.max(0, (Number(vm.netPayableTotal) || 0) - (vm.paidSoFar || 0)))}. The certificate is marked PAID only when the full amount has been paid; otherwise it stays open and you can record the next payment later.</div>
+                </div>
                 <div>
                   <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Date Paid</label>
                   <input type="date" id="m5DatePaidInput" value="2026-11-28" required class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono-num text-white" />
@@ -15923,7 +15939,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-h';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-i';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -17919,7 +17935,8 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
               certId,
               ipcNumber: found.ipcNumber,
               contractRef: found.contractRef,
-              netPayableTotal: found.netPayableTotal
+              netPayableTotal: found.netPayableTotal,
+              paidSoFar: found.paidSoFar || 0
             };
             renderApp();
           });
@@ -17942,31 +17959,30 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           if (!targetProj) return;
           ensureModule5ProjectData(targetProj);
 
-          const cert = (targetProj.certifiedCertificates || []).find((c) => c.id === vm.certId);
-          if (cert) {
-            cert.payoutStage = 'PAID';
-            cert.datePaid = datePaid;
-            cert.paymentVoucherRef = voucherRef;
-          } else if (
-            targetProj.activeClaim &&
-            `${targetProj.id}-active-${targetProj.activeClaim.claimNumber}` === vm.certId
-          ) {
-            targetProj.activeClaim.payoutStage = 'PAID';
-            targetProj.activeClaim.datePaid = datePaid;
-            targetProj.activeClaim.paymentVoucherRef = voucherRef;
-          }
+          const amt = Math.round((Number(document.getElementById('m5AmountPaidInput')?.value) || 0) * 100) / 100;
+          if (!(amt > 0)) { notify('Enter the amount that was paid.'); return; }
+          const rec = (targetProj.certifiedCertificates || []).find((c) => c.id === vm.certId)
+            || (targetProj.activeClaim && `${targetProj.id}-active-${targetProj.activeClaim.claimNumber}` === vm.certId ? targetProj.activeClaim : null);
+          if (!rec) return;
+          const due = Number(vm.netPayableTotal) || 0;
+          const before = Array.isArray(rec.payments) && rec.payments.length ? m5PaidSoFar(rec) : 0;
+          if (!Array.isArray(rec.payments)) rec.payments = [];
+          rec.payments.push({ date: datePaid, amount: amt, voucher: voucherRef });
+          const total = Math.round((before + amt) * 100) / 100;
+          const settled = total >= due - 0.5;
+          if (settled) { rec.payoutStage = 'PAID'; rec.datePaid = datePaid; rec.paymentVoucherRef = rec.payments.map((x) => x.voucher).filter(Boolean).join(', '); }
 
           appendImmutableAuditEntry(targetProj, {
             projectSection: `Module 5 • ${vm.ipcNumber}`,
-            fieldChanged: 'Certificate Payment Settled (PAID)',
-            oldValue: 'UNPAID',
-            newValue: `PAID (${voucherRef} on ${datePaid})`,
-            reasonNote: `Recorded payment disbursement voucher ${voucherRef} for ${vm.ipcNumber}.`
+            fieldChanged: settled ? 'Certificate Payment Settled (PAID)' : 'Certificate Part Payment Recorded',
+            oldValue: before > 0 ? `Paid ${formatJMD(before)}` : 'UNPAID',
+            newValue: `${formatJMD(amt)} paid on ${datePaid} (${voucherRef}); total ${formatJMD(total)} of ${formatJMD(due)}`,
+            reasonNote: `Recorded payment voucher ${voucherRef} for ${vm.ipcNumber}${settled ? '' : ' — part payment, balance ' + formatJMD(Math.max(0, due - total))}.`
           });
 
           state.m5VoucherModal = null;
           persistState();
-          notify(`✅ ${vm.ipcNumber} marked PAID (Voucher: ${voucherRef})`);
+          notify(settled ? `✅ ${vm.ipcNumber} fully paid (Voucher: ${voucherRef})` : `💳 ${formatJMD(amt)} recorded on ${vm.ipcNumber}; ${formatJMD(Math.max(0, due - total))} still owed`);
         });
 
         // 1-Click PDF Suite Triggers
