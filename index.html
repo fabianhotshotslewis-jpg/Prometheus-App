@@ -3269,8 +3269,9 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           0,
           Math.round((totalMobilizationDisbursed - priorMobRecovered) * 100) / 100
         );
+        // Each saved IPC stores the CUMULATIVE gross certified to its date, so the prior figure is the highest one on record
         const priorGrossCertified = (project.certifiedCertificates || []).reduce(
-          (s, cert) => s + (Number(cert.grossCertified) || 0),
+          (m, cert) => Math.max(m, Number(cert.grossCertified) || 0),
           0
         );
         const grossThisPeriod = Math.max(0, grossCertifiedToDate - priorGrossCertified);
@@ -7268,7 +7269,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       function ptShare(c) { const net = Number(c.netPayableTotal) || 0; const paid = (Array.isArray(c.payments) && c.payments.length) ? c.payments.reduce((a, x) => a + (Number(x.amount) || 0), 0) : 0; return net > 0 ? Math.min(1, paid / net) : 0; }
       function ptAutoClaims(p) {
         const out = []; let prev = 0;
-        (p.certifiedCertificates || []).forEach((c) => { const cum = Number(c.grossCertified) || 0; const ce = ptR(cum - prev); const share = ptShare(c); out.push({ date: String(c.valuationDate || c.approvedAt || '').slice(0, 10), claimed: null, certified: ce, status: c.payoutStage === 'PAID' ? 'Paid' : (share > 0 ? 'Part paid' : 'Certified'), paid: c.payoutStage === 'PAID' ? ce : (share > 0 ? ptR(ce * share) : null) }); prev = cum; });
+        (p.certifiedCertificates || []).forEach((c) => { const cum = Number(c.grossCertified) || 0; const ce = ptR(cum - prev); const share = ptShare(c); out.push({ date: String(c.valuationDate || c.approvedAt || '').slice(0, 10), claimed: c.claimedPeriod != null ? Number(c.claimedPeriod) : null, certified: ce, status: c.payoutStage === 'PAID' ? 'Paid' : (share > 0 ? 'Part paid' : 'Certified'), paid: c.payoutStage === 'PAID' ? ce : (share > 0 ? ptR(ce * share) : null) }); prev = cum; });
         const a = p.activeClaim;
         if (a && a.claimNumber && !(p.certifiedCertificates || []).some((c) => c.ipcNumber === a.claimNumber)) {
           try {
@@ -12338,6 +12339,153 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
       // MODULE 2 UI RENDERING: ADAPTIVE CLAIM INGESTION, FORENSIC AUDIT,
       // MOBILIZATION TRACKER & 6-SHEET IPC GENERATOR
       // =========================================================================
+      // ---------- CLAIM HISTORY: close an approved IPC into the record, start the next, and back-date earlier IPCs ----------
+      function m2NextIpcNumber(project) {
+        let mx = 0;
+        (project.certifiedCertificates || []).forEach((c) => { const n = parseInt(String(c.ipcNumber || '').replace(/\D/g, ''), 10); if (isFinite(n)) mx = Math.max(mx, n); });
+        return mx + 1;
+      }
+      function m2SortCerts(project) {
+        project.certifiedCertificates.sort((a, b) => String(a.valuationDate || '').localeCompare(String(b.valuationDate || '')) || (parseInt(String(a.ipcNumber).replace(/\D/g, ''), 10) || 0) - (parseInt(String(b.ipcNumber).replace(/\D/g, ''), 10) || 0));
+      }
+      function m2CloseActiveClaim(project) {
+        ensureModule5ProjectData(project);
+        const claim = project.activeClaim;
+        if (!claim || claim.status !== 'ADMIN_APPROVED_LOCKED') return false;
+        if ((project.certifiedCertificates || []).some((c) => c.ipcNumber === claim.claimNumber)) return false;
+        const ipc = computeModule2Certificate(project);
+        const snapshot = ipc.evaluatedLines
+          .filter((l) => (Number(l.totalClaimedQty) || 0) > 0 || l.pmCertifiedCumAmt > 0)
+          .map((l) => ({ itemCode: l.itemCode, billSection: l.billSection, description: l.description, unit: l.unit, contractQty: l.contractQty, rate: l.contractRate, claimedQty: Number(l.totalClaimedQty) || 0, claimedPct: Number(l.claimedPct) || 0, certifiedPct: l.effectiveCertifiedPct, claimedAmt: l.contractorClaimedCumAmt, certifiedAmt: l.pmCertifiedCumAmt, prevCertifiedAmt: l.pmCertifiedPrevAmt }));
+        const priorGross = (project.certifiedCertificates || []).reduce((m, c) => Math.max(m, Number(c.grossCertified) || 0), 0);
+        const rec = {
+          id: `${project.id}-cert-${Date.now().toString(36)}`,
+          ipcNumber: claim.claimNumber,
+          valuationDate: claim.valuationDate,
+          periodLabel: claim.periodLabel,
+          grossCertified: ipc.grossCertifiedToDate,
+          grossThisPeriod: Math.max(0, Math.round((ipc.grossCertifiedToDate - priorGross) * 100) / 100),
+          retentionDeducted: ipc.retentionHeldToDate,
+          mobilizationRecovered: ipc.cumulativeMobRecovered,
+          backChargesDeducted: ipc.ncrBackChargesToDate,
+          netPaidExclTax: ipc.netAmountDueExclTax,
+          levyAmount: ipc.levyAmount,
+          gctAmount: ipc.gctAmount,
+          netPayableTotal: ipc.netPayableToContractor,
+          claimedCum: ipc.totalContractorClaimedCum,
+          claimedPeriod: ipc.totalContractorClaimedPres,
+          approvedAt: claim.approvedAt,
+          approvedReason: claim.approvedReason || '',
+          sourceFileName: claim.sourceFileName || '',
+          ingestionMode: claim.ingestionMode,
+          submittedDate: claim.submittedDate || claim.valuationDate || '',
+          archivedAt: new Date().toISOString(),
+          payoutStage: claim.payoutStage || 'CERTIFIED_LOCKED',
+          approvedDisbursementDate: claim.approvedDisbursementDate || '',
+          datePaid: claim.datePaid || '',
+          paymentVoucherRef: claim.paymentVoucherRef || '',
+          payments: Array.isArray(claim.payments) ? claim.payments : [],
+          redFlagCount: ipc.redFlags.length,
+          linesSnapshot: snapshot
+        };
+        project.certifiedCertificates.push(rec);
+        m2SortCerts(project);
+        // Next claim: everything certified so far becomes "previous"
+        claim.lines.forEach((line) => {
+          const ev = ipc.evaluatedLines.find((x) => x.bqItemId === line.bqItemId);
+          line.prevCertifiedQty = ev ? ev.pmCertifiedQty : (Number(line.prevCertifiedQty) || 0);
+          line.totalClaimedQty = 0; line.presentQty = 0; line.claimedPct = 0; line.claimedRate = line.contractRate;
+        });
+        if (project.mobilizationAdvance) {
+          project.mobilizationAdvance.priorRecoveredAmount = ipc.cumulativeMobRecovered;
+          project.mobilizationAdvance.statedRepayment = null; project.mobilizationAdvance.useStatedRepayment = false; project.mobilizationAdvance.statedSource = '';
+        }
+        const n = m2NextIpcNumber(project);
+        claim.claimNumber = `IPC-${String(n).padStart(3, '0')}`;
+        claim.periodLabel = `Valuation Period #${n}`;
+        claim.valuationDate = new Date().toISOString().slice(0, 10);
+        claim.status = 'DRAFT_FOR_REVIEW'; claim.approvedAt = null; claim.approvedReason = ''; claim.sourceFileName = '';
+        claim.shownLineIds = []; delete claim.qsReview; delete claim.payoutStage; delete claim.datePaid; delete claim.paymentVoucherRef; delete claim.approvedDisbursementDate; delete claim.payments; delete claim.submittedDate;
+        appendImmutableAuditEntry(project, { projectSection: `Claims & IPC • ${rec.ipcNumber}`, fieldChanged: 'IPC Closed into Claim History', oldValue: `${rec.ipcNumber} approved & locked`, newValue: `Saved to history (net payable ${formatJMD(rec.netPayableTotal)}); ${claim.claimNumber} opened`, reasonNote: 'Approved IPC saved to the record trail and the next claim started.' });
+        persistState();
+        return rec;
+      }
+      function m2AddBackdatedIpc(project, f) {
+        ensureModule5ProjectData(project);
+        const num = `IPC-${String(Math.max(1, parseInt(f.num, 10) || 0)).padStart(3, '0')}`;
+        if ((project.certifiedCertificates || []).some((c) => c.ipcNumber === num) || (project.activeClaim && project.activeClaim.claimNumber === num && project.activeClaim.status === 'ADMIN_APPROVED_LOCKED')) return { error: num + ' is already on record.' };
+        if (!f.date) return { error: 'Enter the valuation date.' };
+        const gross = Math.round((Number(f.gross) || 0) * 100) / 100; const netPay = Math.round((Number(f.net) || 0) * 100) / 100;
+        if (!(gross > 0)) return { error: 'Enter the gross certified to date (cumulative).' };
+        const gctRate = (Number(project.gctRate) || 0) / 100; const levyRate = project.levyEnabled ? 0.02 : 0;
+        const netEx = netPay > 0 ? Math.round((netPay / (1 + gctRate - levyRate)) * 100) / 100 : 0;
+        const rec = {
+          id: `${project.id}-cert-${Date.now().toString(36)}`, ipcNumber: num, valuationDate: f.date, periodLabel: 'Back-dated entry',
+          grossCertified: gross, grossThisPeriod: 0,
+          retentionDeducted: Math.round(gross * ((Number(project.retentionPct) || 0) / 100) * 100) / 100, mobilizationRecovered: 0, backChargesDeducted: 0,
+          netPaidExclTax: netEx, levyAmount: Math.round(netEx * levyRate * 100) / 100, gctAmount: Math.round(netEx * gctRate * 100) / 100, netPayableTotal: netPay,
+          claimedCum: null, claimedPeriod: f.claimed !== '' && f.claimed != null ? Math.round((Number(f.claimed) || 0) * 100) / 100 : null,
+          approvedAt: new Date(f.date + 'T12:00:00').toISOString(), approvedReason: f.note || 'Back-dated entry', sourceFileName: f.file || '',
+          submittedDate: f.date, archivedAt: new Date().toISOString(), payoutStage: 'CERTIFIED_LOCKED', payments: [], manual: true, linesSnapshot: []
+        };
+        project.certifiedCertificates.push(rec); m2SortCerts(project);
+        const prior = project.certifiedCertificates.filter((c) => c !== rec && String(c.valuationDate) < String(f.date)).reduce((m, c) => Math.max(m, Number(c.grossCertified) || 0), 0);
+        rec.grossThisPeriod = Math.max(0, Math.round((gross - prior) * 100) / 100);
+        // keep the open claim numbered after everything on record
+        const claim = project.activeClaim;
+        if (claim && claim.status !== 'ADMIN_APPROVED_LOCKED') { const n = m2NextIpcNumber(project); claim.claimNumber = `IPC-${String(n).padStart(3, '0')}`; claim.periodLabel = `Valuation Period #${n}`; }
+        appendImmutableAuditEntry(project, { projectSection: `Claims & IPC • ${num}`, fieldChanged: 'Back-dated IPC Added to Claim History', oldValue: '—', newValue: `${num} dated ${f.date}: gross to date ${formatJMD(gross)}, net payable ${formatJMD(netPay)}`, reasonNote: f.note || 'Earlier IPC entered for the record.' });
+        persistState();
+        return { ok: true, rec };
+      }
+      function renderM2HistoryPanel(project) {
+        ensureModule5ProjectData(project);
+        const claim = project.activeClaim;
+        const certs = [...project.certifiedCertificates].reverse();
+        const locked = claim && claim.status === 'ADMIN_APPROVED_LOCKED' && !project.certifiedCertificates.some((c) => c.ipcNumber === claim.claimNumber);
+        const inp = 'w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 font-mono-num text-white text-xs';
+        const today = new Date().toISOString().slice(0, 10);
+        const paidOf = (c) => m5PaidSoFar(c);
+        const fig = (l, v, cls) => `<div><div class="text-[10px] uppercase text-slate-400">${l}</div><div class="font-mono-num text-xs font-bold ${cls || 'text-white'}">${v}</div></div>`;
+        const open = claim ? `<div class="prom-subcard p-3 border-l-4 ${locked ? 'border-l-emerald-400' : 'border-l-cyan-400'} flex flex-col gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2"><span class="font-mono-num text-xs font-black text-cyan-300">${escapeHTML(claim.claimNumber)} · ${escapeHTML(claim.valuationDate || '')} · CURRENT CLAIM</span><span class="text-[11px] font-black ${locked ? 'text-emerald-300' : 'text-amber-300'}">${locked ? 'APPROVED & LOCKED' : String(claim.status || '').replace(/_/g, ' ')}</span></div>
+            <div class="text-[11px] text-slate-300">${claim.sourceFileName ? 'Source file: ' + escapeHTML(claim.sourceFileName) : 'No claim file uploaded yet.'}</div>
+            ${locked ? `<div><button type="button" id="m2CloseClaimBtn" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase cursor-pointer">📚 Save ${escapeHTML(claim.claimNumber)} to history &amp; start the next claim</button><div class="text-[10px] text-slate-400 mt-1">Uploading a new claim does this for you automatically (after asking).</div></div>` : '<div class="text-[10px] text-slate-400">Once this claim is approved &amp; locked it can be saved to history here and the next claim opened.</div>'}
+          </div>` : '';
+        const rows = certs.map((c) => {
+          const paid = paidOf(c); const stage = c.payoutStage === 'PAID' ? 'PAID' : paid > 0 ? 'PART PAID' : 'UNPAID';
+          const snap = (c.linesSnapshot || []);
+          return `<div class="prom-subcard p-3 border-l-4 ${c.manual ? 'border-l-violet-400' : 'border-l-emerald-400'} flex flex-col gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2"><span class="font-mono-num text-xs font-black text-cyan-300">${escapeHTML(c.ipcNumber)} · ${escapeHTML(String(c.valuationDate || '').slice(0, 10))}${c.manual ? ' <span class="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200 text-[10px]">BACK-DATED ENTRY</span>' : ''}</span><span class="flex items-center gap-2"><span class="text-[11px] font-black ${stage === 'PAID' ? 'text-emerald-300' : stage === 'PART PAID' ? 'text-amber-300' : 'text-slate-300'}">${stage}</span>${c.manual ? `<button type="button" data-m2hist-del="${escapeHTML(c.id)}" class="text-rose-300 text-xs cursor-pointer" title="Remove this back-dated entry" aria-label="Remove">✕</button>` : ''}</span></div>
+            <div class="grid grid-cols-2 md:grid-cols-5 gap-2">
+              ${fig('Claimed this IPC', c.claimedPeriod != null ? formatJMD(c.claimedPeriod) : '—')}${fig('Gross certified to date', formatJMD(c.grossCertified))}${fig('Certified this IPC', formatJMD(c.grossThisPeriod), 'text-emerald-300')}${fig('Net payable', formatJMD(c.netPayableTotal))}${fig('Paid so far', formatJMD(paid), 'text-emerald-300')}
+            </div>
+            <div class="text-[10px] text-slate-400">${c.sourceFileName ? 'Source: ' + escapeHTML(c.sourceFileName) + ' · ' : ''}${c.approvedAt ? 'Approved ' + escapeHTML(String(c.approvedAt).slice(0, 10)) + ' · ' : ''}${c.archivedAt ? 'Recorded ' + escapeHTML(String(c.archivedAt).slice(0, 10)) : ''}${c.redFlagCount ? ' · ' + c.redFlagCount + ' red flag(s) at approval' : ''}${c.approvedReason ? ' · "' + escapeHTML(c.approvedReason) + '"' : ''}</div>
+            ${snap.length ? `<details class="text-[11px] text-slate-300"><summary class="cursor-pointer text-cyan-300 font-bold">Lines in this claim (${snap.length})</summary><div class="overflow-x-auto mt-1"><table class="w-full text-left text-[11px]"><thead><tr class="text-slate-400"><th class="pr-2">Item</th><th class="pr-2">Description</th><th class="pr-2 text-right">Claimed %</th><th class="pr-2 text-right">Certified %</th><th class="pr-2 text-right">Claimed</th><th class="text-right">Certified</th></tr></thead><tbody>${snap.map((l) => `<tr><td class="pr-2 font-mono-num">${escapeHTML(l.itemCode)}</td><td class="pr-2">${escapeHTML(String(l.description || '').slice(0, 70))}</td><td class="pr-2 text-right font-mono-num">${(Number(l.claimedPct) || 0).toFixed(1)}</td><td class="pr-2 text-right font-mono-num">${(Number(l.certifiedPct) || 0).toFixed(1)}</td><td class="pr-2 text-right font-mono-num">${formatJMD(l.claimedAmt)}</td><td class="text-right font-mono-num">${formatJMD(l.certifiedAmt)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
+          </div>`;
+        }).join('');
+        return `<div class="prom-card p-4 flex flex-col gap-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
+            <div><h3 class="text-sm font-black uppercase text-white">Claim History &amp; Record Trail</h3><p class="text-xs text-slate-400">Every IPC on this project, in order. Approved claims are saved here with their figures and the lines claimed, and cannot be overwritten by a later upload. Earlier IPCs can be entered with their original dates.</p></div>
+            <button type="button" id="m2HistoryPdfBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-600 text-slate-200 text-[11px] font-black uppercase cursor-pointer">📄 Print / PDF</button>
+          </div>
+          ${open}
+          <details class="prom-subcard p-3"><summary class="cursor-pointer text-xs font-black uppercase text-violet-200">➕ Add an earlier (back-dated) IPC</summary>
+            <form id="m2BackdatedForm" class="grid grid-cols-2 md:grid-cols-4 gap-2 items-end mt-2">
+              <label class="text-[10px] font-bold uppercase text-slate-400">IPC number<input name="num" type="number" min="1" required value="${m2NextIpcNumber(project)}" class="${inp}"/></label>
+              <label class="text-[10px] font-bold uppercase text-slate-400">Valuation date<input name="date" type="date" required value="${today}" class="${inp}"/></label>
+              <label class="text-[10px] font-bold uppercase text-slate-400">Claimed this IPC (J$)<input name="claimed" type="number" step="0.01" min="0" class="${inp}"/></label>
+              <label class="text-[10px] font-bold uppercase text-slate-400">Gross certified to date (J$) *<input name="gross" type="number" step="0.01" min="0" required class="${inp}"/></label>
+              <label class="text-[10px] font-bold uppercase text-slate-400">Net payable this IPC (J$)<input name="net" type="number" step="0.01" min="0" class="${inp}"/></label>
+              <label class="text-[10px] font-bold uppercase text-slate-400">Claim file name<input name="file" type="text" class="${inp}"/></label>
+              <label class="text-[10px] font-bold uppercase text-slate-400 md:col-span-1">Note<input name="note" type="text" class="${inp}"/></label>
+              <button type="submit" class="px-3 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 text-white text-[11px] font-black uppercase cursor-pointer">Add to history</button>
+            </form>
+            <div class="text-[10px] text-slate-400 mt-1">Gross certified is the cumulative figure on that IPC. Record what was paid on it afterwards in the Payments Received tab. Later claims in PROMETHEUS count it as already certified.</div>
+          </details>
+          ${rows || '<div class="p-4 text-xs text-slate-400">No earlier IPCs on record yet.</div>'}
+        </div>`;
+      }
       function renderM2PaymentsPanel(project) {
         const certs = computeModule5Portfolio([project], state.m5AgingThresholdDays).allCertificates;
         const inp = 'w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 font-mono-num text-white text-xs';
@@ -12504,6 +12652,8 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
               </div>
             </div>
           `;
+        } else if (state.module2SubTab === 'history') {
+          mainContentHtml = renderM2HistoryPanel(project);
         } else if (state.module2SubTab === 'payments') {
           mainContentHtml = renderM2PaymentsPanel(project);
         } else if (state.module2SubTab === 'mobilization_tracker') {
@@ -13179,6 +13329,13 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                     : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
                 }">
                   5. 💳 Payments Received
+                </button>
+                <button type="button" data-m2-subtab="history" class="px-3 py-1.5 rounded-lg text-xs font-black uppercase cursor-pointer ${
+                  state.module2SubTab === 'history'
+                    ? 'bg-violet-500 text-white'
+                    : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
+                }">
+                  6. 📚 Claim History (${(project.certifiedCertificates || []).length})
                 </button>
               </div>
             </div>
@@ -16012,7 +16169,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-k';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-l';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -18741,6 +18898,29 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         el.addEventListener('change', handler);
       }
       function bindModule2Events() {
+        document.getElementById('m2CloseClaimBtn')?.addEventListener('click', () => {
+          const project = getCurrentProject(); if (!project) return; const num = project.activeClaim.claimNumber;
+          if (!window.confirm('Save ' + num + ' to the claim history and open the next claim?')) return;
+          const rec = m2CloseActiveClaim(project); if (rec) { notify('📚 ' + rec.ipcNumber + ' saved to history — ' + project.activeClaim.claimNumber + ' is ready for upload'); renderApp(); }
+        });
+        document.getElementById('m2BackdatedForm')?.addEventListener('submit', (e) => {
+          e.preventDefault(); const project = getCurrentProject(); if (!project) return; const el = e.target.elements;
+          const r = m2AddBackdatedIpc(project, { num: el.num.value, date: el.date.value, claimed: el.claimed.value, gross: el.gross.value, net: el.net.value, file: el.file.value.trim(), note: el.note.value.trim() });
+          if (r.error) { notify('⚠️ ' + r.error); return; } notify('📚 ' + r.rec.ipcNumber + ' added to history'); renderApp();
+        });
+        document.querySelectorAll('[data-m2hist-del]').forEach((b) => b.addEventListener('click', () => {
+          const project = getCurrentProject(); if (!project) return; const id = b.getAttribute('data-m2hist-del'); const c = project.certifiedCertificates.find((x) => x.id === id); if (!c) return;
+          if (!window.confirm('Remove back-dated ' + c.ipcNumber + ' from the history?')) return;
+          project.certifiedCertificates = project.certifiedCertificates.filter((x) => x.id !== id);
+          appendImmutableAuditEntry(project, { projectSection: `Claims & IPC • ${c.ipcNumber}`, fieldChanged: 'Back-dated IPC Removed', oldValue: `${c.ipcNumber} dated ${c.valuationDate}`, newValue: '—', reasonNote: 'Back-dated entry removed (correction).' });
+          persistState(); renderApp();
+        }));
+        document.getElementById('m2HistoryPdfBtn')?.addEventListener('click', () => {
+          const project = getCurrentProject(); if (!project) return; ensureModule5ProjectData(project);
+          const rows = project.certifiedCertificates.map((c) => `<tr><td>${escapeHTML(c.ipcNumber)}</td><td>${escapeHTML(String(c.valuationDate || '').slice(0, 10))}</td><td class="num">${c.claimedPeriod != null ? formatJMD(c.claimedPeriod) : '—'}</td><td class="num">${formatJMD(c.grossCertified)}</td><td class="num">${formatJMD(c.grossThisPeriod)}</td><td class="num">${formatJMD(c.netPayableTotal)}</td><td class="num">${formatJMD(m5PaidSoFar(c))}</td><td>${escapeHTML(c.sourceFileName || (c.manual ? 'back-dated entry' : ''))}</td></tr>`).join('');
+          const html = `<h2>${escapeHTML(project.name)} — ${escapeHTML(project.contractRef || '')}</h2><p>Contractor: ${escapeHTML(project.contractorName || '')}</p><table><thead><tr><th>IPC</th><th>Date</th><th class="num">Claimed</th><th class="num">Gross certified to date</th><th class="num">Certified this IPC</th><th class="num">Net payable</th><th class="num">Paid</th><th>Source</th></tr></thead><tbody>${rows}</tbody></table><style>table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #999;padding:4px 6px;text-align:left}.num{text-align:right}</style>`;
+          openPrintPdfWindow('Claim History', html, 'PROMETHEUS Claim History - ' + project.name);
+        });
         document.getElementById('m2DismissWrongProjectBtn')?.addEventListener('click', () => { state.m2WrongProjectNote = ''; renderApp(); });
         document.querySelectorAll('[data-m2pay-form]').forEach((f) => f.addEventListener('submit', (e) => {
           e.preventDefault(); const project = getCurrentProject(); if (!project) return;
@@ -18834,6 +19014,11 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           if (!file) return;
           const project = getCurrentProject();
           ensureModule2ProjectData(project);
+          if (project.activeClaim.status === 'ADMIN_APPROVED_LOCKED' && !(project.certifiedCertificates || []).some((c) => c.ipcNumber === project.activeClaim.claimNumber)) {
+            if (!window.confirm(project.activeClaim.claimNumber + ' is approved & locked. Save it to the claim history and read this file as the next claim?')) { e.target.value = ''; return; }
+            const closed = m2CloseActiveClaim(project);
+            if (closed) notify('📚 ' + closed.ipcNumber + ' saved to history — reading this file as ' + project.activeClaim.claimNumber);
+          }
           const mode = project.activeClaim.ingestionMode || 'MODE_A';
           const res = await ingestContractorClaimFile(file, project, mode);
           e.target.value = '';
