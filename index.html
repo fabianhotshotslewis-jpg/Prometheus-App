@@ -2191,6 +2191,19 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
       // =========================================================================
       // MODULE 2: ADAPTIVE CONTRACTOR CLAIM INGESTION, AUDIT & CERTIFICATE ENGINE
       // =========================================================================
+      function m2ClaimNoFromFile(name) {
+        const m = String(name || '').match(/claim[\s_.\-]*(?:no|number|nr|#)?[\s_.\-]*(\d{1,3})(?!\d)/i) || String(name || '').match(/(?:ipc|cert(?:ificate)?|valuation)[\s_.\-]*(?:no|number|#)?[\s_.\-]*(\d{1,3})(?!\d)/i);
+        return m ? parseInt(m[1], 10) : null;
+      }
+      function m2ApplyFileClaimNo(project) {
+        const c = project && project.activeClaim; if (!c || !c.sourceFileName) return;
+        const n = m2ClaimNoFromFile(c.sourceFileName); if (n == null) return;
+        const cn = 'IPC-' + String(n).padStart(3, '0');
+        if (c.claimNumber === cn) return;
+        if ((project.certifiedCertificates || []).some((x) => x.ipcNumber === cn)) return;
+        if ((project.certifiedCertificates || []).some((x) => x.ipcNumber === c.claimNumber)) return;
+        c.claimNumber = cn; c.periodLabel = 'Contractor Claim No.' + n;
+      }
       function ensureModule2ProjectData(project) {
         if (!project) return;
         const c = project.computed || { physicalPoolTotal: 0 };
@@ -3066,6 +3079,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
        */
       function computeModule2Certificate(project) {
         ensureModule2ProjectData(project);
+        m2ApplyFileClaimNo(project);
         ensureModule3ProjectData(project);
         ensureModule4ProjectData(project);
 
@@ -16266,7 +16280,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-q';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-r';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
