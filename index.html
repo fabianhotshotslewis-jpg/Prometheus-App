@@ -12521,13 +12521,14 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
         const open = claim ? `<div class="prom-subcard p-3 border-l-4 ${locked ? 'border-l-emerald-400' : 'border-l-cyan-400'} flex flex-col gap-2">
             <div class="flex flex-wrap items-center justify-between gap-2"><span class="font-mono-num text-xs font-black text-cyan-300">${escapeHTML(claim.claimNumber)} · ${escapeHTML(claim.valuationDate || '')} · CURRENT CLAIM</span><span class="text-[11px] font-black ${locked ? 'text-emerald-300' : 'text-amber-300'}">${locked ? 'APPROVED & LOCKED' : String(claim.status || '').replace(/_/g, ' ')}</span></div>
             <div class="text-[11px] text-slate-300">${claim.sourceFileName ? 'Source file: ' + escapeHTML(claim.sourceFileName) : 'No claim file uploaded yet.'}</div>
+            <div><button type="button" id="m2DiscardClaimBtn" class="px-3 py-1.5 rounded-lg bg-rose-500/20 border border-rose-400/50 text-rose-200 text-xs font-black uppercase cursor-pointer">🗑 Discard this claim</button></div>
             ${locked ? `<div><button type="button" id="m2CloseClaimBtn" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase cursor-pointer">📚 Save ${escapeHTML(claim.claimNumber)} to history &amp; start the next claim</button><div class="text-[10px] text-slate-400 mt-1">Uploading a new claim does this for you automatically (after asking).</div></div>` : '<div class="text-[10px] text-slate-400">Once this claim is approved &amp; locked it can be saved to history here and the next claim opened.</div>'}
           </div>` : '';
         const rows = certs.map((c) => {
           const paid = paidOf(c); const stage = c.payoutStage === 'PAID' ? 'PAID' : paid > 0 ? 'PART PAID' : 'UNPAID';
           const snap = (c.linesSnapshot || []);
           return `<div class="prom-subcard p-3 border-l-4 ${c.manual ? 'border-l-violet-400' : 'border-l-emerald-400'} flex flex-col gap-2">
-            <div class="flex flex-wrap items-center justify-between gap-2"><span class="font-mono-num text-xs font-black text-cyan-300">${escapeHTML(c.ipcNumber)} · ${escapeHTML(String(c.valuationDate || '').slice(0, 10))}${c.manual ? ' <span class="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200 text-[10px]">BACK-DATED ENTRY</span>' : ''}</span><span class="flex items-center gap-2"><span class="text-[11px] font-black ${stage === 'PAID' ? 'text-emerald-300' : stage === 'PART PAID' ? 'text-amber-300' : 'text-slate-300'}">${stage}</span>${c.manual ? `<button type="button" data-m2hist-del="${escapeHTML(c.id)}" class="text-rose-300 text-xs cursor-pointer" title="Remove this back-dated entry" aria-label="Remove">✕</button>` : ''}</span></div>
+            <div class="flex flex-wrap items-center justify-between gap-2"><span class="font-mono-num text-xs font-black text-cyan-300">${escapeHTML(c.ipcNumber)} · ${escapeHTML(String(c.valuationDate || '').slice(0, 10))}${c.manual ? ' <span class="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200 text-[10px]">BACK-DATED ENTRY</span>' : ''}</span><span class="flex items-center gap-2"><span class="text-[11px] font-black ${stage === 'PAID' ? 'text-emerald-300' : stage === 'PART PAID' ? 'text-amber-300' : 'text-slate-300'}">${stage}</span><button type="button" data-m2hist-del="${escapeHTML(c.id)}" class="text-rose-300 text-xs font-black cursor-pointer" title="Delete this claim from the history" aria-label="Delete claim">🗑 Delete</button></span></div>
             <div class="grid grid-cols-2 md:grid-cols-5 gap-2">
               ${fig('Claimed this IPC', c.claimedPeriod != null ? formatJMD(c.claimedPeriod) : '—')}${fig('Gross certified to date', formatJMD(c.grossCertified))}${fig('Certified this IPC', formatJMD(c.grossThisPeriod), 'text-emerald-300')}${fig('Net payable', formatJMD(c.netPayableTotal))}${fig('Paid so far', formatJMD(paid), 'text-emerald-300')}
             </div>
@@ -16240,7 +16241,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-m';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-n';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -18980,12 +18981,21 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           if (r.error) { notify('⚠️ ' + r.error); return; } notify('📚 ' + r.rec.ipcNumber + ' added to history'); renderApp();
         });
         document.querySelectorAll('[data-m2hist-del]').forEach((b) => b.addEventListener('click', () => {
-          const project = getCurrentProject(); if (!project) return; const id = b.getAttribute('data-m2hist-del'); const c = project.certifiedCertificates.find((x) => x.id === id); if (!c) return;
-          if (!window.confirm('Remove back-dated ' + c.ipcNumber + ' from the history?')) return;
-          project.certifiedCertificates = project.certifiedCertificates.filter((x) => x.id !== id);
-          appendImmutableAuditEntry(project, { projectSection: `Claims & IPC • ${c.ipcNumber}`, fieldChanged: 'Back-dated IPC Removed', oldValue: `${c.ipcNumber} dated ${c.valuationDate}`, newValue: '—', reasonNote: 'Back-dated entry removed (correction).' });
+          const project = getCurrentProject(); if (!project) return; const id = b.getAttribute('data-m2hist-del'); const k = project.certifiedCertificates.findIndex((x) => x.id === id); if (k < 0) return; const c = project.certifiedCertificates[k];
+          if (!window.confirm('Delete ' + c.ipcNumber + ' (' + formatJMD(c.grossThisPeriod) + ' certified) from this project?\n\nIt will also disappear from the Payment Tracker and the Executive payout figures.')) return;
+          project.certifiedCertificates.splice(k, 1);
+          const t = project.payTracker; if (t) { t.claims = (t.claims || []).filter((r) => r.ai !== k).map((r) => { if (r.ai != null && r.ai > k) r.ai -= 1; return r; }); t.hiddenAi = (t.hiddenAi || []).filter((x) => x !== k).map((x) => (x > k ? x - 1 : x)); }
+          appendImmutableAuditEntry(project, { projectSection: `Claims & IPC • ${c.ipcNumber}`, fieldChanged: 'IPC Deleted', oldValue: `${c.ipcNumber} dated ${c.valuationDate}`, newValue: '—', reasonNote: 'Claim deleted by user.' });
           persistState(); renderApp();
         }));
+        document.getElementById('m2DiscardClaimBtn')?.addEventListener('click', () => {
+          const project = getCurrentProject(); if (!project || !project.activeClaim) return; const cl = project.activeClaim;
+          if (!window.confirm('Discard ' + cl.claimNumber + ' (the current claim) and clear all its uploaded quantities?\n\nSaved history claims are not touched.')) return;
+          (cl.lines || []).forEach((l) => { l.totalClaimedQty = 0; l.presentQty = 0; l.claimedPct = 0; l.claimedRate = l.contractRate; });
+          cl.status = 'DRAFT_FOR_REVIEW'; cl.sourceFileName = ''; cl.payments = []; cl.payoutStage = ''; cl.approvedAt = ''; cl.approvedReason = '';
+          appendImmutableAuditEntry(project, { projectSection: `Claims & IPC • ${cl.claimNumber}`, fieldChanged: 'Current Claim Discarded', oldValue: cl.claimNumber, newValue: '—', reasonNote: 'Current claim discarded by user.' });
+          persistState(); renderApp();
+        });
         document.getElementById('m2HistoryPdfBtn')?.addEventListener('click', () => {
           const project = getCurrentProject(); if (!project) return; ensureModule5ProjectData(project);
           const rows = project.certifiedCertificates.map((c) => `<tr><td>${escapeHTML(c.ipcNumber)}</td><td>${escapeHTML(String(c.valuationDate || '').slice(0, 10))}</td><td class="num">${c.claimedPeriod != null ? formatJMD(c.claimedPeriod) : '—'}</td><td class="num">${formatJMD(c.grossCertified)}</td><td class="num">${formatJMD(c.grossThisPeriod)}</td><td class="num">${formatJMD(c.netPayableTotal)}</td><td class="num">${formatJMD(m5PaidSoFar(c))}</td><td>${escapeHTML(c.sourceFileName || (c.manual ? 'back-dated entry' : ''))}</td></tr>`).join('');
