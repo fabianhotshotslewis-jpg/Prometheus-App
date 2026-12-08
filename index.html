@@ -2205,6 +2205,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         c.claimNumber = cn; c.periodLabel = 'Contractor Claim No.' + n;
       }
       function ensureModule2ProjectData(project) {
+        if (project && !project.gctReviewed) { project.gctRate = 0; project.gctReviewed = true; }
         if (!project) return;
         const c = project.computed || { physicalPoolTotal: 0 };
 
@@ -12204,8 +12205,8 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                   <div>
                     <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">GCT Rate</label>
                     <select id="newProjGctSelect" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white">
-                      <option value="15" selected>15% Standard</option>
-                      <option value="0">0% GOJ Exempt</option>
+                      <option value="0" selected>0% — no GCT applied</option>
+                      <option value="15">15% Standard GCT</option>
                     </select>
                   </div>
                 </div>
@@ -13275,6 +13276,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                 return `<div class="prom-subcard p-3 border-l-4 border-l-cyan-400 flex flex-col gap-1.5">
                   <div class="text-sm font-black text-cyan-300">You are working on ${escapeHTML(claim.claimNumber)} · valuation date ${escapeHTML(String(claim.valuationDate || '—').slice(0, 10))} · ${claim.status === 'ADMIN_APPROVED_LOCKED' ? 'APPROVED &amp; LOCKED' : 'DRAFT / IN REVIEW'}</div>
                   <div class="text-[11px] text-slate-300">Earlier claims already saved: <b>${prevTxt}</b>. <b>Prev. Qty</b> is what those earlier claims certified. <b>Pres. / Total Qty / Claimed</b> belong to ${escapeHTML(claim.claimNumber)} only. Lines with nothing claimed on ${escapeHTML(claim.claimNumber)} yet: ${ipc.evaluatedLines.filter((l) => l.inClaim).length - thisCount}.</div>
+                  <label class="flex items-center gap-2 text-[11px] text-slate-200">GCT on this contract: <select id="m2GctSelect" class="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] text-white cursor-pointer"><option value="0" ${!(Number(project.gctRate) > 0) ? 'selected' : ''}>None (0%)</option><option value="15" ${Number(project.gctRate) === 15 ? 'selected' : ''}>15% GCT added to net payable</option></select></label>
                   <label class="flex items-center gap-2 text-[11px] text-slate-200 cursor-pointer"><input type="checkbox" id="m2ThisClaimOnlyChk" ${onlyThis ? 'checked' : ''}> Show only lines claimed on ${escapeHTML(claim.claimNumber)} (${thisCount})</label>
                 </div>`;
               })()}
@@ -16334,7 +16336,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-v';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-w';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -19143,6 +19145,11 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           renderApp();
         });
 
+        document.getElementById('m2GctSelect')?.addEventListener('change', (e) => {
+          const project = getCurrentProject(); if (!project) return; const old = project.gctRate; project.gctRate = Number(e.target.value) || 0; project.gctReviewed = true;
+          appendImmutableAuditEntry(project, { projectSection: 'Claims & IPC • GCT', fieldChanged: 'GCT rate', oldValue: String(old) + '%', newValue: project.gctRate + '%', reasonNote: 'GCT setting changed by user.' });
+          persistState(); renderApp();
+        });
         document.getElementById('m2ThisClaimOnlyChk')?.addEventListener('change', (e) => { state.m2ThisClaimOnly = !!e.target.checked; renderApp(); });
         document.getElementById('deleteM2ClaimBtn')?.addEventListener('click', () => {
           const project = getCurrentProject();
