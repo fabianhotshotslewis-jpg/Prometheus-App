@@ -13183,6 +13183,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
               </div>
             </div>
 
+            ${state.m2WrongProjectNote ? `<div class="prom-card p-3 border-amber-400/70 flex items-start justify-between gap-3"><div class="text-xs text-amber-200 font-bold">⚠️ ${escapeHTML(state.m2WrongProjectNote)}</div><button type="button" id="m2DismissWrongProjectBtn" class="px-2.5 py-1 rounded bg-slate-900 border border-slate-600 text-slate-200 text-[11px] font-black cursor-pointer shrink-0">Dismiss</button></div>` : ''}
             ${mainContentHtml}
           </div>
         `;
@@ -16011,7 +16012,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-j';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-k';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -16887,7 +16888,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.getElementById('openBqHeadingsBtn')?.addEventListener('click', () => {
           document.getElementById('bqHeadingsFileInput')?.click();
         });
-        document.getElementById('bqHeadingsFileInput')?.addEventListener('change', async (e) => {
+        bindFileOnce('bqHeadingsFileInput', async (e) => {
           const file = e.target.files?.[0];
           if (!file) return;
           e.target.value = '';
@@ -16951,7 +16952,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           document.getElementById('bqImportFileInput')?.click();
         });
 
-        document.getElementById('bqImportFileInput')?.addEventListener('change', async (e) => {
+        bindFileOnce('bqImportFileInput', async (e) => {
           const file = e.target.files?.[0];
           if (!file) return;
           const parsed = await parseBqFile(file);
@@ -17008,7 +17009,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           document.getElementById('bqRevisionFileInput')?.click();
         });
 
-        document.getElementById('bqRevisionFileInput')?.addEventListener('change', async (e) => {
+        bindFileOnce('bqRevisionFileInput', async (e) => {
           const file = e.target.files?.[0];
           if (!file) return;
           const parsed = await parseBqFile(file);
@@ -18731,7 +18732,16 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         });
       }
 
+      // These upload boxes sit outside the page body and survive every re-render, so their handler must be attached only once
+      // (attaching it on every render made one upload run the handler many times over).
+      function bindFileOnce(id, handler) {
+        const el = document.getElementById(id);
+        if (!el || el.__promBound) return;
+        el.__promBound = true;
+        el.addEventListener('change', handler);
+      }
       function bindModule2Events() {
+        document.getElementById('m2DismissWrongProjectBtn')?.addEventListener('click', () => { state.m2WrongProjectNote = ''; renderApp(); });
         document.querySelectorAll('[data-m2pay-form]').forEach((f) => f.addEventListener('submit', (e) => {
           e.preventDefault(); const project = getCurrentProject(); if (!project) return;
           const amt = Math.round((Number(f.elements.amt.value) || 0) * 100) / 100; if (!(amt > 0)) { notify('Enter the amount that was paid.'); return; }
@@ -18819,7 +18829,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           document.getElementById('m2ClaimFileInput')?.click();
         });
 
-        document.getElementById('m2ClaimFileInput')?.addEventListener('change', async (e) => {
+        bindFileOnce('m2ClaimFileInput', async (e) => {
           const file = e.target.files?.[0];
           if (!file) return;
           const project = getCurrentProject();
@@ -18834,7 +18844,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           if (res.implausible && res.implausible.length) notes.push(res.implausible.length + ' line(s) read as more than 100% were left at 0');
           notify(`📥 Ingested "${file.name}" (${usedMode}): matched ${res.matchedCount} BQ line item(s)${res.unmatchedLines && res.unmatchedLines.length ? `; ${res.unmatchedLines.length} not found in the claim (left at 0)` : ''}${res.mobilization && (res.mobilization.advance !== null || res.mobilization.repayment !== null) ? '; mobilization figures sent to the Mobilization tab' : ''}${notes.length ? ' — Note: ' + notes.join('; ') : ''}`);
           if (res.suspectWrongProject) {
-            setTimeout(() => window.alert('Check the project: this claim has about ' + res.claimedRowEstimate + ' lines with a % claimed, but very few of them fit this project\'s BQ. This claim looks like it belongs to a different project, so NOTHING was loaded from it (all lines left at 0). Switch to the right project and upload it there.'), 300);
+            state.m2WrongProjectNote = 'Check the project: this claim has about ' + res.claimedRowEstimate + ' lines with a % claimed, but very few of them fit this project\'s BQ. This claim looks like it belongs to a different project, so NOTHING was loaded from it (all lines left at 0). Switch to the right project and upload it there.'; renderApp();
           }
         });
 
