@@ -12338,6 +12338,71 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
       // MODULE 2 UI RENDERING: ADAPTIVE CLAIM INGESTION, FORENSIC AUDIT,
       // MOBILIZATION TRACKER & 6-SHEET IPC GENERATOR
       // =========================================================================
+      function renderM2PaymentsPanel(project) {
+        const certs = computeModule5Portfolio([project], state.m5AgingThresholdDays).allCertificates;
+        const inp = 'w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 font-mono-num text-white text-xs';
+        const today = new Date().toISOString().slice(0, 10);
+        const owedTotal = certs.reduce((a, c) => a + (c.payoutStage === 'PAID' ? 0 : c.stillOwed), 0);
+        const paidTotal = certs.reduce((a, c) => a + c.paidSoFar, 0);
+        const rows = certs.map((c) => {
+          const isPaid = c.payoutStage === 'PAID';
+          const hist = (Array.isArray(c.payments) && c.payments.length ? c.payments : (isPaid ? [{ date: c.datePaid, amount: Number(c.netPayableTotal) || 0, voucher: c.paymentVoucherRef, legacy: true }] : []));
+          const histHtml = hist.map((x, i) => `<div class="flex items-center gap-2 text-[11px] text-slate-300"><span class="font-mono-num">${escapeHTML(x.date || '—')}</span><span class="font-mono-num font-bold text-emerald-300">${formatJMD(x.amount)}</span><span class="text-slate-400">${escapeHTML(x.voucher || '')}</span><button type="button" data-m2pay-del="${escapeHTML(c.id)}|${i}" class="text-rose-300 cursor-pointer" title="Remove this payment" aria-label="Remove payment">✕</button></div>`).join('');
+          const form = isPaid ? '' : `<form data-m2pay-form="${escapeHTML(c.id)}" class="grid grid-cols-2 md:grid-cols-5 gap-2 items-end mt-2">
+              <label class="text-[10px] font-bold uppercase text-slate-400">Amount paid (J$)<input name="amt" type="number" step="0.01" min="0.01" required value="${Math.round(c.stillOwed * 100) / 100}" class="${inp}"/></label>
+              <label class="text-[10px] font-bold uppercase text-slate-400">Date paid<input name="date" type="date" required value="${today}" class="${inp}"/></label>
+              <label class="text-[10px] font-bold uppercase text-slate-400 md:col-span-2">Voucher / reference<input name="ref" type="text" placeholder="e.g. PV-GOJ-2026-5102" class="${inp}"/></label>
+              <button type="submit" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-black uppercase cursor-pointer">✓ Record payment</button>
+            </form>`;
+          return `<div class="prom-subcard p-3 flex flex-col gap-1 border-l-4 ${isPaid ? 'border-l-emerald-400' : c.paidSoFar > 0 ? 'border-l-amber-400' : 'border-l-slate-500'}">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-mono-num text-xs font-black text-cyan-300">${escapeHTML(c.ipcNumber)} · ${escapeHTML(c.certDate || '')}</span>
+              <span class="text-[11px] font-black ${isPaid ? 'text-emerald-300' : c.paidSoFar > 0 ? 'text-amber-300' : 'text-slate-300'}">${isPaid ? 'PAID IN FULL' : c.paidSoFar > 0 ? 'PART PAID' : 'NOT YET PAID'}</span>
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-xs"><div><div class="text-[10px] uppercase text-slate-400">Net payable</div><div class="font-mono-num font-bold text-white">${formatJMD(c.netPayableTotal)}</div></div><div><div class="text-[10px] uppercase text-slate-400">Paid so far</div><div class="font-mono-num font-bold text-emerald-300">${formatJMD(c.paidSoFar)}</div></div><div><div class="text-[10px] uppercase text-slate-400">Still owed</div><div class="font-mono-num font-bold ${c.stillOwed > 0.5 && !isPaid ? 'text-amber-300' : 'text-slate-300'}">${formatJMD(isPaid ? 0 : c.stillOwed)}</div></div></div>
+            ${histHtml ? `<div class="mt-1 flex flex-col gap-0.5"><div class="text-[10px] uppercase text-slate-500">Payments received</div>${histHtml}</div>` : ''}
+            ${form}
+          </div>`;
+        }).join('');
+        return `<div class="prom-card p-4 flex flex-col gap-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
+            <div><h3 class="text-sm font-black uppercase text-white">Payments Received per IPC</h3>
+            <p class="text-xs text-slate-400">Record what the contractor was actually paid on each certified IPC. Enter less than the net payable for a part payment and add the next one later. The Payment Tracker and the unpaid exposure update automatically.</p></div>
+            <div class="text-right text-xs"><div class="text-slate-400">Paid <strong class="font-mono-num text-emerald-300">${formatJMD(paidTotal)}</strong></div><div class="text-slate-400">Still owed <strong class="font-mono-num text-amber-300">${formatJMD(owedTotal)}</strong></div></div>
+          </div>
+          ${rows || '<div class="p-4 text-xs text-slate-400">No certified IPCs on this project yet. Once an IPC is approved and locked it appears here so its payments can be recorded.</div>'}
+        </div>`;
+      }
+      function m2FindCertRecord(project, certId) {
+        return (project.certifiedCertificates || []).find((c) => c.id === certId)
+          || (project.activeClaim && `${project.id}-active-${project.activeClaim.claimNumber}` === certId ? project.activeClaim : null);
+      }
+      function m2RecordPayment(project, certId, amt, date, ref) {
+        ensureModule5ProjectData(project);
+        const found = computeModule5Portfolio([project], state.m5AgingThresholdDays).allCertificates.find((c) => c.id === certId);
+        const rec = m2FindCertRecord(project, certId);
+        if (!found || !rec) return false;
+        const due = Number(found.netPayableTotal) || 0; const before = m5PaidSoFar(rec);
+        if (!Array.isArray(rec.payments) || !rec.payments.length) rec.payments = [];
+        rec.payments.push({ date, amount: amt, voucher: ref });
+        const total = Math.round((before + amt) * 100) / 100; const settled = total >= due - 0.5;
+        if (settled) { rec.payoutStage = 'PAID'; rec.datePaid = date; rec.paymentVoucherRef = rec.payments.map((x) => x.voucher).filter(Boolean).join(', '); }
+        appendImmutableAuditEntry(project, { projectSection: `Claims & IPC • ${found.ipcNumber}`, fieldChanged: settled ? 'Certificate Payment Settled (PAID)' : 'Certificate Part Payment Recorded', oldValue: before > 0 ? `Paid ${formatJMD(before)}` : 'UNPAID', newValue: `${formatJMD(amt)} paid on ${date}${ref ? ' (' + ref + ')' : ''}; total ${formatJMD(total)} of ${formatJMD(due)}`, reasonNote: `Payment recorded against ${found.ipcNumber}${settled ? '' : ' — part payment, balance ' + formatJMD(Math.max(0, due - total))}.` });
+        persistState();
+        notify(settled ? `✅ ${found.ipcNumber} paid in full` : `💳 ${formatJMD(amt)} recorded on ${found.ipcNumber}; ${formatJMD(Math.max(0, due - total))} still owed`);
+        return true;
+      }
+      function m2RemovePayment(project, certId, idx) {
+        const found = computeModule5Portfolio([project], state.m5AgingThresholdDays).allCertificates.find((c) => c.id === certId);
+        const rec = m2FindCertRecord(project, certId);
+        if (!found || !rec) return;
+        if (!Array.isArray(rec.payments) || !rec.payments.length) rec.payments = rec.payoutStage === 'PAID' ? [{ date: rec.datePaid || '', amount: Number(found.netPayableTotal) || 0, voucher: rec.paymentVoucherRef || '' }] : [];
+        const gone = rec.payments.splice(idx, 1)[0];
+        const total = m5PaidSoFar(rec); const due = Number(found.netPayableTotal) || 0;
+        if (total < due - 0.5) { if (rec.payoutStage === 'PAID') rec.payoutStage = 'CERTIFIED_LOCKED'; rec.datePaid = ''; rec.paymentVoucherRef = ''; }
+        appendImmutableAuditEntry(project, { projectSection: `Claims & IPC • ${found.ipcNumber}`, fieldChanged: 'Payment Removed', oldValue: gone ? `${formatJMD(gone.amount)} on ${gone.date || '—'}` : '', newValue: `Paid to date ${formatJMD(total)} of ${formatJMD(due)}`, reasonNote: 'A recorded payment was removed (correction).' });
+        persistState();
+      }
       function renderModule2ClaimsTab(project) {
         const ipc = computeModule2Certificate(project);
         const claim = project.activeClaim;
@@ -12439,6 +12504,8 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
               </div>
             </div>
           `;
+        } else if (state.module2SubTab === 'payments') {
+          mainContentHtml = renderM2PaymentsPanel(project);
         } else if (state.module2SubTab === 'mobilization_tracker') {
           mainContentHtml = `
             <div class="prom-card p-4 flex flex-col gap-4">
@@ -13106,6 +13173,13 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                 }">
                   4. 6-Sheet IPC Generator & Email Workflow
                 </button>
+                <button type="button" data-m2-subtab="payments" class="px-3 py-1.5 rounded-lg text-xs font-black uppercase cursor-pointer ${
+                  state.module2SubTab === 'payments'
+                    ? 'bg-emerald-500 text-slate-950'
+                    : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
+                }">
+                  5. 💳 Payments Received
+                </button>
               </div>
             </div>
 
@@ -13425,9 +13499,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                                 }
                                 ${
                                   !isPaid
-                                    ? `<button type="button" data-m5-open-paid-modal="${cert.id}" data-m5-proj-id="${cert.projectId}" class="px-2.5 py-1 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-black uppercase cursor-pointer">
-                                        ✓ Record Paid
-                                      </button>`
+                                    ? `<button type="button" data-m5-goto-pay="${cert.projectId}" class="px-2.5 py-1 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[10px] font-black uppercase cursor-pointer" title="Payments are recorded on the Claims & IPC tab">💳 Payments in Claims &amp; IPC →</button>`
                                     : ''
                                 }
                               </div>
@@ -15939,7 +16011,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-i';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-j';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -17922,6 +17994,9 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           });
         });
 
+        document.querySelectorAll('[data-m5-goto-pay]').forEach((b) => b.addEventListener('click', () => {
+          state.activeProjectId = b.getAttribute('data-m5-goto-pay'); state.activeTab = 'module2_claims'; state.module2SubTab = 'payments'; renderApp();
+        }));
         // Record Paid Voucher Modal
         document.querySelectorAll('[data-m5-open-paid-modal]').forEach((btn) => {
           btn.addEventListener('click', () => {
@@ -18657,6 +18732,15 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       }
 
       function bindModule2Events() {
+        document.querySelectorAll('[data-m2pay-form]').forEach((f) => f.addEventListener('submit', (e) => {
+          e.preventDefault(); const project = getCurrentProject(); if (!project) return;
+          const amt = Math.round((Number(f.elements.amt.value) || 0) * 100) / 100; if (!(amt > 0)) { notify('Enter the amount that was paid.'); return; }
+          if (m2RecordPayment(project, f.getAttribute('data-m2pay-form'), amt, f.elements.date.value, f.elements.ref.value.trim())) renderApp();
+        }));
+        document.querySelectorAll('[data-m2pay-del]').forEach((b) => b.addEventListener('click', () => {
+          const [cid, i] = b.getAttribute('data-m2pay-del').split('|'); const project = getCurrentProject(); if (!project) return;
+          if (!window.confirm('Remove this payment?')) return; m2RemovePayment(project, cid, Number(i)); renderApp();
+        }));
         document.querySelectorAll('[data-m2-subtab]').forEach((btn) => {
           btn.addEventListener('click', () => {
             state.module2SubTab = btn.getAttribute('data-m2-subtab');
