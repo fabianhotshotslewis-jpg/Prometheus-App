@@ -7206,7 +7206,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       const ptR = (n) => Math.round(n * 100) / 100;
       function ptNew() { return { contractValue: '', status: '', reviewed: '', voValue: '', voDate: '', claims: [], proj: {} }; }
       function ptNum(v) { if (v === '' || v == null) return null; const n = Number(String(v).replace(/[^0-9.\-]/g, '')); return isFinite(n) ? n : null; }
-      function ptM(n) { if (n == null || !isFinite(n)) return '—'; const a = Math.abs(n); const frac = Math.abs(a - Math.round(a)) > 0.004; return (n < 0 ? '-' : '') + '$' + a.toLocaleString('en-US', { minimumFractionDigits: frac ? 2 : 0, maximumFractionDigits: 2 }); }
+      function ptM(n) { if (n == null || !isFinite(n)) return '—'; const a = Math.abs(n); const frac = Math.abs(a - Math.round(a)) > 0.004; return (n < 0 ? '-' : '') + 'J$' + a.toLocaleString('en-US', { minimumFractionDigits: frac ? 2 : 0, maximumFractionDigits: 2 }); }
       const ptIn = (n) => (n == null || n === '' || !isFinite(Number(n)) ? '' : ptM(Number(n)));
       function ptNorm(s) { return String(s || '').toUpperCase().replace(/&/g, ' AND ').replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim(); }
       function ptIsoOk(s) { return /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !isNaN(Date.parse(s)); }
@@ -7479,7 +7479,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           const last = B.length; const r = B.length + 1; brs.push(r); const row = [g.name + ' — SUBTOTAL', '']; for (let k = 2; k < mc + months.length + 2; k++) row.push({ f: `SUM(${col(k)}${first}:${col(k)}${last})`, v: 0 }); row.push({ f: `E${r}-${col(mc + months.length)}${r}`, v: 0 }); B.push(row); B.push([]);
         });
         const r = B.length + 1; const row = ['PORTFOLIO TOTAL', '']; for (let k = 2; k < mc + months.length + 2; k++) row.push({ f: 'SUM(' + brs.map((x) => col(k) + x).join(',') + ')', v: 0 }); row.push({ f: `E${r}-${col(mc + months.length)}${r}`, v: 0 }); B.push(row);
-        const MONEY = '"$"#,##0.00'; const mk = (aoa, fmt) => { const ws = {}; let maxc = 0; aoa.forEach((rr, ri) => rr.forEach((cell, ci) => { if (cell === '' || cell == null) return; maxc = Math.max(maxc, ci); const ref = col(ci) + (ri + 1); const num = (cell && typeof cell === 'object') || typeof cell === 'number'; ws[ref] = (cell && typeof cell === 'object') ? { t: 'n', f: cell.f, v: typeof cell.v === 'number' ? cell.v : 0 } : (typeof cell === 'number' ? { t: 'n', v: cell } : { t: 's', v: String(cell) }); if (num && fmt && ri > 0) { const z = fmt(ci); if (z) ws[ref].z = z; } })); ws['!ref'] = 'A1:' + col(maxc) + aoa.length; ws['!cols'] = [{ wch: 34 }, { wch: 30 }]; return ws; };
+        const MONEY = '"J$"#,##0.00'; const mk = (aoa, fmt) => { const ws = {}; let maxc = 0; aoa.forEach((rr, ri) => rr.forEach((cell, ci) => { if (cell === '' || cell == null) return; maxc = Math.max(maxc, ci); const ref = col(ci) + (ri + 1); const num = (cell && typeof cell === 'object') || typeof cell === 'number'; ws[ref] = (cell && typeof cell === 'object') ? { t: 'n', f: cell.f, v: typeof cell.v === 'number' ? cell.v : 0 } : (typeof cell === 'number' ? { t: 'n', v: cell } : { t: 's', v: String(cell) }); if (num && fmt && ri > 0) { const z = fmt(ci); if (z) ws[ref].z = z; } })); ws['!ref'] = 'A1:' + col(maxc) + aoa.length; ws['!cols'] = [{ wch: 34 }, { wch: 30 }]; return ws; };
         const wb = XLSX.utils.book_new(); wb.Workbook = { CalcPr: { fullCalcOnLoad: true } }; XLSX.utils.book_append_sheet(wb, mk(A, (ci) => (ci === tot0 + 3 ? '0.0%' : (ci === 2 || ci === 5 || (ci >= cs && ci < tot0 && (ci - cs) % 4 !== 0 && (ci - cs) % 4 !== 3) || (ci >= tot0 && ci < tot0 + 3)) ? MONEY : null)), 'Payment Tracker'); XLSX.utils.book_append_sheet(wb, mk(B, (ci) => (ci >= 2 ? MONEY : null)), 'Monthly Cashflow'); return wb;
       }
       function bindPaymentTracker() {
@@ -15842,7 +15842,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 8-Dec-b';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 8-Dec-c';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
