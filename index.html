@@ -16266,7 +16266,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-p';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-q';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -19132,6 +19132,14 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           const mode = project.activeClaim.ingestionMode || 'MODE_A';
           const res = await ingestContractorClaimFile(file, project, mode);
           e.target.value = '';
+          try {
+            const mNo = String(file.name || '').match(/claim[\s_.\-]*(?:no|number|nr|#)?[\s_.\-]*(\d{1,3})(?!\d)/i) || String(file.name || '').match(/(?:ipc|cert(?:ificate)?|valuation)[\s_.\-]*(?:no|number|#)?[\s_.\-]*(\d{1,3})(?!\d)/i);
+            if (mNo && !res.suspectWrongProject) {
+              const cn = 'IPC-' + String(parseInt(mNo[1], 10)).padStart(3, '0');
+              if ((project.certifiedCertificates || []).some((c) => c.ipcNumber === cn)) notify('⚠️ The file says Claim No.' + parseInt(mNo[1], 10) + ' but ' + cn + ' is already saved in the history, so the open claim keeps the number ' + project.activeClaim.claimNumber + '.');
+              else { project.activeClaim.claimNumber = cn; project.activeClaim.periodLabel = 'Contractor Claim No.' + parseInt(mNo[1], 10); }
+            }
+          } catch (err) { /* keep the automatic number */ }
           persistState();
           const usedMode = (res.autoMode && res.autoMode.to) || project.activeClaim.ingestionMode || mode;
           const notes = [];
