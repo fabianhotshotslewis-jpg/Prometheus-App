@@ -5456,6 +5456,12 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           }
         }
 
+        // An item whose quantity and amount are both an explicit 0 is a nil-quantity line, not a 1-item line
+        try {
+          const qRaw = qtyCol >= 0 ? String(cells[qtyCol] ?? '').trim() : ''; const aRaw = amountCol >= 0 ? String(cells[amountCol] ?? '').trim() : '';
+          if (qRaw !== '' && aRaw !== '' && parseNumericToken(qRaw) === 0 && parseNumericToken(aRaw) === 0) return null;
+        } catch (e0) { /* keep the item */ }
+
         return {
           id: `bq-${Date.now()}-${indexHint}`,
           billSection: activeMajorHeading,
@@ -6199,12 +6205,39 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
 
         // Clean internal parser flags before returning
         extracted = extracted.map(({ _hasExplicitQtyOrRate, _hasExplicitUnit, ...cleanItem }) => cleanItem);
+        const reconcileNotes = [];
+        try {
+          const normL = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+          const gsSheetR = sheets.find((sh) => /general\s*summary/i.test(sh.name));
+          if (gsSheetR) {
+            const gsRowsR = gsSheetR.rows.map((r) => ({ label: normL(r.filter((c) => c && isNaN(parseNumericToken(c))).join(' ')), amt: r.map((c) => parseNumericToken(c)).filter((v) => !isNaN(v) && v > 1000).pop() })).filter((x) => x.label && x.amt);
+            [...new Set(extracted.map((i) => i.billSection))].forEach((sec) => {
+              const key = normL(sec); if (!key || key.length < 4) return;
+              const g = gsRowsR.find((x) => x.label.includes(key) && x.label.length < 120); if (!g) return;
+              const sum = extracted.filter((i) => i.billSection === sec && !i.isOmitted).reduce((a, i) => a + (Number(i.amount) || 0), 0);
+              const diff = g.amt - sum;
+              if (diff > 1) {
+                const sh = sheets.find((x) => normL(x.name) === key);
+                const hit = sh && sh.rows.find((r) => /provisional\s+sum/i.test(r.join(' ')) && r.some((c) => Math.abs(parseNumericToken(c) - diff) < 1));
+                if (hit) {
+                  const desc = hit.filter((c) => c && isNaN(parseNumericToken(c))).join(' ').trim();
+                  const pc = classifyBqCategory(sec, desc, '', 'Sum');
+                  extracted.push({ id: `bq-${Date.now()}-ps${extracted.length}`, billSection: sec, subHeading: '', itemCode: 'PS', description: desc, unit: 'Sum', contractQty: 1, rate: Math.round(diff * 100) / 100, amount: Math.round(diff * 100) / 100, poolCategory: pc, poolType: getPoolGroup(pc), pmVerifiedPct: 0, isOmitted: false });
+                  reconcileNotes.push(sec + ': recovered a provisional sum of ' + Math.round(diff).toLocaleString() + ' that sat on the summary page.');
+                } else reconcileNotes.push(sec + ': the items add up to ' + Math.round(sum).toLocaleString() + ' but the General Summary says ' + Math.round(g.amt).toLocaleString() + '.');
+              } else if (diff < -1) reconcileNotes.push(sec + ': the items add up to ' + Math.round(sum).toLocaleString() + ' which is ' + Math.round(-diff).toLocaleString() + ' MORE than the General Summary (' + Math.round(g.amt).toLocaleString() + '). Check the source BQ for a page left out of its summary.');
+            });
+          }
+        } catch (e1) { /* reconciliation is advisory */ }
+        // A bare "Sub Total" / "Total" / "Grand Total" row from the summary sheet is a total, never a priced item
+        extracted = extracted.filter((it) => !/^\s*(sub[\s-]*total|grand\s+total|total)\s*:?\s*$/i.test(String(it.billSection || '')) && !/^\s*(sub[\s-]*total|grand\s+total|total)\s*:?\s*$/i.test(String(it.description || '')));
 
         return {
           items: extracted,
           generalSummaryBenchmark,
           generalSummaryContractSum,
-          skippedRollupRows
+          skippedRollupRows,
+          reconcileNotes
         };
       }
 
@@ -6218,6 +6251,8 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             const buffer = await file.arrayBuffer();
             const workbook = XLSX.read(buffer, { type: 'array' });
             workbook.SheetNames.forEach((sheetName) => {
+              // Take-off / dimension sheets and numbered duplicate copies are working sheets, not priced bills
+              if (/\bdim(ension)?s?\b.*\bsheets?\b|\btake[\s-]*off\b|\(\d+\)\s*$|\bcopy\b/i.test(sheetName)) return;
               const sheet = workbook.Sheets[sheetName];
               const rawRows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
               const rows = rawRows
@@ -9088,7 +9123,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         return out;
       }
       async function voLinesFromFile(file) {
-        const parsed = await parseBqFile(file);
+        const parsed = await parseBqFile(file); try { if (parsed && parsed.reconcileNotes && parsed.reconcileNotes.length) { state.bqReconcileNotes = parsed.reconcileNotes.slice(); setTimeout(() => notify('📋 BQ check: ' + parsed.reconcileNotes.join(' ')), 300); } } catch (eN) { /* advisory */ }
         const rows = (parsed.items || []).filter((i) => i.poolCategory !== 'CONTINGENCY');
         let direct = voParseClaimLike(parsed.rawSheets);
         // A claim-style sheet carries a %Claim column: the contractor is only claiming against the lines that have a percentage,
@@ -16336,7 +16371,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-w';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-x';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -17220,7 +17255,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           const file = e.target.files?.[0];
           if (!file) return;
           e.target.value = '';
-          const parsed = await parseBqFile(file);
+          const parsed = await parseBqFile(file); try { if (parsed && parsed.reconcileNotes && parsed.reconcileNotes.length) { state.bqReconcileNotes = parsed.reconcileNotes.slice(); setTimeout(() => notify('📋 BQ check: ' + parsed.reconcileNotes.join(' ')), 300); } } catch (eN) { /* advisory */ }
           const rows = (parsed && parsed.items) || [];
           const project = getCurrentProject();
           const keyOf = (i) => `${String(i.itemCode || '').trim().toUpperCase()}|${String(i.description || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 40)}|${Math.round(Number(i.amount) || 0)}`;
@@ -17283,7 +17318,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         bindFileOnce('bqImportFileInput', async (e) => {
           const file = e.target.files?.[0];
           if (!file) return;
-          const parsed = await parseBqFile(file);
+          const parsed = await parseBqFile(file); try { if (parsed && parsed.reconcileNotes && parsed.reconcileNotes.length) { state.bqReconcileNotes = parsed.reconcileNotes.slice(); setTimeout(() => notify('📋 BQ check: ' + parsed.reconcileNotes.join(' ')), 300); } } catch (eN) { /* advisory */ }
           const parsedRows = parsed.items || [];
           e.target.value = '';
           if (parsedRows.length === 0) {
@@ -17340,7 +17375,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         bindFileOnce('bqRevisionFileInput', async (e) => {
           const file = e.target.files?.[0];
           if (!file) return;
-          const parsed = await parseBqFile(file);
+          const parsed = await parseBqFile(file); try { if (parsed && parsed.reconcileNotes && parsed.reconcileNotes.length) { state.bqReconcileNotes = parsed.reconcileNotes.slice(); setTimeout(() => notify('📋 BQ check: ' + parsed.reconcileNotes.join(' ')), 300); } } catch (eN) { /* advisory */ }
           const revRows = parsed.items || [];
           e.target.value = '';
           if (revRows.length === 0) {
