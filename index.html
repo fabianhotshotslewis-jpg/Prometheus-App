@@ -2499,6 +2499,60 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
       }
 
       /**
+       * Claims printed from the QS's own valuation workbook (PDF): every bill row ends with three money columns —
+       * this period, total to date, balance — and carries the BQ amount before them, so  total to date + balance = BQ amount.
+       * That identity picks out the real rows, and the BQ amount plus the wording pairs each one with its BQ line.
+       * Returns the cumulative amount claimed per BQ line.
+       */
+      function assignToDateClaim(lines, rows) {
+        const num = (c) => {
+          const t = String(c ?? '').replace(/[$,\s]/g, '');
+          if (t === '-' || t === '') return t === '-' ? 0 : null;
+          if (/%$/.test(t)) return null;
+          return /^-?\d+(\.\d+)?$/.test(t) ? parseFloat(t) : null;
+        };
+        const words = (t) => new Set(String(t || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length >= 3));
+        const sim = (a, b) => { const A = words(a); const B = words(b); if (!A.size || !B.size) return 0; let h = 0; A.forEach((w) => { if (B.has(w)) h += 1; }); return h / Math.min(A.size, B.size); };
+        const recs = []; let ctx = []; let bill = null; let started = false; let stopped = false;
+        rows.forEach((r) => {
+          if (stopped) return;
+          const cells = (r.cells || []).map((c) => String(c ?? ''));
+          const text = cells.join(' ');
+          const bm = text.match(/^\s*BILL\s*NO\.?\s*(\d+)/i);
+          if (bm) { bill = parseInt(bm[1], 10); started = true; ctx = []; return; }
+          if (/^\s*(VARIATION\s*#?\s*\d|MATERIAL\s+ON-?SITE)/i.test(text)) { if (started) stopped = true; return; }
+          if (!started) return;
+          if (/carried to|collection|general summary|\bpage\s*\d|works amount|^\s*item\s+description|^\s*previous\s+present|\bbill\s*no/i.test(text)) { ctx = []; return; }
+          const vals = cells.map((c, i) => ({ i, v: num(c) })).filter((x) => x.v !== null);
+          const textOnly = cells.filter((c) => /[A-Za-z]{3,}/.test(c)).join(' ').trim();
+          if (vals.length < 4) { if (textOnly) ctx.push(textOnly); if (ctx.length > 4) ctx.shift(); return; }
+          const tail = vals.slice(-3); const head = vals.slice(0, -3);
+          const tot = tail[1].v; const bal = tail[2].v;
+          const A = head.slice().reverse().find((x) => x.v > 0 && Math.abs(x.v - (tot + bal)) < 1.5);
+          if (!A) { if (textOnly) ctx.push(textOnly); if (ctx.length > 4) ctx.shift(); return; }
+          const qtys = head.filter((x) => x.i > A.i).map((x) => x.v);
+          const dsc = (ctx.slice(-3).join(' ') + ' ' + textOnly).trim();
+          if (!dsc) { ctx = []; return; }
+          recs.push({ bill, A: A.v, tot: Math.max(0, tot), qtys, desc: dsc });
+          ctx = [];
+        });
+        const map = new Map(); const unmatched = []; const used = new Set(); let lastIdx = -1;
+        recs.forEach((rec) => {
+          const cands = lines.map((l, idx) => ({ l, idx })).filter((c) => !used.has(c.l.bqItemId) && Math.abs((Number(c.l.contractAmount) || 0) - rec.A) < 1.5);
+          const scored = cands.map((c) => {
+            const lb = String(c.l.billSection || '').match(/bill\s*no\.?\s*(\d+)/i);
+            const billOk = rec.bill == null || !lb || parseInt(lb[1], 10) === rec.bill;
+            return { ...c, billOk, sim: sim(c.l.description, rec.desc) };
+          }).filter((c) => c.billOk);
+          if (!scored.length) { unmatched.push(rec); return; }
+          scored.sort((a, b) => (b.sim - a.sim) || ((a.idx > lastIdx ? 0 : 1) - (b.idx > lastIdx ? 0 : 1)) || (a.idx - b.idx));
+          const best = scored[0]; used.add(best.l.bqItemId); lastIdx = best.idx;
+          map.set(best.l.bqItemId, rec);
+        });
+        return { map, unmatched, rowCount: recs.length };
+      }
+
+      /**
        * Invoice-style claims (typically scanned PDFs): each row is "description | qty | unit | rate | amount" with no
        * previous / present columns and often no item numbers. Rows are matched to BQ lines by wording (tolerant of OCR
        * damage) and the amount claimed is turned into a percentage of that BQ line's value.
@@ -2681,8 +2735,10 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             mode = 'MODE_B';
           }
         }
+        const toDateTry = (ext === 'pdf' && !rows.some((r) => r.cm)) ? assignToDateClaim(project.activeClaim.lines, rows) : null;
+        const toDateAssign = toDateTry && toDateTry.map.size >= 8 && toDateTry.map.size >= toDateTry.unmatched.length ? toDateTry : null;
         const sheetWritesPercents =
-          !rows.some((r) => r.cm) && rows.filter((r) => r.cells.some((c) => /^\d+(\.\d+)?%$/.test(c))).length >= 8;
+          !toDateAssign && !rows.some((r) => r.cm) && rows.filter((r) => r.cells.some((c) => /^\d+(\.\d+)?%$/.test(c))).length >= 8;
         const claim = project.activeClaim;
         claim.ingestionMode = mode;
         claim.sourceFileName = file.name;
@@ -2705,10 +2761,24 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         const structuredAssign = rows.some((r) => r.cm) ? assignClaimRowsToLines(claim.lines, rows) : null;
 
         const pctAssign = sheetWritesPercents ? assignPercentClaim(claim.lines, rows) : null;
-        const amtTry = (ext === 'pdf' && !pctAssign && !rows.some((r) => r.cm)) ? assignAmountClaim(claim.lines, rows) : null;
+        const amtTry = (ext === 'pdf' && !pctAssign && !toDateAssign && !rows.some((r) => r.cm)) ? assignAmountClaim(claim.lines, rows) : null;
         const amtAssign = amtTry && amtTry.map.size >= 3 ? amtTry : null;
 
         claim.lines.forEach((line) => {
+          if (toDateAssign) {
+            const hit = toDateAssign.map.get(line.bqItemId);
+            if (hit) {
+              const val = Number(line.contractAmount) || hit.A;
+              const pct = Math.max(0, Math.min(100, Math.round((hit.tot / val) * 10000) / 100));
+              matchedCount += 1;
+              line.claimedPct = pct;
+              line.totalClaimedQty = Math.round(((line.contractQty * pct) / 100) * 1000) / 1000;
+              line.presentQty = Math.max(0, Math.round((line.totalClaimedQty - (Number(line.prevCertifiedQty) || 0)) * 1000) / 1000);
+              line.claimedRate = line.contractRate;
+              line.claimRef = 'claim file (to date)';
+            }
+            return;
+          }
           if (amtAssign) {
             const hit = amtAssign.map.get(line.bqItemId);
             if (hit) {
@@ -2919,6 +2989,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           }
         });
 
+        if (toDateAssign) toDateAssign.unmatched.forEach((u) => unmatchedLines.push(`claim row "${String(u.desc).slice(0, 40)}" (${Math.round(u.A).toLocaleString()}) matches no BQ line`));
         if (amtAssign) amtAssign.unmatched.forEach((u) => unmatchedLines.push(`claim row "${String(u.desc).trim().slice(0, 40)}" (${Math.round(u.amt).toLocaleString()}) matches no BQ line`));
         if (pctAssign) pctAssign.unmatched.forEach((u) => unmatchedLines.push(`claim row ${String(u.desc).trim().slice(0, 40)} (${u.pct}% of ${Math.round(u.amount).toLocaleString()}) matches no BQ line`));
         // Nothing above 100% can come from a sensible reading: leave those lines unclaimed and say so
@@ -16169,7 +16240,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-l';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-m';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
