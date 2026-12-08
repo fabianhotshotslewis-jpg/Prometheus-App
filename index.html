@@ -13209,6 +13209,19 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
               </div>
 
               ${(() => {
+                const cs = (project.certifiedCertificates || []).slice().sort((x, y) => String(x.valuationDate || '').localeCompare(String(y.valuationDate || '')));
+                const priorG = cs.reduce((m, c) => Math.max(m, Number(c.grossCertified) || 0), 0);
+                const savedCur = cs.some((c) => c.ipcNumber === claim.claimNumber);
+                const row = (no, date, file, cl, claimedCum, cert, gross, net, status, cur) => `<tr class="border-t border-slate-700/60 ${cur ? 'font-bold' : ''}"><td class="py-1.5 px-2 font-mono-num text-cyan-300">${escapeHTML(no)}${cur ? ' ◀ open' : ''}</td><td class="px-2">${escapeHTML(String(date || '').slice(0, 10))}</td><td class="px-2 max-w-[14rem] truncate" title="${escapeHTML(file || '')}">${escapeHTML(file || '—')}</td><td class="px-2 text-right">${cl != null ? formatJMD(cl) : '—'}</td><td class="px-2 text-right">${claimedCum != null ? formatJMD(claimedCum) : '—'}</td><td class="px-2 text-right">${formatJMD(cert)}</td><td class="px-2 text-right">${formatJMD(gross)}</td><td class="px-2 text-right">${formatJMD(net)}</td><td class="px-2">${escapeHTML(status)}</td></tr>`;
+                const rowsS = cs.map((c) => row(c.ipcNumber, c.valuationDate, c.sourceFileName || (c.manual ? 'back-dated entry' : ''), c.claimedPeriod, c.claimedCum, c.grossThisPeriod, c.grossCertified, c.netPayableTotal, 'Saved · ' + (c.payoutStage === 'PAID' ? 'PAID' : 'unpaid/part'), false)).join('');
+                const curRow = savedCur ? '' : row(claim.claimNumber, claim.valuationDate, claim.sourceFileName, ipc.totalContractorClaimedPres, ipc.totalContractorClaimedCum, Math.max(0, (Number(ipc.grossCertifiedToDate) || 0) - priorG), ipc.grossCertifiedToDate, ipc.netPayableToContractor, claim.status === 'ADMIN_APPROVED_LOCKED' ? 'Approved, not yet saved' : (claim.sourceFileName ? 'Draft — not approved' : 'Empty'), true);
+                return `<div class="prom-subcard p-3 flex flex-col gap-2">
+                  <div class="text-sm font-black text-cyan-300">All claims on this project at a glance</div>
+                  <div class="text-[11px] text-slate-300">Contractor claim files are <b>to-date</b> valuations, so a new upload replaces the open claim's figures. A claim is only kept as its own record once it is <b>approved &amp; locked</b> and saved to history. Two uploads without approving in between leave just the second one.</div>
+                  <div class="overflow-x-auto"><table class="w-full text-[11px] text-slate-200"><thead><tr class="text-left text-slate-400 uppercase text-[10px]"><th class="px-2 py-1">Claim</th><th class="px-2">Date</th><th class="px-2">File</th><th class="px-2 text-right">Claimed this claim</th><th class="px-2 text-right">Claimed to date</th><th class="px-2 text-right">Certified this claim</th><th class="px-2 text-right">Certified to date</th><th class="px-2 text-right">Net payable</th><th class="px-2">Status</th></tr></thead><tbody>${rowsS}${curRow}</tbody></table></div>
+                </div>`;
+              })()}
+              ${(() => {
                 const certsB = (project.certifiedCertificates || []).slice().sort((x, y) => String(x.valuationDate || '').localeCompare(String(y.valuationDate || '')));
                 const prevTxt = certsB.length ? certsB.map((c) => escapeHTML(c.ipcNumber)).join(', ') : 'none yet';
                 const onlyThis = !!state.m2ThisClaimOnly;
@@ -16253,7 +16266,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-o';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-p';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -19112,6 +19125,9 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             if (!window.confirm(project.activeClaim.claimNumber + ' is approved & locked. Save it to the claim history and read this file as the next claim?')) { e.target.value = ''; return; }
             const closed = m2CloseActiveClaim(project);
             if (closed) notify('📚 ' + closed.ipcNumber + ' saved to history — reading this file as ' + project.activeClaim.claimNumber);
+          }
+          if (project.activeClaim.status !== 'ADMIN_APPROVED_LOCKED' && project.activeClaim.sourceFileName && project.activeClaim.sourceFileName !== file.name) {
+            if (!window.confirm(project.activeClaim.claimNumber + ' already holds figures from "' + project.activeClaim.sourceFileName + '" and is not approved yet.\n\nUploading "' + file.name + '" will REPLACE those figures (it will not become a second claim).\n\nTo keep the first as its own claim: Cancel, approve & lock it, then upload this file.\n\nReplace now?')) { e.target.value = ''; return; }
           }
           const mode = project.activeClaim.ingestionMode || 'MODE_A';
           const res = await ingestContractorClaimFile(file, project, mode);
