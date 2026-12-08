@@ -7285,8 +7285,10 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       }
       function ptSyncClaims(t, auto) {
         t.claims.forEach((r, i) => { if (r.ai == null && !r.locked) r.ai = i; });
+        const hid = t.hiddenAi || [];
         auto.forEach((a, i) => {
           const r = t.claims.find((x) => x.ai === i);
+          if (!r && hid.includes(i)) return;
           if (!r) {
             const twin = t.claims.find((x) => x.ai == null && x.date && x.date === a.date && ((ptNum(x.certified) != null && a.certified != null && Math.abs(ptNum(x.certified) - a.certified) < 1) || (ptNum(x.claimed) != null && a.claimed != null && Math.abs(ptNum(x.claimed) - a.claimed) < 1)));
             if (twin) { twin.ai = i; twin.locked = true; } else t.claims.push({ ai: i, date: a.date, claimed: a.claimed, certified: a.certified, status: a.status, locked: false });
@@ -7565,7 +7567,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           if (act === 'open') { state.ptOpen[rest.join('|')] = true; renderApp(); return; }
           if (act === 'addcontract') { (state.payExtra = state.payExtra || []).push(Object.assign(ptNew(), { id: 'px-' + Date.now(), school: '', contractor: '' })); persistState(); renderApp(); return; }
           if (act === 'addclaim') { const f = find(key); if (!f) return; f.t.claims.push({ date: '', claimed: null, certified: null, status: '', locked: true }); state.ptOpen[key] = true; persistState(); renderApp(); return; }
-          if (act === 'delclaim') { const f = find(key); if (!f) return; const rw = f.t.claims[Number(idx)]; if (f.p && rw && rw.ai != null) { state.ptNote = 'That claim comes from the Claims & IPC module in PROMETHEUS, so it cannot be deleted here. Type over its values to keep your own figures.'; renderApp(); return; } if (!window.confirm('Delete claim ' + (Number(idx) + 1) + '?')) return; f.t.claims.splice(Number(idx), 1); persistState(); renderApp(); return; }
+          if (act === 'delclaim') { const f = find(key); if (!f) return; const rw = f.t.claims[Number(idx)]; if (!rw) return; if (!window.confirm('Delete claim ' + (Number(idx) + 1) + '?')) return; const undo = { extra: JSON.stringify(state.payExtra || []), proj: {} }; (state.projects || []).forEach((p) => { if (p.payTracker) undo.proj[p.id] = JSON.stringify(p.payTracker); }); if (f.p && rw.ai != null) { f.t.hiddenAi = (f.t.hiddenAi || []).concat([rw.ai]); } f.t.claims.splice(Number(idx), 1); state.ptUndo = undo; state.ptNote = 'Claim deleted from the Payment Tracker' + (f.p && rw.ai != null ? ' (the certificate itself is untouched in Claims & IPC).' : '.'); persistState(); renderApp(); return; }
           if (act === 'unlock') { const f = find(key); if (f && f.t.claims[Number(idx)]) { f.t.claims[Number(idx)].locked = false; persistState(); renderApp(); } return; }
           if (act === 'delextra') { if (!window.confirm('Remove this contract from the tracker?')) return; const [, id] = key.split('|'); state.payExtra = (state.payExtra || []).filter((x) => x.id !== id); persistState(); renderApp(); return; }
           if (act === 'import') { document.getElementById('ptFile')?.click(); return; }
@@ -15915,7 +15917,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-f';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-g';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
