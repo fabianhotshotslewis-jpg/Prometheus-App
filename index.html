@@ -2690,6 +2690,10 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           const cn = text.match(/claim\s*no\.?\s*(\d{1,3})\b/i); if (cn && out.claimNo == null) out.claimNo = parseInt(cn[1], 10);
           defs.forEach(([k, re]) => { if (out[k] == null && re.test(text)) { const v = amt(text); if (v != null) { out[k] = v; hits += 1; } } });
         });
+        const allAmts = (txt) => (String(txt).replace(/\$/g, ' ').match(/-?\s?\d[\d, ]*\.\d{2}\b/g) || []).map((x) => parseFloat(x.replace(/[\s,]/g, '')));
+        const carried = rows.map((r) => (r.cells || []).join(' ').replace(/\s+/g, ' ')).filter((t) => /carried\s+to\s+cover\s+sheet/i.test(t)).map(allAmts);
+        const wRow = carried.find((v) => v.length >= 4); if (wRow) out.worksThisPeriod = wRow[1];
+        const vRow = carried.find((v) => v.length >= 3 && v !== wRow); if (vRow) out.variationsThisPeriod = vRow.length >= 4 ? vRow[1] : vRow[0] === vRow[0] && vRow.length === 3 ? vRow[1] : null;
         return hits >= 4 && out.amountDue != null ? out : null;
       }
       async function ingestContractorClaimFile(file, project, mode) {
@@ -13404,6 +13408,12 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
               const ln = (l, v, cls) => v == null ? '' : `<div class="flex justify-between gap-3 text-[11px]"><span class="text-slate-300">${l}</span><span class="font-mono-num ${cls || 'text-white'}">${formatJMD(v)}</span></div>`;
               const diff = cv.amountDue != null ? (Number(ipc.netPayableToContractor) || 0) - cv.amountDue : null;
               return `<div class="prom-card p-3.5 border-l-4 border-l-cyan-400 flex flex-col gap-1.5">
+                <div class="rounded-lg bg-emerald-500/10 border border-emerald-400/40 p-2.5">
+                  <div class="text-[10px] font-bold uppercase text-emerald-300">What THIS claim is asking you to pay now</div>
+                  <div class="text-lg font-mono-num font-black text-white">${formatJMD(cv.amountDue)}</div>
+                  <div class="text-[11px] text-slate-300">${cv.worksThisPeriod != null ? 'Work done in this period: works ' + formatJMD(cv.worksThisPeriod) + (cv.variationsThisPeriod != null ? ' + variations ' + formatJMD(cv.variationsThisPeriod) : '') + '. ' : ''}After retention, mobilization, the levy and what was already certified, the amount due is the figure above.</div>
+                  <div class="text-[11px] text-slate-400 mt-1">The bigger figures (${formatJMD(claimedToDate)} and the BQ total in the cards) are <b>running totals since the start of the job</b>. Contractor claim files are cumulative, and ${formatJMD(cv.previouslyCertified)} of it was already certified on earlier claims.</div>
+                </div>
                 <div class="text-xs font-black uppercase text-cyan-300">The contractor's own cover sheet — ${cv.claimNo != null ? 'Claim No.' + cv.claimNo : escapeHTML(claim.claimNumber)} (as stated in the file)</div>
                 ${ln('Gross value of works completed (BQ bills)', cv.grossWorks)}${ln('Variations add / omit', cv.variations)}${ln('Materials on / off site', cv.materials)}
                 <div class="border-t border-slate-700/60 pt-1">${ln('<b>Total claimed to date (works + variations + materials)</b>', claimedToDate, 'text-amber-300 font-black')}</div>
@@ -16323,7 +16333,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-t';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-u';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
