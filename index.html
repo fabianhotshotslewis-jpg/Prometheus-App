@@ -338,6 +338,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             const revivedCount = data.data.projects.length - pulledProjects.length;
             state.deletedProjectIds = mergedDeleted;
             if (Array.isArray(data.data.refLibrary)) { const have = new Set((state.refLibrary || []).map((r) => r.id)); state.refLibrary = (state.refLibrary || []).concat(data.data.refLibrary.filter((r) => !have.has(r.id))); }
+            if (Array.isArray(data.data.payExtra)) { const haveX = new Set((state.payExtra || []).map((r) => r.id)); state.payExtra = (state.payExtra || []).concat(data.data.payExtra.filter((r) => !haveX.has(r.id))); }
             state.projects = pulledProjects;
             state.activeProjectId = state.projects.some((p) => p.id === data.data.activeProjectId)
               ? data.data.activeProjectId
@@ -379,7 +380,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             }
             const { error } = await __sb.from('prometheus_workspaces').upsert({
               code,
-              data: { projects: state.projects, activeProjectId: state.activeProjectId, deletedProjectIds: state.deletedProjectIds, refLibrary: state.refLibrary || [] },
+              data: { projects: state.projects, activeProjectId: state.activeProjectId, deletedProjectIds: state.deletedProjectIds, refLibrary: state.refLibrary || [], payExtra: state.payExtra || [] },
               updated_at: new Date().toISOString()
             });
             if (error) throw error;
@@ -1337,6 +1338,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         m5VoucherModal: null,
         lastMonthlyReportMonth: savedSnapshot?.lastMonthlyReportMonth || null,
         refLibrary: Array.isArray(savedSnapshot?.refLibrary) ? savedSnapshot.refLibrary : [],
+        payExtra: Array.isArray(savedSnapshot?.payExtra) ? savedSnapshot.payExtra : [],
         monthlyPortfolioReportArchive: Array.isArray(savedSnapshot?.monthlyPortfolioReportArchive)
           ? savedSnapshot.monthlyPortfolioReportArchive
           : [],
@@ -4381,7 +4383,8 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               deletedProjectIds: state.deletedProjectIds,
               lastMonthlyReportMonth: state.lastMonthlyReportMonth,
               monthlyPortfolioReportArchive: state.monthlyPortfolioReportArchive,
-              refLibrary: state.refLibrary || []
+              refLibrary: state.refLibrary || [],
+              payExtra: state.payExtra || []
             })
           );
         } catch (err) {
@@ -6782,7 +6785,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         const remainingSeconds = unlocked
           ? Math.max(0, Math.ceil((state.security.adminUnlockedUntil - Date.now()) / 1000))
           : 0;
-        const onPortfolio = state.activeTab === 'home';
+        const onPortfolio = state.activeTab === 'home' || state.activeTab === 'payment_tracker';
         const auditFindings = onPortfolio ? [] : runForensicPreAudit(project);
         const highCount = auditFindings.filter((f) => f.severity === 'HIGH').length;
 
@@ -7197,6 +7200,332 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           </div>`;
       }
 
+      // ===== PAYMENT TRACKER (portfolio-level): contracts, claims, certified payments, projection, flags =====
+      const PT_STATUSES = ['Received', 'Reviewing', 'Sent for payment', 'Certified', 'Paid', 'Rejected'];
+      const PT_COLORS = ['#10b981', '#0ea5e9', '#8b5cf6', '#f59e0b', '#f43f5e', '#14b8a6', '#eab308', '#94a3b8'];
+      const ptR = (n) => Math.round(n * 100) / 100;
+      function ptNew() { return { contractValue: '', status: '', reviewed: '', voValue: '', voDate: '', claims: [], proj: {} }; }
+      function ptNum(v) { if (v === '' || v == null) return null; const n = Number(String(v).replace(/[^0-9.\-]/g, '')); return isFinite(n) ? n : null; }
+      function ptM(n) { if (n == null || !isFinite(n)) return '—'; const a = Math.abs(n); const s = n < 0 ? '-' : ''; return a >= 1e6 ? s + 'J$' + (a / 1e6).toFixed(2) + 'M' : s + 'J$' + Math.round(a).toLocaleString(); }
+      function ptNorm(s) { return String(s || '').toUpperCase().replace(/&/g, ' AND ').replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim(); }
+      function ptIsoOk(s) { return /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !isNaN(Date.parse(s)); }
+      function ptMonths() {
+        const now = new Date(); const curKey = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+        let first = ''; (state.projects || []).map((p) => p.payTracker).concat(state.payExtra || []).forEach((t) => { Object.keys((t && t.proj) || {}).forEach((k) => { if (ptNum(t.proj[k]) && (!first || k < first)) first = k; }); });
+        const start = state.ptStart || first || curKey;
+        const n = Number(state.ptN) || 10; const [y, m] = start.split('-').map(Number); const out = [];
+        for (let i = 0; i < n; i++) { const d = new Date(y, m - 1 + i, 1); out.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0')); }
+        return out;
+      }
+      const PT_MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const ptMonLabel = (k) => PT_MN[Number(k.slice(5, 7)) - 1] + ' ' + k.slice(2, 4);
+      function ptAutoClaims(p) {
+        const out = []; let prev = 0;
+        (p.certifiedCertificates || []).forEach((c) => { const cum = Number(c.grossCertified) || 0; out.push({ date: String(c.valuationDate || c.approvedAt || '').slice(0, 10), claimed: null, certified: ptR(cum - prev), status: c.payoutStage === 'PAID' ? 'Paid' : 'Certified' }); prev = cum; });
+        const a = p.activeClaim;
+        if (a && a.claimNumber && !(p.certifiedCertificates || []).some((c) => c.ipcNumber === a.claimNumber)) {
+          try {
+            const m2 = computeModule2Certificate(p); const locked = a.status === 'ADMIN_APPROVED_LOCKED';
+            const claimedThis = Math.max(0, ptR((Number(m2.totalContractorClaimedCum) || 0) - prev));
+            out.push({ date: String(a.valuationDate || '').slice(0, 10), claimed: claimedThis || null, certified: locked ? ptR((Number(m2.grossCertifiedToDate) || 0) - prev) : null, status: locked ? (a.payoutStage === 'PAID' ? 'Paid' : 'Certified') : (claimedThis ? 'Reviewing' : 'Received') });
+          } catch (e) { /* no active claim data */ }
+        }
+        return out;
+      }
+      function ptAuto(p) {
+        let bq = null; let vo = null; let voDate = '';
+        try {
+          bq = Number(p.computed && p.computed.originalContractSum) || null;
+          const vos = (p.variationOrders || []).filter((v) => v.status === 'APPROVED_LOCKED');
+          vo = vos.length ? ptR(vos.reduce((a, v) => a + (Number(v.netAmount) || 0), 0)) : null;
+          const ds = vos.map((v) => String(v.approvedAt || v.date || v.issueDate || '').slice(0, 10)).filter(Boolean).sort(); voDate = ds.length ? ds[ds.length - 1] : '';
+        } catch (e) { /* ignore */ }
+        return { bq, vo, voDate, claims: ptAutoClaims(p) };
+      }
+      function ptSyncClaims(t, auto) {
+        auto.forEach((a, i) => {
+          const r = t.claims[i];
+          if (!r) t.claims[i] = { date: a.date, claimed: a.claimed, certified: a.certified, status: a.status, locked: false };
+          else if (!r.locked) { r.date = a.date; if (a.claimed != null) r.claimed = a.claimed; r.certified = a.certified; r.status = a.status; r.dateFix = ''; }
+        });
+        for (let i = t.claims.length - 1; i >= auto.length; i--) if (!t.claims[i].locked) t.claims.splice(i, 1);
+      }
+      function ptBuild(c) {
+        const t = c.kind === 'project' ? (c.p.payTracker || (c.p.payTracker = ptNew())) : c.x;
+        if (!Array.isArray(t.claims)) t.claims = []; if (!t.proj) t.proj = {};
+        const auto = c.kind === 'project' ? ptAuto(c.p) : { bq: null, vo: null, voDate: '', claims: [] };
+        if (c.kind === 'project') ptSyncClaims(t, auto.claims);
+        const manualVal = ptNum(t.contractValue);
+        const value = manualVal != null ? manualVal : auto.bq;
+        const voV = ptNum(t.voValue) != null ? ptNum(t.voValue) : auto.vo; const voD = t.voDate || auto.voDate || '';
+        const claims = t.claims;
+        const sum = (k) => claims.reduce((a, r) => a + (ptNum(r[k]) || 0), 0);
+        const totClaimed = ptR(sum('claimed')); const totCert = ptR(sum('certified'));
+        const o = { kind: c.kind, id: c.id, school: c.school, contractor: c.contractor, t, auto, value, valueSrc: manualVal != null ? 'typed' : (auto.bq != null ? 'BQ' : ''), voV, voD, claims, totClaimed, totCert, balance: value != null ? ptR(value - totCert) : null, pct: value ? totCert / value : null, flags: [] };
+        o.projTotal = ptR(Object.keys(t.proj).reduce((a, k) => a + (ptNum(t.proj[k]) || 0), 0));
+        ptFlags(o);
+        return o;
+      }
+      function ptFlags(o) {
+        const f = (sev, text) => o.flags.push({ sev, text });
+        const name = o.school || '(no name)';
+        if (!String(o.school || '').trim()) f('bad', 'This row has no school or project name' + (o.value ? ' but carries ' + ptM(o.value) : '') + '.');
+        if (o.value == null || o.value <= 0) f('bad', 'Contract value is missing.');
+        if (o.kind === 'project' && o.valueSrc === 'typed' && o.auto.bq && Math.abs(o.value - o.auto.bq) / o.auto.bq > 0.05) f('warn', `Contract value ${ptM(o.value)} (typed) differs from the BQ total ${ptM(o.auto.bq)}. Confirm which one is right.`);
+        if (!o.t.status && (o.value != null || o.claims.length)) f('info', 'Contract status (Yes / No / Pending) is not set.');
+        if (o.voV && !o.voD) f('warn', 'A variation value is entered without a VO date.');
+        o.claims.forEach((r, i) => {
+          const n = i + 1; const cl = ptNum(r.claimed); const ce = ptNum(r.certified);
+          if (cl != null && ce != null && ce > cl + 0.5) f('bad', `Claim ${n}: certified ${ptM(ce)} is MORE than claimed ${ptM(cl)} (over by ${ptM(ce - cl)}).`);
+          if (r.dateFix) f('warn', `Claim ${n}: the date was typed as text ("${r.dateFix}") and was converted to ${r.date}. Check it, or retype the date to clear this.`);
+          else if (r.date && !ptIsoOk(r.date)) f('warn', `Claim ${n}: the date "${r.date}" is not a real date.`);
+          else if (!r.date && (cl != null || ce != null)) f('warn', `Claim ${n}: no date entered.`);
+          if (ce == null && cl != null && ['Received', 'Reviewing', 'Sent for payment'].includes(r.status || 'Received')) {
+            const days = ptIsoOk(r.date) ? Math.floor((Date.now() - Date.parse(r.date)) / 86400000) : null;
+            f(days != null && days > 28 ? 'warn' : 'info', `Claim ${n} (${ptM(cl)}) is awaiting certification${days != null ? ' — ' + days + ' days since ' + r.date : ''}.`);
+          }
+          if (ce != null && cl == null && r.status !== 'Paid') f('info', `Claim ${n}: certified but the claimed value is blank.`);
+        });
+        if (o.value && o.totCert > o.value + 0.5) f('bad', `Certified to date ${ptM(o.totCert)} is more than the contract value ${ptM(o.value)}.`);
+        if (o.balance != null && o.projTotal > o.balance + 0.5) f('warn', `Projected payments ${ptM(o.projTotal)} are more than the balance left ${ptM(o.balance)}.`);
+        if (o.value != null && o.totClaimed > 0 && o.totCert === 0 && !o.claims.some((r) => ['Received', 'Reviewing', 'Sent for payment'].includes(r.status || 'Received'))) f('info', 'Claims are in but nothing is certified yet.');
+        o.flags.forEach((x) => { x.who = name; });
+      }
+      function ptContracts() {
+        const out = [];
+        (state.projects || []).forEach((p) => out.push(ptBuild({ kind: 'project', p, id: p.id, school: p.name, contractor: p.contractorName || '' })));
+        (state.payExtra || []).forEach((x) => { if (!Array.isArray(x.claims)) Object.assign(x, Object.assign(ptNew(), x)); out.push(ptBuild({ kind: 'extra', x, id: x.id, school: x.school || '', contractor: x.contractor || '' })); });
+        return out;
+      }
+      function ptGroups(list) {
+        const g = []; const idx = {};
+        list.forEach((c) => { const k = ptNorm(c.contractor) || '(NO CONTRACTOR)'; if (idx[k] == null) { idx[k] = g.length; g.push({ key: k, name: c.contractor || '(no contractor)', items: [] }); } g[idx[k]].items.push(c); });
+        g.forEach((x) => { const v = x.items.filter((c) => c.value != null); x.value = ptR(v.reduce((a, c) => a + c.value, 0)); x.claimed = ptR(x.items.reduce((a, c) => a + c.totClaimed, 0)); x.cert = ptR(x.items.reduce((a, c) => a + c.totCert, 0)); x.balance = ptR(x.value - v.reduce((a, c) => a + c.totCert, 0)); x.pct = x.value ? v.reduce((a, c) => a + c.totCert, 0) / x.value : null; x.projTotal = ptR(x.items.reduce((a, c) => a + c.projTotal, 0)); });
+        return g;
+      }
+      function ptMonthVal(c, k) { return ptNum(c.t.proj[k]) || 0; }
+      function ptBarsSvg(months, series, W, H) {
+        const pad = { l: 58, r: 10, t: 10, b: 28 }; const iw = W - pad.l - pad.r; const ih = H - pad.t - pad.b;
+        const tot = months.map((m, i) => series.reduce((a, s) => a + (s.vals[i] || 0), 0)); const mx0 = Math.max(...tot, 1);
+        const mag = Math.pow(10, Math.floor(Math.log10(mx0))); const mx = Math.ceil(mx0 / mag * 2) / 2 * mag;
+        const bw = iw / months.length; let g = '';
+        for (let t = 0; t <= 4; t++) { const v = mx * t / 4; const y = pad.t + ih - ih * t / 4; g += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y}" y2="${y}" stroke="#334155" stroke-width="0.5" stroke-dasharray="${t ? '3 3' : '0'}"/><text x="${pad.l - 6}" y="${y + 3}" text-anchor="end" font-size="10" fill="#94a3b8">${v >= 1e6 ? (v / 1e6).toFixed(v / 1e6 < 10 ? 1 : 0) + 'M' : Math.round(v / 1e3) + 'k'}</text>`; }
+        months.forEach((m, i) => {
+          let y = pad.t + ih; const x = pad.l + bw * i + bw * 0.14; const w = bw * 0.72;
+          series.forEach((s) => { const v = s.vals[i] || 0; if (v <= 0) return; const h = Math.max(1, ih * v / mx); y -= h; g += `<rect x="${x}" y="${y}" width="${w}" height="${Math.max(0, h - 1.5)}" rx="2" fill="${s.color}"><title>${escapeHTML(s.name)} · ${ptMonLabel(m)} · ${ptM(v)}</title></rect>`; });
+          g += `<text x="${x + w / 2}" y="${H - 10}" text-anchor="middle" font-size="10" fill="#94a3b8">${ptMonLabel(m)}</text>`;
+          if (tot[i] > 0) g += `<text x="${x + w / 2}" y="${y - 3}" text-anchor="middle" font-size="9" fill="#cbd5e1">${(tot[i] / 1e6).toFixed(1)}</text>`;
+        });
+        return `<svg viewBox="0 0 ${W} ${H}" class="w-full" role="img" aria-label="Projected payments by month">${g}</svg>`;
+      }
+      function ptLineSvg(months, startVal, vals, contract, W, H) {
+        const pad = { l: 58, r: 14, t: 12, b: 28 }; const iw = W - pad.l - pad.r; const ih = H - pad.t - pad.b;
+        const pts = [startVal]; vals.forEach((v) => pts.push(pts[pts.length - 1] + v));
+        const mx0 = Math.max(contract || 0, ...pts, 1); const mag = Math.pow(10, Math.floor(Math.log10(mx0))); const mx = Math.ceil(mx0 / mag * 2) / 2 * mag;
+        const X = (i) => pad.l + iw * i / months.length; const Y = (v) => pad.t + ih - ih * v / mx; let g = '';
+        for (let t = 0; t <= 4; t++) { const v = mx * t / 4; const y = Y(v); g += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y}" y2="${y}" stroke="#334155" stroke-width="0.5" stroke-dasharray="${t ? '3 3' : '0'}"/><text x="${pad.l - 6}" y="${y + 3}" text-anchor="end" font-size="10" fill="#94a3b8">${v >= 1e6 ? (v / 1e6).toFixed(v / 1e6 < 10 ? 1 : 0) + 'M' : Math.round(v / 1e3) + 'k'}</text>`; }
+        if (contract) g += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${Y(contract)}" y2="${Y(contract)}" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${W - pad.r}" y="${Y(contract) - 4}" text-anchor="end" font-size="10" fill="#f59e0b">Contract value ${ptM(contract)}</text>`;
+        g += `<polyline fill="none" stroke="#10b981" stroke-width="2" points="${pts.map((v, i) => X(i) + ',' + Y(v)).join(' ')}"/>`;
+        pts.forEach((v, i) => { g += `<circle cx="${X(i)}" cy="${Y(v)}" r="3.5" fill="#10b981" stroke="#0f172a" stroke-width="2"><title>${i ? ptMonLabel(months[i - 1]) : 'Certified to date'} · ${ptM(v)}</title></circle>`; });
+        g += `<text x="${X(0)}" y="${H - 10}" text-anchor="middle" font-size="10" fill="#94a3b8">To date</text>`;
+        months.forEach((m, i) => { g += `<text x="${X(i + 1)}" y="${H - 10}" text-anchor="middle" font-size="10" fill="#94a3b8">${ptMonLabel(m)}</text>`; });
+        return `<svg viewBox="0 0 ${W} ${H}" class="w-full" role="img" aria-label="Cumulative certified and projected payments against contract value">${g}</svg>`;
+      }
+      function renderPaymentTracker() {
+        const list = ptContracts(); const groups = ptGroups(list); const months = ptMonths();
+        const inp = 'bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-xs text-white';
+        const issued = list.filter((c) => c.t.status === 'Yes').length; const named = list.length;
+        const withVal = list.filter((c) => c.value != null);
+        const pValue = ptR(withVal.reduce((a, c) => a + c.value, 0)); const pCert = ptR(list.reduce((a, c) => a + c.totCert, 0)); const pClaimed = ptR(list.reduce((a, c) => a + c.totClaimed, 0));
+        const pPaidOnVal = withVal.reduce((a, c) => a + c.totCert, 0);
+        const flags = list.flatMap((c) => c.flags.map((x) => Object.assign({ cid: c.kind + '|' + c.id }, x))); const rk = { bad: 0, warn: 1, info: 2 }; flags.sort((a, b) => rk[a.sev] - rk[b.sev]);
+        const nBad = flags.filter((x) => x.sev === 'bad').length; const nWarn = flags.filter((x) => x.sev === 'warn').length;
+        const kpi = (l, v, s, col) => `<div class="prom-card p-3 border-l-4" style="border-left-color:${col}"><div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">${l}</div><div class="font-mono-num text-lg font-black text-white mt-0.5">${v}</div><div class="text-[11px] text-slate-400">${s}</div></div>`;
+        const open = state.ptOpen || (state.ptOpen = {});
+        const stSel = (c, cur) => `<select data-pt="${c.kind}|${c.id}|status" class="${inp}"><option value=""></option>${['Yes', 'Pending', 'No'].map((s) => `<option ${cur === s ? 'selected' : ''}>${s}</option>`).join('')}</select>`;
+        const flagBadge = (c) => { const b = c.flags.filter((x) => x.sev === 'bad').length; const w = c.flags.filter((x) => x.sev === 'warn').length; const i = c.flags.filter((x) => x.sev === 'info').length; return (b ? `<span class="px-1.5 rounded bg-rose-500/20 text-rose-300 text-[10px] font-black">${b}</span> ` : '') + (w ? `<span class="px-1.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-black">${w}</span> ` : '') + (i ? `<span class="px-1.5 rounded bg-sky-500/20 text-sky-300 text-[10px] font-black">${i}</span>` : '') || '<span class="text-emerald-400 text-[10px]">✓</span>'; };
+        const detail = (c) => {
+          const key = c.kind + '|' + c.id;
+          const rows = c.claims.map((r, i) => {
+            const cl = ptNum(r.claimed); const ce = ptNum(r.certified); const over = cl != null && ce != null && ce > cl + 0.5;
+            return `<tr class="border-t border-slate-800"><td class="px-2 py-1 font-bold text-slate-300">${i + 1}</td>
+              <td class="px-1"><input type="date" data-pt="${key}|cdate|${i}" value="${ptIsoOk(r.date) ? r.date : ''}" class="${inp} ${r.dateFix ? 'border-amber-400' : ''}"/></td>
+              <td class="px-1"><input data-pt="${key}|cclaimed|${i}" value="${cl == null ? '' : cl}" inputmode="decimal" class="${inp} w-32 text-right font-mono-num"/></td>
+              <td class="px-1"><input data-pt="${key}|ccert|${i}" value="${ce == null ? '' : ce}" inputmode="decimal" class="${inp} w-32 text-right font-mono-num ${over ? 'border-rose-400' : ''}"/></td>
+              <td class="px-1"><select data-pt="${key}|cstatus|${i}" class="${inp}">${['', ...PT_STATUSES].map((s) => `<option ${(r.status || '') === s ? 'selected' : ''}>${s}</option>`).join('')}</select></td>
+              <td class="px-1 text-[10px] text-slate-500">${c.kind === 'project' ? (r.locked ? '<button type="button" data-pt-act="unlock|' + key + '|' + i + '" class="text-amber-300 cursor-pointer" title="Typed by you. Click to take the value from PROMETHEUS again.">✎ typed · ↺</button>' : 'from PROMETHEUS') : ''}</td>
+              <td class="px-1"><button type="button" data-pt-act="delclaim|${key}|${i}" class="text-rose-300 text-xs cursor-pointer" aria-label="Delete claim ${i + 1}">✕</button></td></tr>`;
+          }).join('');
+          return `<tr><td colspan="11" class="bg-slate-950/60 px-4 py-3"><div class="text-[10px] font-black uppercase text-sky-300 mb-1">Claims — ${escapeHTML(c.school)}</div>
+            <table class="text-xs"><thead><tr class="text-[10px] uppercase text-slate-500"><th class="px-2 text-left">#</th><th class="text-left">Claim date</th><th class="text-right">Value claimed</th><th class="text-right">Certified payment</th><th class="text-left">Status</th><th></th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="7" class="px-2 py-2 text-slate-500">No claims yet.</td></tr>'}</tbody></table>
+            <div class="mt-2 flex flex-wrap gap-2"><button type="button" data-pt-act="addclaim|${key}" class="px-2 py-1 text-[11px] rounded border border-slate-600 text-slate-200 cursor-pointer">+ Add claim</button>${c.kind === 'extra' ? `<button type="button" data-pt-act="delextra|${key}" class="px-2 py-1 text-[11px] rounded border border-rose-500/50 text-rose-300 cursor-pointer">Remove this contract</button>` : '<span class="text-[10px] text-slate-500 self-center">Rows marked "from PROMETHEUS" follow the certificates in the Claims & IPC module. Type over a value to keep your own figure.</span>'}</div>
+            ${c.flags.length ? `<div class="mt-2 text-[11px] space-y-0.5">${c.flags.map((x) => `<div class="${x.sev === 'bad' ? 'text-rose-300' : x.sev === 'warn' ? 'text-amber-300' : 'text-sky-300'}">${x.sev === 'bad' ? '🔴' : x.sev === 'warn' ? '🟠' : '🔵'} ${escapeHTML(x.text)}</div>`).join('')}</div>` : ''}</td></tr>`;
+        };
+        const tblRows = groups.map((g) => `
+          <tr class="bg-slate-800/70"><td colspan="3" class="px-2 py-1.5 font-black text-emerald-300 text-xs uppercase">${escapeHTML(g.name)} <span class="text-slate-400 font-normal normal-case">· ${g.items.length} contract${g.items.length === 1 ? '' : 's'}</span></td><td class="px-2 text-right font-mono-num font-bold">${ptM(g.value)}</td><td colspan="3"></td><td class="px-2 text-right font-mono-num">${ptM(g.claimed)}</td><td class="px-2 text-right font-mono-num">${ptM(g.cert)}</td><td class="px-2 text-right font-mono-num">${ptM(g.balance)}</td><td class="px-2 text-right font-mono-num">${g.pct == null ? '—' : (g.pct * 100).toFixed(1) + '%'}</td></tr>
+          ${g.items.map((c) => { const key = c.kind + '|' + c.id; const isOpen = !!open[key];
+            return `<tr class="border-t border-slate-800 hover:bg-slate-800/30"><td class="px-2 py-1"><button type="button" data-pt-act="toggle|${key}" class="text-slate-400 mr-1 cursor-pointer" aria-label="Show claims">${isOpen ? '▾' : '▸'}</button>${c.kind === 'extra' ? `<input data-pt="${key}|school" value="${escapeHTML(c.school)}" placeholder="School / project" class="${inp} w-44"/>` : `<span class="font-bold text-white">${escapeHTML(c.school)}</span>`}</td>
+              <td class="px-2 text-[11px] text-slate-300">${c.kind === 'extra' ? `<input data-pt="${key}|contractor" value="${escapeHTML(c.contractor)}" placeholder="Contractor" class="${inp} w-40"/>` : escapeHTML(c.contractor)}</td>
+              <td class="px-2">${stSel(c, c.t.status)}</td>
+              <td class="px-2"><input data-pt="${key}|value" value="${ptNum(c.t.contractValue) != null ? ptNum(c.t.contractValue) : (c.auto.bq != null ? c.auto.bq : '')}" inputmode="decimal" class="${inp} w-32 text-right font-mono-num ${c.value == null ? 'border-rose-400' : ''}" title="${c.valueSrc === 'BQ' ? 'Taken from the BQ in PROMETHEUS. Type to override.' : c.valueSrc === 'typed' ? 'Typed by you' : 'Missing'}"/>${c.valueSrc === 'BQ' ? '<div class="text-[9px] text-slate-500 text-right">from BQ</div>' : ''}</td>
+              <td class="px-2"><select data-pt="${key}|reviewed" class="${inp}"><option value=""></option>${['Yes', 'No'].map((s) => `<option ${c.t.reviewed === s ? 'selected' : ''}>${s}</option>`).join('')}</select></td>
+              <td class="px-2"><input data-pt="${key}|voValue" value="${c.voV == null ? '' : c.voV}" inputmode="decimal" class="${inp} w-24 text-right font-mono-num" placeholder="VO value"/></td>
+              <td class="px-2"><input type="date" data-pt="${key}|voDate" value="${ptIsoOk(c.voD) ? c.voD : ''}" class="${inp}"/></td>
+              <td class="px-2 text-right font-mono-num">${ptM(c.totClaimed)}</td><td class="px-2 text-right font-mono-num font-bold text-emerald-300">${ptM(c.totCert)}</td>
+              <td class="px-2 text-right font-mono-num">${ptM(c.balance)}</td>
+              <td class="px-2"><div class="flex items-center gap-1.5"><div class="w-14 h-1.5 rounded-full bg-slate-800 overflow-hidden"><div class="h-full bg-emerald-400" style="width:${Math.min(100, (c.pct || 0) * 100)}%"></div></div><span class="font-mono-num text-[11px]">${c.pct == null ? '—' : (c.pct * 100).toFixed(1) + '%'}</span> ${flagBadge(c)}</div></td></tr>${isOpen ? detail(c) : ''}`; }).join('')}`).join('');
+        const projHead = months.map((m) => `<th class="px-1 text-right font-bold">${ptMonLabel(m)}</th>`).join('');
+        const projRows = groups.map((g) => {
+          const gv = months.map((m) => g.items.reduce((a, c) => a + ptMonthVal(c, m), 0));
+          return `<tr class="bg-slate-800/70"><td class="px-2 py-1 font-black text-emerald-300 text-xs uppercase sticky left-0 bg-slate-800 whitespace-nowrap">${escapeHTML(g.name)}</td><td class="px-2 text-right font-mono-num">${ptM(g.balance)}</td>${gv.map((v) => `<td class="px-1 text-right font-mono-num">${v ? (v / 1e6).toFixed(2) : ''}</td>`).join('')}<td class="px-2 text-right font-mono-num font-bold">${ptM(g.projTotal)}</td></tr>${g.items.map((c) => { const key = c.kind + '|' + c.id; return `<tr class="border-t border-slate-800"><td class="px-2 py-1 text-white sticky left-0 bg-slate-900 whitespace-nowrap">${escapeHTML(c.school || '(no name)')}</td><td class="px-2 text-right font-mono-num text-slate-300">${ptM(c.balance)}</td>${months.map((m) => `<td class="px-0.5"><input data-pt="${key}|proj|${m}" value="${c.t.proj[m] == null || c.t.proj[m] === '' ? '' : c.t.proj[m]}" inputmode="decimal" class="${inp} w-24 text-right font-mono-num"/></td>`).join('')}<td class="px-2 text-right font-mono-num ${c.balance != null && c.projTotal > c.balance + 0.5 ? 'text-amber-300 font-bold' : ''}">${ptM(c.projTotal)}</td></tr>`; }).join('')}`;
+        }).join('');
+        const pv = months.map((m) => list.reduce((a, c) => a + ptMonthVal(c, m), 0)); const pvTot = ptR(pv.reduce((a, b) => a + b, 0)); const pBal = ptR(withVal.reduce((a, c) => a + c.balance, 0));
+        let run = 0; const cumRow = pv.map((v) => { run += v; return run; });
+        const scope = state.ptChart && state.ptChart !== 'all' ? list.find((c) => c.kind + '|' + c.id === state.ptChart) : null;
+        let barSeries; let lineStart; let lineVals; let lineContract;
+        if (scope) { barSeries = [{ name: scope.school, color: PT_COLORS[0], vals: months.map((m) => ptMonthVal(scope, m)) }]; lineStart = scope.totCert; lineVals = barSeries[0].vals; lineContract = scope.value; }
+        else { const gs = groups.filter((g) => g.projTotal > 0); barSeries = gs.slice(0, 7).map((g, i) => ({ name: g.name, color: PT_COLORS[i], vals: months.map((m) => g.items.reduce((a, c) => a + ptMonthVal(c, m), 0)) })); if (gs.length > 7) barSeries.push({ name: 'Other contractors', color: PT_COLORS[7], vals: months.map((m) => gs.slice(7).reduce((a, g) => a + g.items.reduce((b, c) => b + ptMonthVal(c, m), 0), 0)) }); lineStart = pCert; lineVals = pv; lineContract = pValue; }
+        const legend = barSeries.length > 1 ? `<div class="flex flex-wrap gap-3 text-[11px] text-slate-300 mt-1">${barSeries.map((s) => `<span><span class="inline-block w-2.5 h-2.5 rounded-sm mr-1" style="background:${s.color}"></span>${escapeHTML(s.name)}</span>`).join('')}</div>` : '';
+        const hasProj = pvTot > 0;
+        return `<div class="flex flex-col gap-4">
+          <div class="flex flex-wrap items-end justify-between gap-3"><div><div class="text-[10px] font-bold uppercase tracking-widest text-emerald-400">Portfolio</div><h2 class="text-xl font-black text-white">💳 Payment Tracker</h2><div class="text-xs text-slate-400">Every contract, its claims and certified payments, grouped by contractor, with a month-by-month payout projection. Contract values and certificates flow in from PROMETHEUS; type over any figure to keep your own.</div></div>
+            <div class="flex flex-wrap gap-2"><button type="button" data-pt-act="back" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer">← All projects</button><button type="button" data-pt-act="addcontract" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-emerald-400/60 text-xs font-bold text-emerald-300 cursor-pointer">+ Add contract not in PROMETHEUS</button><button type="button" data-pt-act="import" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-sky-400/60 text-xs font-bold text-sky-300 cursor-pointer">⬆ Import my spreadsheet</button><input type="file" id="ptFile" accept=".xlsx,.xls" class="hidden"/><button type="button" data-pt-act="export" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-violet-400/60 text-xs font-bold text-violet-300 cursor-pointer">⬇ Excel</button></div></div>
+          ${state.ptNote ? `<div class="prom-card p-3 text-xs border-sky-400/50 text-sky-200 flex justify-between gap-3"><span>${escapeHTML(state.ptNote)}</span>${state.ptUndo ? '<button type="button" data-pt-act="undo" class="px-2 py-0.5 rounded border border-amber-400 text-amber-300 cursor-pointer whitespace-nowrap">Undo import</button>' : ''}</div>` : ''}
+          <div class="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+            ${kpi('Contracts issued', `${issued} of ${named}`, `${named ? (issued / named * 100).toFixed(0) : 0}% of the portfolio`, '#10b981')}
+            ${kpi('Portfolio value', ptM(pValue), `${withVal.length} contract${withVal.length === 1 ? '' : 's'} with a value`, '#0ea5e9')}
+            ${kpi('Claimed', ptM(pClaimed), 'all claims entered', '#8b5cf6')}
+            ${kpi('Certified payout', ptM(pCert), `${pValue ? (pPaidOnVal / pValue * 100).toFixed(1) : 0}% of portfolio value`, '#14b8a6')}
+            ${kpi('Balance to pay out', ptM(pBal), hasProj ? `${ptM(pvTot)} projected over ${months.length} months` : 'no projection entered', '#f59e0b')}
+            ${kpi('Needs attention', `${nBad} errors · ${nWarn} warnings`, `${flags.length - nBad - nWarn} notes`, nBad ? '#f43f5e' : nWarn ? '#f59e0b' : '#10b981')}
+          </div>
+          ${flags.length ? `<div class="prom-card p-3"><div class="text-xs font-black uppercase tracking-wider text-amber-300 mb-1">Checks the tracker found</div><div class="text-[11px] space-y-0.5 max-h-56 overflow-auto">${flags.map((x) => `<div class="${x.sev === 'bad' ? 'text-rose-300' : x.sev === 'warn' ? 'text-amber-300' : 'text-sky-300'}">${x.sev === 'bad' ? '🔴' : x.sev === 'warn' ? '🟠' : '🔵'} <button type="button" data-pt-act="open|${escapeHTML(x.cid)}" class="font-bold underline decoration-dotted cursor-pointer">${escapeHTML(x.who)}</button>: ${escapeHTML(x.text)}</div>`).join('')}</div></div>` : '<div class="prom-card p-3 text-xs text-emerald-300">✅ No problems found in the tracker.</div>'}
+          <div class="prom-card p-0 overflow-x-auto"><table class="w-full text-xs min-w-[1100px]"><thead><tr class="text-[10px] uppercase text-slate-400 bg-slate-950"><th class="px-2 py-2 text-left">School / project</th><th class="px-2 text-left">Contractor</th><th class="px-2 text-left">Contract issued</th><th class="px-2 text-right">Contract value</th><th class="px-2 text-left">Reviewed</th><th class="px-2 text-right">VO value</th><th class="px-2 text-left">VO date</th><th class="px-2 text-right">Claimed</th><th class="px-2 text-right">Certified</th><th class="px-2 text-right">Balance</th><th class="px-2 text-left">% paid · checks</th></tr></thead><tbody>${tblRows || '<tr><td colspan="11" class="p-4 text-slate-400">No contracts yet. Add one, or import your spreadsheet.</td></tr>'}
+            <tr class="border-t-2 border-emerald-500/60 bg-slate-950 font-black"><td class="px-2 py-2" colspan="3">PORTFOLIO TOTAL</td><td class="px-2 text-right font-mono-num">${ptM(pValue)}</td><td colspan="3"></td><td class="px-2 text-right font-mono-num">${ptM(pClaimed)}</td><td class="px-2 text-right font-mono-num text-emerald-300">${ptM(pCert)}</td><td class="px-2 text-right font-mono-num">${ptM(pBal)}</td><td class="px-2 font-mono-num">${pValue ? (pPaidOnVal / pValue * 100).toFixed(1) + '%' : '—'}</td></tr></tbody></table></div>
+          <div class="prom-card p-3"><div class="flex flex-wrap items-end justify-between gap-2 mb-2"><div><div class="text-xs font-black uppercase tracking-wider text-sky-300">Monthly payment projection</div><div class="text-[11px] text-slate-400">Type the amount you expect to pay each month (J$). Totals, balances and charts update.</div></div>
+            <div class="flex flex-wrap gap-2 items-end text-[10px] font-bold uppercase text-slate-400"><label>Start month<input type="month" id="ptStartSel" value="${months[0]}" class="block ${inp} normal-case"/></label><label>Months<select id="ptNSel" class="block ${inp}">${[6, 10, 12, 18, 24].map((n) => `<option ${months.length === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label>Chart<select id="ptChartSel" class="block ${inp} normal-case"><option value="all">Whole portfolio</option>${list.map((c) => `<option value="${escapeHTML(c.kind + '|' + c.id)}" ${scope === c ? 'selected' : ''}>${escapeHTML(c.school || '(no name)')}</option>`).join('')}</select></label></div></div>
+            <div class="overflow-x-auto"><table class="text-xs min-w-full"><thead><tr class="text-[10px] uppercase text-slate-400 bg-slate-950"><th class="px-2 py-2 text-left sticky left-0 bg-slate-950">Contract</th><th class="px-2 text-right">Balance</th>${projHead}<th class="px-2 text-right">Projected</th></tr></thead><tbody>${projRows}
+              <tr class="border-t-2 border-emerald-500/60 bg-slate-950 font-black"><td class="px-2 py-1.5 sticky left-0 bg-slate-950">PORTFOLIO</td><td class="px-2 text-right font-mono-num">${ptM(pBal)}</td>${pv.map((v) => `<td class="px-1 text-right font-mono-num">${v ? (v / 1e6).toFixed(2) : ''}</td>`).join('')}<td class="px-2 text-right font-mono-num">${ptM(pvTot)}</td></tr>
+              <tr class="text-slate-300"><td class="px-2 py-1 sticky left-0 bg-slate-900">Cumulative projected</td><td></td>${cumRow.map((v) => `<td class="px-1 text-right font-mono-num">${v ? (v / 1e6).toFixed(1) : ''}</td>`).join('')}<td></td></tr>
+              <tr class="text-slate-300"><td class="px-2 py-1 sticky left-0 bg-slate-900">Balance after projection</td><td></td>${cumRow.map((v) => `<td class="px-1 text-right font-mono-num ${pBal - v < -0.5 ? 'text-rose-300' : ''}">${((pBal - v) / 1e6).toFixed(1)}</td>`).join('')}<td></td></tr></tbody></table></div>
+            <div class="text-[10px] text-slate-500 mt-1">Amounts in the grid are J$; the totals row shows millions.</div></div>
+          ${hasProj || scope ? `<div class="grid grid-cols-1 xl:grid-cols-2 gap-3"><div class="prom-card p-3"><div class="text-xs font-black uppercase tracking-wider text-slate-300 mb-1">Projected payout per month${scope ? ' — ' + escapeHTML(scope.school) : ''} (J$ millions)</div>${ptBarsSvg(months, barSeries, 640, 240)}${legend}</div><div class="prom-card p-3"><div class="text-xs font-black uppercase tracking-wider text-slate-300 mb-1">Certified to date plus projected, against contract value${scope ? ' — ' + escapeHTML(scope.school) : ''}</div>${ptLineSvg(months, lineStart || 0, lineVals, lineContract || 0, 640, 240)}</div></div>` : '<div class="prom-card p-3 text-xs text-slate-400">Enter amounts in the projection grid to see the charts.</div>'}
+        </div>`;
+      }
+      function ptFind(kind, id) { if (kind === 'project') { const p = (state.projects || []).find((x) => x.id === id); return p ? { t: p.payTracker || (p.payTracker = ptNew()), p } : null; } const x = (state.payExtra || []).find((e) => e.id === id); return x ? { t: x, x } : null; }
+      function ptParseDate(v) {
+        if (v == null || v === '') return { iso: '', fix: '' };
+        if (v instanceof Date && !isNaN(v)) { const u = new Date(v.getTime() + 12 * 3600000); return { iso: u.getUTCFullYear() + '-' + String(u.getUTCMonth() + 1).padStart(2, '0') + '-' + String(u.getUTCDate()).padStart(2, '0'), fix: '' }; }
+        const s = String(v).trim(); if (ptIsoOk(s)) return { iso: s, fix: '' };
+        const ms = Date.parse(s.replace(/,(\S)/, ', $1')); if (!isNaN(ms)) { const d = new Date(ms); return { iso: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), fix: s }; }
+        return { iso: '', fix: s };
+      }
+      function ptNormStatus(s) { const k = String(s || '').toLowerCase().replace(/[^a-z]/g, ''); if (!k) return { v: '', fix: '' }; const map = { received: 'Received', recieved: 'Received', reviewing: 'Reviewing', sentforpayment: 'Sent for payment', certified: 'Certified', paid: 'Paid', rejected: 'Rejected' }; const v = map[k]; return v ? { v, fix: k === 'recieved' ? String(s).trim() : '' } : { v: '', fix: String(s).trim() }; }
+      function ptImportSheet(aoa, monthHeaders) {
+        let hr = -1; for (let r = 0; r < Math.min(aoa.length, 15); r++) { const row = (aoa[r] || []).map((x) => String(x == null ? '' : x).toLowerCase()); if (row.some((x) => x.includes('contract value')) && row.some((x) => x.includes('school'))) { hr = r; break; } }
+        if (hr < 0) return { error: 'The header row (SCHOOLS … CONTRACT VALUE) was not found in the first sheet.' };
+        const H = (aoa[hr] || []).map((x) => String(x == null ? '' : x).toLowerCase()); const col = (re) => H.findIndex((x) => re.test(x));
+        const cI = { school: col(/school/), contractor: col(/contractor/), value: col(/contract value/), reviewed: col(/reviewed/), status: col(/contract status/), voV: col(/variation/), voD: col(/vo\s*\(date|vo\(date/) };
+        { let nums = 0; let txt = 0; for (let r = hr + 1; r < Math.min(aoa.length, hr + 40); r++) { const v = (aoa[r] || [])[cI.school]; if (v == null || v === '') continue; if (typeof v === 'number') nums++; else txt++; } if (nums > txt) cI.school += 1; }
+        const groups = []; H.forEach((x, i) => { if (/claim\s*\(date\)/.test(x)) groups.push({ d: i, v: i + 1, c: i + 2, s: i + 3 }); });
+        const proj = []; const hdr = aoa[hr - 2] || []; const dateRow = aoa.slice(0, hr).find((r) => (r || []).some((x) => x instanceof Date)) || [];
+        dateRow.forEach((x, i) => { if (x instanceof Date) { const u = new Date(x.getTime() + 12 * 3600000); proj.push({ i, key: u.getUTCFullYear() + '-' + String(u.getUTCMonth() + 1).padStart(2, '0') }); } });
+        const rows = []; const stats = { textDates: 0, spelling: 0 };
+        for (let r = hr + 1; r < aoa.length; r++) {
+          const a = aoa[r] || []; const school = String(a[cI.school] == null ? '' : a[cI.school]).trim(); const contractor = String(a[cI.contractor] == null ? '' : a[cI.contractor]).trim(); const val = ptNum(a[cI.value]);
+          const claims = [];
+          groups.forEach((g) => { const d = ptParseDate(a[g.d]); const cl = ptNum(a[g.v]); const ce = ptNum(a[g.c]); const st = ptNormStatus(a[g.s]); if (d.iso || d.fix || cl != null || ce != null || st.v) { if (d.fix) stats.textDates++; if (st.fix && st.v) stats.spelling++; claims.push({ date: d.iso, dateFix: d.fix, claimed: cl, certified: ce, status: st.v, locked: true }); } });
+          const projV = {}; proj.forEach((p) => { const n = ptNum(a[p.i]); if (n) projV[p.key] = n; });
+          if (!school && !contractor && !claims.length) continue;
+          const vd = ptParseDate(a[cI.voD]);
+          rows.push({ school, contractor, value: val, status: String(a[cI.status] == null ? '' : a[cI.status]).trim().replace(/^(yes|no|pending)$/i, (m) => m[0].toUpperCase() + m.slice(1).toLowerCase()), reviewed: String(a[cI.reviewed] == null ? '' : a[cI.reviewed]).trim(), voValue: ptNum(a[cI.voV]), voDate: vd.iso, claims, proj: projV });
+        }
+        return { rows, stats };
+      }
+      function ptMatchProject(school) {
+        const stop = new Set(['AND', 'THE', 'OF']); const w = ptNorm(school).split(' ').filter((x) => x && !stop.has(x)); if (!w.length) return null;
+        let best = null; let bs = 0;
+        (state.projects || []).forEach((p) => { const pw = new Set(ptNorm(p.name).split(' ')); const hit = w.filter((x) => pw.has(x)).length; const sc = hit / w.length; if (w[0] && pw.has(w[0]) && sc >= 0.5 && sc > bs) { bs = sc; best = p; } });
+        return best;
+      }
+      function ptExcel(list, groups, months) {
+        const col = (n) => { let s = ''; n++; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
+        const maxC = Math.max(10, ...list.map((c) => c.claims.length)); const A = []; const cs = 7; const tot0 = cs + maxC * 4;
+        const head = ['SCHOOL / PROJECT', 'CONTRACTOR', 'CONTRACT VALUE', 'REVIEWED', 'CONTRACT ISSUED', 'VO VALUE', 'VO DATE']; for (let i = 1; i <= maxC; i++) head.push(`CLAIM ${i} DATE`, `CLAIM ${i} VALUE`, `CLAIM ${i} CERTIFIED`, `CLAIM ${i} STATUS`); head.push('TOTAL CLAIMED', 'TOTAL CERTIFIED', 'BALANCE ON CONTRACT', '% PAID');
+        A.push(head); const subRows = []; const rowOf = {};
+        groups.forEach((g) => {
+          const first = A.length + 1;
+          g.items.forEach((c) => {
+            const r = A.length + 1; rowOf[c.kind + '|' + c.id] = r; const row = [c.school, c.contractor, c.value == null ? '' : c.value, c.t.reviewed || '', c.t.status || '', c.voV == null ? '' : c.voV, c.voD || ''];
+            for (let i = 0; i < maxC; i++) { const x = c.claims[i] || {}; row.push(x.date || '', x.claimed == null ? '' : x.claimed, x.certified == null ? '' : x.certified, x.status || ''); }
+            const cl = []; const ce = []; for (let i = 0; i < maxC; i++) { cl.push(col(cs + i * 4 + 1) + r); ce.push(col(cs + i * 4 + 2) + r); }
+            row.push({ f: 'SUM(' + cl.join(',') + ')', v: c.totClaimed }, { f: 'SUM(' + ce.join(',') + ')', v: c.totCert }, { f: `IF(C${r}="","",C${r}-${col(tot0 + 1)}${r})`, v: c.balance == null ? '' : c.balance }, { f: `IFERROR(${col(tot0 + 1)}${r}/C${r},0)`, v: c.pct == null ? 0 : c.pct }); A.push(row);
+          });
+          const last = A.length; const r = A.length + 1; subRows.push(r); const row = [g.name + ' — SUBTOTAL', '', { f: `SUM(C${first}:C${last})`, v: g.value }]; for (let i = 3; i < tot0; i++) row.push('');
+          row.push({ f: `SUM(${col(tot0)}${first}:${col(tot0)}${last})`, v: g.claimed }, { f: `SUM(${col(tot0 + 1)}${first}:${col(tot0 + 1)}${last})`, v: g.cert }, { f: `SUM(${col(tot0 + 2)}${first}:${col(tot0 + 2)}${last})`, v: g.balance }, { f: `IFERROR(${col(tot0 + 1)}${r}/C${r},0)`, v: g.pct || 0 }); A.push(row); A.push([]);
+        });
+        const T = A.length + 1; const pCert = ptR(list.reduce((a, c) => a + c.totCert, 0)); const pVal = ptR(list.filter((c) => c.value != null).reduce((a, c) => a + c.value, 0)); const pCl = ptR(list.reduce((a, c) => a + c.totClaimed, 0));
+        const trow = ['PORTFOLIO TOTAL', '', { f: 'SUM(' + subRows.map((r) => 'C' + r).join(',') + ')', v: pVal }]; for (let i = 3; i < tot0; i++) trow.push(''); trow.push({ f: 'SUM(' + subRows.map((r) => col(tot0) + r).join(',') + ')', v: pCl }, { f: 'SUM(' + subRows.map((r) => col(tot0 + 1) + r).join(',') + ')', v: pCert }, { f: 'SUM(' + subRows.map((r) => col(tot0 + 2) + r).join(',') + ')', v: ptR(pVal - pCert) }, { f: `IFERROR(${col(tot0 + 1)}${T}/C${T},0)`, v: pVal ? pCert / pVal : 0 }); A.push(trow);
+        const B = [['CONTRACTOR', 'SCHOOL / PROJECT', 'CONTRACT VALUE', 'CERTIFIED TO DATE', 'BALANCE', ...months.map(ptMonLabel), 'TOTAL PROJECTED', 'BALANCE AFTER PROJECTION']]; const mc = 5; const brs = [];
+        groups.forEach((g) => {
+          const first = B.length + 1; g.items.forEach((c) => { const r = B.length + 1; const tr = rowOf[c.kind + '|' + c.id]; const row = [g.name, c.school, { f: `'Payment Tracker'!C${tr}`, v: c.value == null ? 0 : c.value }, { f: `'Payment Tracker'!${col(tot0 + 1)}${tr}`, v: c.totCert }, { f: `C${r}-D${r}`, v: ptR((c.value || 0) - c.totCert) }]; months.forEach((m) => row.push(ptMonthVal(c, m) || '')); row.push({ f: `SUM(${col(mc)}${r}:${col(mc + months.length - 1)}${r})`, v: c.projTotal }, { f: `E${r}-${col(mc + months.length)}${r}`, v: ptR((c.value || 0) - c.totCert - c.projTotal) }); B.push(row); });
+          const last = B.length; const r = B.length + 1; brs.push(r); const row = [g.name + ' — SUBTOTAL', '']; for (let k = 2; k < mc + months.length + 2; k++) row.push({ f: `SUM(${col(k)}${first}:${col(k)}${last})`, v: 0 }); row.push({ f: `E${r}-${col(mc + months.length)}${r}`, v: 0 }); B.push(row); B.push([]);
+        });
+        const r = B.length + 1; const row = ['PORTFOLIO TOTAL', '']; for (let k = 2; k < mc + months.length + 2; k++) row.push({ f: 'SUM(' + brs.map((x) => col(k) + x).join(',') + ')', v: 0 }); row.push({ f: `E${r}-${col(mc + months.length)}${r}`, v: 0 }); B.push(row);
+        const mk = (aoa) => { const ws = {}; let maxc = 0; aoa.forEach((rr, ri) => rr.forEach((cell, ci) => { if (cell === '' || cell == null) return; maxc = Math.max(maxc, ci); const ref = col(ci) + (ri + 1); ws[ref] = (cell && typeof cell === 'object') ? { t: 'n', f: cell.f, v: typeof cell.v === 'number' ? cell.v : 0 } : (typeof cell === 'number' ? { t: 'n', v: cell } : { t: 's', v: String(cell) }); })); ws['!ref'] = 'A1:' + col(maxc) + aoa.length; ws['!cols'] = [{ wch: 34 }, { wch: 30 }]; return ws; };
+        const wb = XLSX.utils.book_new(); wb.Workbook = { CalcPr: { fullCalcOnLoad: true } }; XLSX.utils.book_append_sheet(wb, mk(A), 'Payment Tracker'); XLSX.utils.book_append_sheet(wb, mk(B), 'Monthly Cashflow'); return wb;
+      }
+      function bindPaymentTracker() {
+        const root = document.getElementById('app') || document.body;
+        const find = (k) => { const [kind, ...id] = k.split('|'); return ptFind(kind, id.join('|')); };
+        document.querySelectorAll('[data-pt]').forEach((el) => el.addEventListener('change', () => {
+          const parts = el.dataset.pt.split('|'); const kind = parts[0]; const id = parts[1]; const field = parts[2]; const idx = parts[3]; const f = ptFind(kind, id); if (!f) return;
+          const t = f.t; const v = el.value;
+          if (field === 'value') t.contractValue = v === '' ? '' : (ptNum(v) == null ? '' : ptNum(v));
+          else if (field === 'status' || field === 'reviewed' || field === 'voDate') t[field] = v;
+          else if (field === 'voValue') t.voValue = v === '' ? '' : (ptNum(v) == null ? '' : ptNum(v));
+          else if (field === 'school') f.x.school = v; else if (field === 'contractor') f.x.contractor = v;
+          else if (field === 'proj') { const n = ptNum(v); if (n == null) delete t.proj[idx]; else t.proj[idx] = n; }
+          else if (field.charAt(0) === 'c' && t.claims[Number(idx)]) { const r = t.claims[Number(idx)]; r.locked = true; if (field === 'cdate') { r.date = v; r.dateFix = ''; } else if (field === 'cclaimed') r.claimed = ptNum(v); else if (field === 'ccert') r.certified = ptNum(v); else if (field === 'cstatus') r.status = v; }
+          persistState(); renderApp();
+        }));
+        document.querySelectorAll('[data-pt-act]').forEach((b) => b.addEventListener('click', () => {
+          const [act, ...rest] = b.dataset.ptAct.split('|'); const key = rest.slice(0, 2).join('|'); const idx = rest[2];
+          if (act === 'back') { state.activeTab = 'home'; renderApp(); return; }
+          if (act === 'toggle') { state.ptOpen[key] = !state.ptOpen[key]; renderApp(); return; }
+          if (act === 'open') { state.ptOpen[rest.join('|')] = true; renderApp(); return; }
+          if (act === 'addcontract') { (state.payExtra = state.payExtra || []).push(Object.assign(ptNew(), { id: 'px-' + Date.now(), school: '', contractor: '' })); persistState(); renderApp(); return; }
+          if (act === 'addclaim') { const f = find(key); if (!f) return; f.t.claims.push({ date: '', claimed: null, certified: null, status: 'Received', locked: true }); state.ptOpen[key] = true; persistState(); renderApp(); return; }
+          if (act === 'delclaim') { const f = find(key); if (!f) return; const rw = f.t.claims[Number(idx)]; if (f.p && rw && !rw.locked) { state.ptNote = 'That claim comes from the Claims & IPC module in PROMETHEUS, so it cannot be deleted here. Type over its values to keep your own figures.'; renderApp(); return; } if (!window.confirm('Delete claim ' + (Number(idx) + 1) + '?')) return; f.t.claims.splice(Number(idx), 1); persistState(); renderApp(); return; }
+          if (act === 'unlock') { const f = find(key); if (f && f.t.claims[Number(idx)]) { f.t.claims[Number(idx)].locked = false; persistState(); renderApp(); } return; }
+          if (act === 'delextra') { if (!window.confirm('Remove this contract from the tracker?')) return; const [, id] = key.split('|'); state.payExtra = (state.payExtra || []).filter((x) => x.id !== id); persistState(); renderApp(); return; }
+          if (act === 'import') { document.getElementById('ptFile')?.click(); return; }
+          if (act === 'undo') { if (state.ptUndo) { state.payExtra = JSON.parse(state.ptUndo.extra); (state.projects || []).forEach((p) => { p.payTracker = state.ptUndo.proj[p.id] ? JSON.parse(state.ptUndo.proj[p.id]) : undefined; if (!p.payTracker) delete p.payTracker; }); state.ptUndo = null; state.ptNote = 'The import was undone.'; persistState(); renderApp(); } return; }
+          if (act === 'export') { const list = ptContracts(); const wb = ptExcel(list, ptGroups(list), ptMonths()); XLSX.writeFile(wb, 'PROMETHEUS Payment Tracker.xlsx'); return; }
+        }));
+        const rr = () => { persistState(); renderApp(); };
+        document.getElementById('ptStartSel')?.addEventListener('change', (e) => { state.ptStart = e.target.value || ''; renderApp(); });
+        document.getElementById('ptNSel')?.addEventListener('change', (e) => { state.ptN = Number(e.target.value) || 10; renderApp(); });
+        document.getElementById('ptChartSel')?.addEventListener('change', (e) => { state.ptChart = e.target.value; renderApp(); });
+        document.getElementById('ptFile')?.addEventListener('change', async (e) => {
+          const f = (e.target.files || [])[0]; if (!f) return;
+          try {
+            const wb = XLSX.read(await f.arrayBuffer(), { type: 'array', cellDates: true }); const ws = wb.Sheets[wb.SheetNames[0]];
+            const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null, raw: true }); const res = ptImportSheet(aoa);
+            if (res.error || !res.rows.length) { state.ptNote = res.error || 'No contract rows were found in that sheet.'; state.ptUndo = null; renderApp(); return; }
+            const undo = { extra: JSON.stringify(state.payExtra || []), proj: {} }; (state.projects || []).forEach((p) => { if (p.payTracker) undo.proj[p.id] = JSON.stringify(p.payTracker); });
+            let matched = 0; let added = 0; const extras = [];
+            res.rows.forEach((row) => {
+              const p = row.school ? ptMatchProject(row.school) : null; const set = (t) => { t.contractValue = row.value == null ? '' : row.value; t.status = row.status || ''; t.reviewed = row.reviewed || ''; t.voValue = row.voValue == null ? '' : row.voValue; t.voDate = row.voDate || ''; t.claims = row.claims.map((c) => Object.assign({}, c)); t.proj = Object.assign({}, row.proj); };
+              if (p) { p.payTracker = p.payTracker || ptNew(); set(p.payTracker); if (ptNum(p.payTracker.contractValue) != null && p.computed && Math.abs(ptNum(p.payTracker.contractValue) - (Number(p.computed.originalContractSum) || 0)) < 1) p.payTracker.contractValue = ''; matched++; }
+              else { const x = Object.assign(ptNew(), { id: 'px-' + Date.now() + '-' + added, school: row.school, contractor: row.contractor }); set(x); extras.push(x); added++; }
+            });
+            state.payExtra = extras; state.ptUndo = undo;
+            state.ptNote = `Imported ${res.rows.length} row${res.rows.length === 1 ? '' : 's'} from "${f.name}": ${matched} matched to a PROMETHEUS project, ${added} added as outside contracts. ${res.stats.textDates} text date${res.stats.textDates === 1 ? '' : 's'} converted (flagged below to check), ${res.stats.spelling} status spelling${res.stats.spelling === 1 ? '' : 's'} corrected.`;
+            persistState(); renderApp();
+          } catch (err) { state.ptNote = 'The spreadsheet could not be read: ' + (err && err.message ? err.message : 'unknown error'); renderApp(); }
+        });
+      }
       function renderPortfolioHome() {
         const projects = state.projects || [];
         const port = computeModule5Portfolio(projects, state.m5AgingThresholdDays);
@@ -7258,6 +7587,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                     ? chip('✅ Nothing needs attention', ok)
                     : `${totalCritical ? chip(`🔴 ${totalCritical} critical`, bad) : ''}${totalAttention ? chip(`🟠 ${totalAttention} need attention`, warn) : ''}`
                 }
+                <button type="button" data-module1-tab="payment_tracker" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-emerald-400/60 text-emerald-300 text-xs font-black uppercase cursor-pointer">💳 Payment Tracker</button>
                 <button type="button" id="portfolioNewProjectBtn" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase cursor-pointer">+ New Project</button>
               </div>
             </div>
@@ -15505,7 +15835,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 6-Dec-c';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 8-Dec-a';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
@@ -15776,6 +16106,9 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         const __restrictedRole = ['QS', 'ENGINEER', 'PROCUREMENT'].includes(state.security.currentRole);
         if (state.activeTab === 'home') {
           mainPanelHtml = __restrictedRole ? renderRoleProjectList() : renderPortfolioHome();
+        } else if (state.activeTab === 'payment_tracker') {
+          if (__restrictedRole) { state.activeTab = 'home'; return renderApp(); }
+          mainPanelHtml = renderPaymentTracker();
         } else if (state.activeTab === 'project_home') {
           mainPanelHtml = __restrictedRole ? renderRoleHome(project) : renderHomeTab(project);
         } else if (state.activeTab === 'pre_audit') {
@@ -15813,7 +16146,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           ${renderHeaderBar(project)}
           <main class="max-w-[1600px] w-full mx-auto px-3 sm:px-5 py-4 flex-1 flex flex-col gap-4">
             ${['bq_baseline', 'pre_audit', 'revisions'].includes(state.activeTab) && state.security.currentRole !== 'ENGINEER' ? renderTwoPoolSummaryCards(project) : ''}
-            ${state.activeTab === 'home' || state.activeTab === 'project_home'
+            ${state.activeTab === 'home' || state.activeTab === 'project_home' || state.activeTab === 'payment_tracker'
               ? `<div class="flex flex-col gap-3">${mainPanelHtml}</div>`
               : `<div class="flex flex-col gap-4">
               <div class="flex flex-col gap-3 w-full min-w-0">
@@ -16337,6 +16670,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         });
 
         if (state.activeTab === 'module8_schedule') bindScheduleTab();
+        if (state.activeTab === 'payment_tracker') bindPaymentTracker();
         document.querySelectorAll('select[data-set-part]').forEach((sel) => {
           sel.addEventListener('change', () => {
             const val = sel.value;
