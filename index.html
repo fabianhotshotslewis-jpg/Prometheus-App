@@ -13428,7 +13428,8 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
               <div class="prom-card p-3.5 border-l-4 border-l-amber-400">
                 <div class="text-[10px] font-bold uppercase text-amber-300">Contractor Claimed (Cum.)</div>
                 <div class="text-base font-mono-num font-black text-white mt-1">${formatJMD(ipc.totalContractorClaimedCum)}</div>
-                <div class="text-[11px] text-slate-400 mt-0.5">${escapeHTML(claim.claimNumber)} • Mode ${claim.ingestionMode.replace('MODE_', '')}</div>
+                <div class="text-[11px] text-amber-200 mt-0.5 font-bold">${(() => { const n = (claim.coverSheet && claim.coverSheet.claimNo) || parseInt(String(claim.claimNumber || '').replace(/\D/g, ''), 10) || 1; return 'Cumulative of ' + (n > 1 ? 'Claims 1 to ' + n + ' (' + n + ' claims)' : 'Claim 1 (1 claim)'); })()}</div>
+                <div class="text-[11px] text-slate-400">${escapeHTML(claim.claimNumber)} • Mode ${claim.ingestionMode.replace('MODE_', '')}</div>
               </div>
 
               <div class="prom-card p-3.5 border-l-4 border-l-emerald-400">
@@ -16333,7 +16334,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-u';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-v';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
