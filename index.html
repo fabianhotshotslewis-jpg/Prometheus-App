@@ -2529,7 +2529,11 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         const recs = []; let ctx = []; let bill = null; let started = false; let stopped = false;
         rows.forEach((r) => {
           if (stopped) return;
-          const cells = (r.cells || []).map((c) => String(c ?? ''));
+          const cells0 = (r.cells || []).map((c) => String(c ?? ''));
+          const cells = [];
+          for (let ci = 0; ci < cells0.length; ci++) {
+            if (/^\s*-\s*\$\s*$/.test(cells0[ci]) && ci + 1 < cells0.length && /^[\d,]+(\.\d+)?$/.test(cells0[ci + 1].replace(/[$\s]/g, ''))) { cells.push('-' + cells0[ci + 1].replace(/[$\s]/g, '')); ci += 1; } else cells.push(cells0[ci]);
+          }
           const text = cells.join(' ');
           const bm = text.match(/^\s*BILL\s*NO\.?\s*(\d+)/i);
           if (bm) { bill = parseInt(bm[1], 10); started = true; ctx = []; return; }
@@ -2672,6 +2676,22 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         return { map: out, unmatched, total: recs.length };
       }
 
+      function m2ExtractCoverSheet(rows) {
+        const amt = (txt) => { const m = String(txt).replace(/\$/g, ' ').match(/-?\s?\d[\d, ]*\.\d{2}\b/g); if (!m) return null; const v = parseFloat(m[m.length - 1].replace(/[\s,]/g, '')); return isFinite(v) ? v : null; };
+        const defs = [
+          ['contractValue', /^contract\s+value/i], ['grossWorks', /gross\s+value\s+of\s+contract\s+works/i], ['variations', /^variations?\b.*(add|omit)/i],
+          ['retentionWorks', /retention\s+on\s+works/i], ['materials', /full\s+value\s+of\s+materials/i], ['retentionMaterials', /retention\s+on\s+materials/i],
+          ['mobPayment', /mobili[sz]ation\s+payment/i], ['mobRepayment', /mobili[sz]ation\s+repayment/i], ['previouslyCertified', /previously\s+certified/i],
+          ['levy', /levy/i], ['amountDue', /^amt\.?\s*due|^amount\s+due/i]
+        ];
+        const out = {}; let hits = 0;
+        rows.slice(0, 80).forEach((r) => {
+          const text = (r.cells || []).join(' ').replace(/\s+/g, ' ').trim();
+          const cn = text.match(/claim\s*no\.?\s*(\d{1,3})\b/i); if (cn && out.claimNo == null) out.claimNo = parseInt(cn[1], 10);
+          defs.forEach(([k, re]) => { if (out[k] == null && re.test(text)) { const v = amt(text); if (v != null) { out[k] = v; hits += 1; } } });
+        });
+        return hits >= 4 && out.amountDue != null ? out : null;
+      }
       async function ingestContractorClaimFile(file, project, mode) {
         ensureModule2ProjectData(project);
         const ext = (file.name.split('.').pop() || '').toLowerCase();
@@ -2738,6 +2758,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
 
         // A percentage sheet (columns "% Claim" / "Claim Total") read as quantities gives nonsense such as
         // 280,003,000%. If the rows carry percent figures, treat the file as a percentage claim whatever mode was picked.
+        try { project.activeClaim.coverSheet = m2ExtractCoverSheet(rows); if (project.activeClaim.coverSheet && file && file.name) project.activeClaim.coverSheet.file = file.name; } catch (e0) { project.activeClaim.coverSheet = null; }
         let autoMode = null;
         if (!rows.some((r) => r.cm) && mode !== 'MODE_B') {
           const numCount = (r) => r.cells.filter((c) => c !== '' && !isNaN(parseNumericToken(String(c).replace(/%$/, '')))).length;
@@ -2782,7 +2803,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             const hit = toDateAssign.map.get(line.bqItemId);
             if (hit) {
               const val = Number(line.contractAmount) || hit.A;
-              const pct = Math.max(0, Math.min(100, Math.round((hit.tot / val) * 10000) / 100));
+              const pct = Math.max(0, Math.min(1000, Math.round((hit.tot / val) * 10000) / 100));
               matchedCount += 1;
               line.claimedPct = pct;
               line.totalClaimedQty = Math.round(((line.contractQty * pct) / 100) * 1000) / 1000;
@@ -3008,7 +3029,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         // Nothing above 100% can come from a sensible reading: leave those lines unclaimed and say so
         const implausible = [];
         claim.lines.forEach((line) => {
-          if ((Number(line.claimedPct) || 0) > 100.5) {
+          if ((Number(line.claimedPct) || 0) > (toDateAssign ? 1000 : 100.5)) {
             implausible.push(`${line.itemCode} ${String(line.description || '').slice(0, 30)} (read as ${Math.round(line.claimedPct)}%)`);
             line.totalClaimedQty = 0; line.presentQty = 0; line.claimedPct = 0; line.claimedRate = line.contractRate;
             matchedCount = Math.max(0, matchedCount - 1);
@@ -13377,6 +13398,21 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
         return `
           <div class="flex flex-col gap-3">
             ${renderQsReviewCard(project, 'CLAIM')}
+            ${(() => {
+              const cv = claim.coverSheet; if (!cv) return '';
+              const claimedToDate = (cv.grossWorks || 0) + (cv.variations || 0) + (cv.materials || 0);
+              const ln = (l, v, cls) => v == null ? '' : `<div class="flex justify-between gap-3 text-[11px]"><span class="text-slate-300">${l}</span><span class="font-mono-num ${cls || 'text-white'}">${formatJMD(v)}</span></div>`;
+              const diff = cv.amountDue != null ? (Number(ipc.netPayableToContractor) || 0) - cv.amountDue : null;
+              return `<div class="prom-card p-3.5 border-l-4 border-l-cyan-400 flex flex-col gap-1.5">
+                <div class="text-xs font-black uppercase text-cyan-300">The contractor's own cover sheet — ${cv.claimNo != null ? 'Claim No.' + cv.claimNo : escapeHTML(claim.claimNumber)} (as stated in the file)</div>
+                ${ln('Gross value of works completed (BQ bills)', cv.grossWorks)}${ln('Variations add / omit', cv.variations)}${ln('Materials on / off site', cv.materials)}
+                <div class="border-t border-slate-700/60 pt-1">${ln('<b>Total claimed to date (works + variations + materials)</b>', claimedToDate, 'text-amber-300 font-black')}</div>
+                ${ln('Less retention on works', cv.retentionWorks)}${ln('Less retention on materials', cv.retentionMaterials)}${ln('Add mobilization payment', cv.mobPayment)}${ln('Less mobilization repayment', cv.mobRepayment)}${ln('Less previously certified', cv.previouslyCertified)}${ln("Less 2% contractor's levy", cv.levy)}
+                <div class="border-t border-slate-700/60 pt-1">${ln('<b>Amount the contractor says is due</b>', cv.amountDue, 'text-emerald-300 font-black')}</div>
+                ${diff != null ? `<div class="text-[11px] ${Math.abs(diff) < 1 ? 'text-emerald-300' : 'text-rose-300'}">PROMETHEUS net payable below is ${formatJMD(ipc.netPayableToContractor)} — ${Math.abs(diff) < 1 ? 'same as the contractor.' : (diff > 0 ? 'MORE' : 'LESS') + ' than the contractor by ' + formatJMD(Math.abs(diff)) + ' (PM-verified progress, variations not yet approved, and the prior-certified base all affect this).'}</div>` : ''}
+                <div class="text-[10px] text-slate-400">The "Contractor Claimed (Cum.)" card below only adds up the BQ bill lines. Variations and materials on site are shown here from the cover sheet and are not in that card.</div>
+              </div>`;
+            })()}
             <!-- Module 2 Top KPI Summary Strip -->
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               <div class="prom-card p-3.5 border-l-4 border-l-amber-400">
@@ -16287,7 +16323,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-s';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-t';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
