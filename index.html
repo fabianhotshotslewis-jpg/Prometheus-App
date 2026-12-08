@@ -7206,7 +7206,8 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       const ptR = (n) => Math.round(n * 100) / 100;
       function ptNew() { return { contractValue: '', status: '', reviewed: '', voValue: '', voDate: '', claims: [], proj: {} }; }
       function ptNum(v) { if (v === '' || v == null) return null; const n = Number(String(v).replace(/[^0-9.\-]/g, '')); return isFinite(n) ? n : null; }
-      function ptM(n) { if (n == null || !isFinite(n)) return '—'; const a = Math.abs(n); const s = n < 0 ? '-' : ''; return a >= 1e6 ? s + 'J$' + (a / 1e6).toFixed(2) + 'M' : s + 'J$' + Math.round(a).toLocaleString(); }
+      function ptM(n) { if (n == null || !isFinite(n)) return '—'; const a = Math.abs(n); const frac = Math.abs(a - Math.round(a)) > 0.004; return (n < 0 ? '-' : '') + '$' + a.toLocaleString('en-US', { minimumFractionDigits: frac ? 2 : 0, maximumFractionDigits: 2 }); }
+      const ptIn = (n) => (n == null || n === '' || !isFinite(Number(n)) ? '' : ptM(Number(n)));
       function ptNorm(s) { return String(s || '').toUpperCase().replace(/&/g, ' AND ').replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim(); }
       function ptIsoOk(s) { return /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !isNaN(Date.parse(s)); }
       function ptMonths() {
@@ -7243,18 +7244,24 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         return { bq, vo, voDate, claims: ptAutoClaims(p) };
       }
       function ptSyncClaims(t, auto) {
+        t.claims.forEach((r, i) => { if (r.ai == null && !r.locked) r.ai = i; });
         auto.forEach((a, i) => {
-          const r = t.claims[i];
-          if (!r) t.claims[i] = { date: a.date, claimed: a.claimed, certified: a.certified, status: a.status, locked: false };
+          const r = t.claims.find((x) => x.ai === i);
+          if (!r) {
+            const twin = t.claims.find((x) => x.ai == null && x.date && x.date === a.date && ((ptNum(x.certified) != null && a.certified != null && Math.abs(ptNum(x.certified) - a.certified) < 1) || (ptNum(x.claimed) != null && a.claimed != null && Math.abs(ptNum(x.claimed) - a.claimed) < 1)));
+            if (twin) { twin.ai = i; twin.locked = true; } else t.claims.push({ ai: i, date: a.date, claimed: a.claimed, certified: a.certified, status: a.status, locked: false });
+          }
           else if (!r.locked) { r.date = a.date; if (a.claimed != null) r.claimed = a.claimed; r.certified = a.certified; r.status = a.status; r.dateFix = ''; }
         });
-        for (let i = t.claims.length - 1; i >= auto.length; i--) if (!t.claims[i].locked) t.claims.splice(i, 1);
+        for (let i = t.claims.length - 1; i >= 0; i--) if (t.claims[i].ai != null && t.claims[i].ai >= auto.length && !t.claims[i].locked) t.claims.splice(i, 1);
       }
+      function ptSortClaims(t) { t.claims.sort((x, y) => (ptIsoOk(x.date) ? Date.parse(x.date) : 8e15) - (ptIsoOk(y.date) ? Date.parse(y.date) : 8e15)); }
       function ptBuild(c) {
         const t = c.kind === 'project' ? (c.p.payTracker || (c.p.payTracker = ptNew())) : c.x;
         if (!Array.isArray(t.claims)) t.claims = []; if (!t.proj) t.proj = {};
         const auto = c.kind === 'project' ? ptAuto(c.p) : { bq: null, vo: null, voDate: '', claims: [] };
         if (c.kind === 'project') ptSyncClaims(t, auto.claims);
+        ptSortClaims(t);
         const manualVal = ptNum(t.contractValue);
         const value = manualVal != null ? manualVal : auto.bq;
         const voV = ptNum(t.voValue) != null ? ptNum(t.voValue) : auto.vo; const voD = t.voDate || auto.voDate || '';
@@ -7305,25 +7312,25 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       }
       function ptMonthVal(c, k) { return ptNum(c.t.proj[k]) || 0; }
       function ptBarsSvg(months, series, W, H) {
-        const pad = { l: 58, r: 10, t: 10, b: 28 }; const iw = W - pad.l - pad.r; const ih = H - pad.t - pad.b;
+        const pad = { l: 104, r: 10, t: 10, b: 28 }; const iw = W - pad.l - pad.r; const ih = H - pad.t - pad.b;
         const tot = months.map((m, i) => series.reduce((a, s) => a + (s.vals[i] || 0), 0)); const mx0 = Math.max(...tot, 1);
         const mag = Math.pow(10, Math.floor(Math.log10(mx0))); const mx = Math.ceil(mx0 / mag * 2) / 2 * mag;
         const bw = iw / months.length; let g = '';
-        for (let t = 0; t <= 4; t++) { const v = mx * t / 4; const y = pad.t + ih - ih * t / 4; g += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y}" y2="${y}" stroke="#334155" stroke-width="0.5" stroke-dasharray="${t ? '3 3' : '0'}"/><text x="${pad.l - 6}" y="${y + 3}" text-anchor="end" font-size="10" fill="#94a3b8">${v >= 1e6 ? (v / 1e6).toFixed(v / 1e6 < 10 ? 1 : 0) + 'M' : Math.round(v / 1e3) + 'k'}</text>`; }
+        for (let t = 0; t <= 4; t++) { const v = mx * t / 4; const y = pad.t + ih - ih * t / 4; g += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y}" y2="${y}" stroke="#334155" stroke-width="0.5" stroke-dasharray="${t ? '3 3' : '0'}"/><text x="${pad.l - 6}" y="${y + 3}" text-anchor="end" font-size="10" fill="#94a3b8">${ptM(v)}</text>`; }
         months.forEach((m, i) => {
           let y = pad.t + ih; const x = pad.l + bw * i + bw * 0.14; const w = bw * 0.72;
           series.forEach((s) => { const v = s.vals[i] || 0; if (v <= 0) return; const h = Math.max(1, ih * v / mx); y -= h; g += `<rect x="${x}" y="${y}" width="${w}" height="${Math.max(0, h - 1.5)}" rx="2" fill="${s.color}"><title>${escapeHTML(s.name)} · ${ptMonLabel(m)} · ${ptM(v)}</title></rect>`; });
           g += `<text x="${x + w / 2}" y="${H - 10}" text-anchor="middle" font-size="10" fill="#94a3b8">${ptMonLabel(m)}</text>`;
-          if (tot[i] > 0) g += `<text x="${x + w / 2}" y="${y - 3}" text-anchor="middle" font-size="9" fill="#cbd5e1">${(tot[i] / 1e6).toFixed(1)}</text>`;
+          if (tot[i] > 0 && bw > 78) g += `<text x="${x + w / 2}" y="${y - 3}" text-anchor="middle" font-size="9" fill="#cbd5e1">${ptM(tot[i])}</text>`;
         });
         return `<svg viewBox="0 0 ${W} ${H}" class="w-full" role="img" aria-label="Projected payments by month">${g}</svg>`;
       }
       function ptLineSvg(months, startVal, vals, contract, W, H) {
-        const pad = { l: 58, r: 14, t: 12, b: 28 }; const iw = W - pad.l - pad.r; const ih = H - pad.t - pad.b;
+        const pad = { l: 104, r: 14, t: 12, b: 28 }; const iw = W - pad.l - pad.r; const ih = H - pad.t - pad.b;
         const pts = [startVal]; vals.forEach((v) => pts.push(pts[pts.length - 1] + v));
         const mx0 = Math.max(contract || 0, ...pts, 1); const mag = Math.pow(10, Math.floor(Math.log10(mx0))); const mx = Math.ceil(mx0 / mag * 2) / 2 * mag;
         const X = (i) => pad.l + iw * i / months.length; const Y = (v) => pad.t + ih - ih * v / mx; let g = '';
-        for (let t = 0; t <= 4; t++) { const v = mx * t / 4; const y = Y(v); g += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y}" y2="${y}" stroke="#334155" stroke-width="0.5" stroke-dasharray="${t ? '3 3' : '0'}"/><text x="${pad.l - 6}" y="${y + 3}" text-anchor="end" font-size="10" fill="#94a3b8">${v >= 1e6 ? (v / 1e6).toFixed(v / 1e6 < 10 ? 1 : 0) + 'M' : Math.round(v / 1e3) + 'k'}</text>`; }
+        for (let t = 0; t <= 4; t++) { const v = mx * t / 4; const y = Y(v); g += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y}" y2="${y}" stroke="#334155" stroke-width="0.5" stroke-dasharray="${t ? '3 3' : '0'}"/><text x="${pad.l - 6}" y="${y + 3}" text-anchor="end" font-size="10" fill="#94a3b8">${ptM(v)}</text>`; }
         if (contract) g += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${Y(contract)}" y2="${Y(contract)}" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${W - pad.r}" y="${Y(contract) - 4}" text-anchor="end" font-size="10" fill="#f59e0b">Contract value ${ptM(contract)}</text>`;
         g += `<polyline fill="none" stroke="#10b981" stroke-width="2" points="${pts.map((v, i) => X(i) + ',' + Y(v)).join(' ')}"/>`;
         pts.forEach((v, i) => { g += `<circle cx="${X(i)}" cy="${Y(v)}" r="3.5" fill="#10b981" stroke="#0f172a" stroke-width="2"><title>${i ? ptMonLabel(months[i - 1]) : 'Certified to date'} · ${ptM(v)}</title></circle>`; });
@@ -7350,15 +7357,15 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             const cl = ptNum(r.claimed); const ce = ptNum(r.certified); const over = cl != null && ce != null && ce > cl + 0.5;
             return `<tr class="border-t border-slate-800"><td class="px-2 py-1 font-bold text-slate-300">${i + 1}</td>
               <td class="px-1"><input type="date" data-pt="${key}|cdate|${i}" value="${ptIsoOk(r.date) ? r.date : ''}" class="${inp} ${r.dateFix ? 'border-amber-400' : ''}"/></td>
-              <td class="px-1"><input data-pt="${key}|cclaimed|${i}" value="${cl == null ? '' : cl}" inputmode="decimal" class="${inp} w-32 text-right font-mono-num"/></td>
-              <td class="px-1"><input data-pt="${key}|ccert|${i}" value="${ce == null ? '' : ce}" inputmode="decimal" class="${inp} w-32 text-right font-mono-num ${over ? 'border-rose-400' : ''}"/></td>
+              <td class="px-1"><input data-pt="${key}|cclaimed|${i}" value="${ptIn(cl)}" inputmode="decimal" class="${inp} w-40 text-right font-mono-num"/></td>
+              <td class="px-1"><input data-pt="${key}|ccert|${i}" value="${ptIn(ce)}" inputmode="decimal" class="${inp} w-40 text-right font-mono-num ${over ? 'border-rose-400' : ''}"/></td>
               <td class="px-1"><select data-pt="${key}|cstatus|${i}" class="${inp}">${['', ...PT_STATUSES].map((s) => `<option ${(r.status || '') === s ? 'selected' : ''}>${s}</option>`).join('')}</select></td>
-              <td class="px-1 text-[10px] text-slate-500">${c.kind === 'project' ? (r.locked ? '<button type="button" data-pt-act="unlock|' + key + '|' + i + '" class="text-amber-300 cursor-pointer" title="Typed by you. Click to take the value from PROMETHEUS again.">✎ typed · ↺</button>' : 'from PROMETHEUS') : ''}</td>
+              <td class="px-1 text-[10px] text-slate-500">${c.kind === 'project' ? (r.locked ? (r.ai != null ? '<button type="button" data-pt-act="unlock|' + key + '|' + i + '" class="text-amber-300 cursor-pointer" title="Typed by you. Click to take the value from PROMETHEUS again.">✎ typed · ↺</button>' : '<span class="text-slate-400">entered by you</span>') : 'from PROMETHEUS') : ''}</td>
               <td class="px-1"><button type="button" data-pt-act="delclaim|${key}|${i}" class="text-rose-300 text-xs cursor-pointer" aria-label="Delete claim ${i + 1}">✕</button></td></tr>`;
           }).join('');
           return `<tr><td colspan="11" class="bg-slate-950/60 px-4 py-3"><div class="text-[10px] font-black uppercase text-sky-300 mb-1">Claims — ${escapeHTML(c.school)}</div>
             <table class="text-xs"><thead><tr class="text-[10px] uppercase text-slate-500"><th class="px-2 text-left">#</th><th class="text-left">Claim date</th><th class="text-right">Value claimed</th><th class="text-right">Certified payment</th><th class="text-left">Status</th><th></th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="7" class="px-2 py-2 text-slate-500">No claims yet.</td></tr>'}</tbody></table>
-            <div class="mt-2 flex flex-wrap gap-2"><button type="button" data-pt-act="addclaim|${key}" class="px-2 py-1 text-[11px] rounded border border-slate-600 text-slate-200 cursor-pointer">+ Add claim</button>${c.kind === 'extra' ? `<button type="button" data-pt-act="delextra|${key}" class="px-2 py-1 text-[11px] rounded border border-rose-500/50 text-rose-300 cursor-pointer">Remove this contract</button>` : '<span class="text-[10px] text-slate-500 self-center">Rows marked "from PROMETHEUS" follow the certificates in the Claims & IPC module. Type over a value to keep your own figure.</span>'}</div>
+            <div class="mt-2 flex flex-wrap gap-2"><button type="button" data-pt-act="addclaim|${key}" class="px-2 py-1 text-[11px] rounded border border-slate-600 text-slate-200 cursor-pointer">+ Add claim (any past date)</button>${c.kind === 'extra' ? `<button type="button" data-pt-act="delextra|${key}" class="px-2 py-1 text-[11px] rounded border border-rose-500/50 text-rose-300 cursor-pointer">Remove this contract</button>` : '<span class="text-[10px] text-slate-500 self-center">Rows marked "from PROMETHEUS" follow the certificates in the Claims & IPC module. Type over a value to keep your own figure.</span>'}</div>
             ${c.flags.length ? `<div class="mt-2 text-[11px] space-y-0.5">${c.flags.map((x) => `<div class="${x.sev === 'bad' ? 'text-rose-300' : x.sev === 'warn' ? 'text-amber-300' : 'text-sky-300'}">${x.sev === 'bad' ? '🔴' : x.sev === 'warn' ? '🟠' : '🔵'} ${escapeHTML(x.text)}</div>`).join('')}</div>` : ''}</td></tr>`;
         };
         const tblRows = groups.map((g) => `
@@ -7367,9 +7374,9 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             return `<tr class="border-t border-slate-800 hover:bg-slate-800/30"><td class="px-2 py-1"><button type="button" data-pt-act="toggle|${key}" class="text-slate-400 mr-1 cursor-pointer" aria-label="Show claims">${isOpen ? '▾' : '▸'}</button>${c.kind === 'extra' ? `<input data-pt="${key}|school" value="${escapeHTML(c.school)}" placeholder="School / project" class="${inp} w-44"/>` : `<span class="font-bold text-white">${escapeHTML(c.school)}</span>`}</td>
               <td class="px-2 text-[11px] text-slate-300">${c.kind === 'extra' ? `<input data-pt="${key}|contractor" value="${escapeHTML(c.contractor)}" placeholder="Contractor" class="${inp} w-40"/>` : escapeHTML(c.contractor)}</td>
               <td class="px-2">${stSel(c, c.t.status)}</td>
-              <td class="px-2"><input data-pt="${key}|value" value="${ptNum(c.t.contractValue) != null ? ptNum(c.t.contractValue) : (c.auto.bq != null ? c.auto.bq : '')}" inputmode="decimal" class="${inp} w-32 text-right font-mono-num ${c.value == null ? 'border-rose-400' : ''}" title="${c.valueSrc === 'BQ' ? 'Taken from the BQ in PROMETHEUS. Type to override.' : c.valueSrc === 'typed' ? 'Typed by you' : 'Missing'}"/>${c.valueSrc === 'BQ' ? '<div class="text-[9px] text-slate-500 text-right">from BQ</div>' : ''}</td>
+              <td class="px-2"><input data-pt="${key}|value" value="${ptIn(ptNum(c.t.contractValue) != null ? ptNum(c.t.contractValue) : (c.auto.bq != null ? c.auto.bq : ''))}" inputmode="decimal" class="${inp} w-40 text-right font-mono-num ${c.value == null ? 'border-rose-400' : ''}" title="${c.valueSrc === 'BQ' ? 'Taken from the BQ in PROMETHEUS. Type to override.' : c.valueSrc === 'typed' ? 'Typed by you' : 'Missing'}"/>${c.valueSrc === 'BQ' ? '<div class="text-[9px] text-slate-500 text-right">from BQ</div>' : ''}</td>
               <td class="px-2"><select data-pt="${key}|reviewed" class="${inp}"><option value=""></option>${['Yes', 'No'].map((s) => `<option ${c.t.reviewed === s ? 'selected' : ''}>${s}</option>`).join('')}</select></td>
-              <td class="px-2"><input data-pt="${key}|voValue" value="${c.voV == null ? '' : c.voV}" inputmode="decimal" class="${inp} w-24 text-right font-mono-num" placeholder="VO value"/></td>
+              <td class="px-2"><input data-pt="${key}|voValue" value="${ptIn(c.voV)}" inputmode="decimal" class="${inp} w-32 text-right font-mono-num" placeholder="VO value"/></td>
               <td class="px-2"><input type="date" data-pt="${key}|voDate" value="${ptIsoOk(c.voD) ? c.voD : ''}" class="${inp}"/></td>
               <td class="px-2 text-right font-mono-num">${ptM(c.totClaimed)}</td><td class="px-2 text-right font-mono-num font-bold text-emerald-300">${ptM(c.totCert)}</td>
               <td class="px-2 text-right font-mono-num">${ptM(c.balance)}</td>
@@ -7377,7 +7384,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         const projHead = months.map((m) => `<th class="px-1 text-right font-bold">${ptMonLabel(m)}</th>`).join('');
         const projRows = groups.map((g) => {
           const gv = months.map((m) => g.items.reduce((a, c) => a + ptMonthVal(c, m), 0));
-          return `<tr class="bg-slate-800/70"><td class="px-2 py-1 font-black text-emerald-300 text-xs uppercase sticky left-0 bg-slate-800 whitespace-nowrap">${escapeHTML(g.name)}</td><td class="px-2 text-right font-mono-num">${ptM(g.balance)}</td>${gv.map((v) => `<td class="px-1 text-right font-mono-num">${v ? (v / 1e6).toFixed(2) : ''}</td>`).join('')}<td class="px-2 text-right font-mono-num font-bold">${ptM(g.projTotal)}</td></tr>${g.items.map((c) => { const key = c.kind + '|' + c.id; return `<tr class="border-t border-slate-800"><td class="px-2 py-1 text-white sticky left-0 bg-slate-900 whitespace-nowrap">${escapeHTML(c.school || '(no name)')}</td><td class="px-2 text-right font-mono-num text-slate-300">${ptM(c.balance)}</td>${months.map((m) => `<td class="px-0.5"><input data-pt="${key}|proj|${m}" value="${c.t.proj[m] == null || c.t.proj[m] === '' ? '' : c.t.proj[m]}" inputmode="decimal" class="${inp} w-24 text-right font-mono-num"/></td>`).join('')}<td class="px-2 text-right font-mono-num ${c.balance != null && c.projTotal > c.balance + 0.5 ? 'text-amber-300 font-bold' : ''}">${ptM(c.projTotal)}</td></tr>`; }).join('')}`;
+          return `<tr class="bg-slate-800/70"><td class="px-2 py-1 font-black text-emerald-300 text-xs uppercase sticky left-0 bg-slate-800 whitespace-nowrap">${escapeHTML(g.name)}</td><td class="px-2 text-right font-mono-num">${ptM(g.balance)}</td>${gv.map((v) => `<td class="px-1 text-right font-mono-num">${v ? ptM(v) : ''}</td>`).join('')}<td class="px-2 text-right font-mono-num font-bold">${ptM(g.projTotal)}</td></tr>${g.items.map((c) => { const key = c.kind + '|' + c.id; return `<tr class="border-t border-slate-800"><td class="px-2 py-1 text-white sticky left-0 bg-slate-900 whitespace-nowrap">${escapeHTML(c.school || '(no name)')}</td><td class="px-2 text-right font-mono-num text-slate-300">${ptM(c.balance)}</td>${months.map((m) => `<td class="px-0.5"><input data-pt="${key}|proj|${m}" value="${ptIn(c.t.proj[m])}" inputmode="decimal" class="${inp} w-32 text-right font-mono-num"/></td>`).join('')}<td class="px-2 text-right font-mono-num ${c.balance != null && c.projTotal > c.balance + 0.5 ? 'text-amber-300 font-bold' : ''}">${ptM(c.projTotal)}</td></tr>`; }).join('')}`;
         }).join('');
         const pv = months.map((m) => list.reduce((a, c) => a + ptMonthVal(c, m), 0)); const pvTot = ptR(pv.reduce((a, b) => a + b, 0)); const pBal = ptR(withVal.reduce((a, c) => a + c.balance, 0));
         let run = 0; const cumRow = pv.map((v) => { run += v; return run; });
@@ -7405,11 +7412,11 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           <div class="prom-card p-3"><div class="flex flex-wrap items-end justify-between gap-2 mb-2"><div><div class="text-xs font-black uppercase tracking-wider text-sky-300">Monthly payment projection</div><div class="text-[11px] text-slate-400">Type the amount you expect to pay each month (J$). Totals, balances and charts update.</div></div>
             <div class="flex flex-wrap gap-2 items-end text-[10px] font-bold uppercase text-slate-400"><label>Start month<input type="month" id="ptStartSel" value="${months[0]}" class="block ${inp} normal-case"/></label><label>Months<select id="ptNSel" class="block ${inp}">${[6, 10, 12, 18, 24].map((n) => `<option ${months.length === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label>Chart<select id="ptChartSel" class="block ${inp} normal-case"><option value="all">Whole portfolio</option>${list.map((c) => `<option value="${escapeHTML(c.kind + '|' + c.id)}" ${scope === c ? 'selected' : ''}>${escapeHTML(c.school || '(no name)')}</option>`).join('')}</select></label></div></div>
             <div class="overflow-x-auto"><table class="text-xs min-w-full"><thead><tr class="text-[10px] uppercase text-slate-400 bg-slate-950"><th class="px-2 py-2 text-left sticky left-0 bg-slate-950">Contract</th><th class="px-2 text-right">Balance</th>${projHead}<th class="px-2 text-right">Projected</th></tr></thead><tbody>${projRows}
-              <tr class="border-t-2 border-emerald-500/60 bg-slate-950 font-black"><td class="px-2 py-1.5 sticky left-0 bg-slate-950">PORTFOLIO</td><td class="px-2 text-right font-mono-num">${ptM(pBal)}</td>${pv.map((v) => `<td class="px-1 text-right font-mono-num">${v ? (v / 1e6).toFixed(2) : ''}</td>`).join('')}<td class="px-2 text-right font-mono-num">${ptM(pvTot)}</td></tr>
-              <tr class="text-slate-300"><td class="px-2 py-1 sticky left-0 bg-slate-900">Cumulative projected</td><td></td>${cumRow.map((v) => `<td class="px-1 text-right font-mono-num">${v ? (v / 1e6).toFixed(1) : ''}</td>`).join('')}<td></td></tr>
-              <tr class="text-slate-300"><td class="px-2 py-1 sticky left-0 bg-slate-900">Balance after projection</td><td></td>${cumRow.map((v) => `<td class="px-1 text-right font-mono-num ${pBal - v < -0.5 ? 'text-rose-300' : ''}">${((pBal - v) / 1e6).toFixed(1)}</td>`).join('')}<td></td></tr></tbody></table></div>
-            <div class="text-[10px] text-slate-500 mt-1">Amounts in the grid are J$; the totals row shows millions.</div></div>
-          ${hasProj || scope ? `<div class="grid grid-cols-1 xl:grid-cols-2 gap-3"><div class="prom-card p-3"><div class="text-xs font-black uppercase tracking-wider text-slate-300 mb-1">Projected payout per month${scope ? ' — ' + escapeHTML(scope.school) : ''} (J$ millions)</div>${ptBarsSvg(months, barSeries, 640, 240)}${legend}</div><div class="prom-card p-3"><div class="text-xs font-black uppercase tracking-wider text-slate-300 mb-1">Certified to date plus projected, against contract value${scope ? ' — ' + escapeHTML(scope.school) : ''}</div>${ptLineSvg(months, lineStart || 0, lineVals, lineContract || 0, 640, 240)}</div></div>` : '<div class="prom-card p-3 text-xs text-slate-400">Enter amounts in the projection grid to see the charts.</div>'}
+              <tr class="border-t-2 border-emerald-500/60 bg-slate-950 font-black"><td class="px-2 py-1.5 sticky left-0 bg-slate-950">PORTFOLIO</td><td class="px-2 text-right font-mono-num">${ptM(pBal)}</td>${pv.map((v) => `<td class="px-1 text-right font-mono-num">${v ? ptM(v) : ''}</td>`).join('')}<td class="px-2 text-right font-mono-num">${ptM(pvTot)}</td></tr>
+              <tr class="text-slate-300"><td class="px-2 py-1 sticky left-0 bg-slate-900">Cumulative projected</td><td></td>${cumRow.map((v) => `<td class="px-1 text-right font-mono-num">${v ? ptM(v) : ''}</td>`).join('')}<td></td></tr>
+              <tr class="text-slate-300"><td class="px-2 py-1 sticky left-0 bg-slate-900">Balance after projection</td><td></td>${cumRow.map((v) => `<td class="px-1 text-right font-mono-num ${pBal - v < -0.5 ? 'text-rose-300' : ''}">${ptM(pBal - v)}</td>`).join('')}<td></td></tr></tbody></table></div>
+            <div class="text-[10px] text-slate-500 mt-1">Amounts are in Jamaican dollars. Set the start month to an earlier month to record payments already made.</div></div>
+          ${hasProj || scope ? `<div class="grid grid-cols-1 xl:grid-cols-2 gap-3"><div class="prom-card p-3"><div class="text-xs font-black uppercase tracking-wider text-slate-300 mb-1">Projected payout per month${scope ? ' — ' + escapeHTML(scope.school) : ''}</div>${ptBarsSvg(months, barSeries, 640, 240)}${legend}</div><div class="prom-card p-3"><div class="text-xs font-black uppercase tracking-wider text-slate-300 mb-1">Certified to date plus projected, against contract value${scope ? ' — ' + escapeHTML(scope.school) : ''}</div>${ptLineSvg(months, lineStart || 0, lineVals, lineContract || 0, 640, 240)}</div></div>` : '<div class="prom-card p-3 text-xs text-slate-400">Enter amounts in the projection grid to see the charts.</div>'}
         </div>`;
       }
       function ptFind(kind, id) { if (kind === 'project') { const p = (state.projects || []).find((x) => x.id === id); return p ? { t: p.payTracker || (p.payTracker = ptNew()), p } : null; } const x = (state.payExtra || []).find((e) => e.id === id); return x ? { t: x, x } : null; }
@@ -7472,8 +7479,8 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           const last = B.length; const r = B.length + 1; brs.push(r); const row = [g.name + ' — SUBTOTAL', '']; for (let k = 2; k < mc + months.length + 2; k++) row.push({ f: `SUM(${col(k)}${first}:${col(k)}${last})`, v: 0 }); row.push({ f: `E${r}-${col(mc + months.length)}${r}`, v: 0 }); B.push(row); B.push([]);
         });
         const r = B.length + 1; const row = ['PORTFOLIO TOTAL', '']; for (let k = 2; k < mc + months.length + 2; k++) row.push({ f: 'SUM(' + brs.map((x) => col(k) + x).join(',') + ')', v: 0 }); row.push({ f: `E${r}-${col(mc + months.length)}${r}`, v: 0 }); B.push(row);
-        const mk = (aoa) => { const ws = {}; let maxc = 0; aoa.forEach((rr, ri) => rr.forEach((cell, ci) => { if (cell === '' || cell == null) return; maxc = Math.max(maxc, ci); const ref = col(ci) + (ri + 1); ws[ref] = (cell && typeof cell === 'object') ? { t: 'n', f: cell.f, v: typeof cell.v === 'number' ? cell.v : 0 } : (typeof cell === 'number' ? { t: 'n', v: cell } : { t: 's', v: String(cell) }); })); ws['!ref'] = 'A1:' + col(maxc) + aoa.length; ws['!cols'] = [{ wch: 34 }, { wch: 30 }]; return ws; };
-        const wb = XLSX.utils.book_new(); wb.Workbook = { CalcPr: { fullCalcOnLoad: true } }; XLSX.utils.book_append_sheet(wb, mk(A), 'Payment Tracker'); XLSX.utils.book_append_sheet(wb, mk(B), 'Monthly Cashflow'); return wb;
+        const MONEY = '"$"#,##0.00'; const mk = (aoa, fmt) => { const ws = {}; let maxc = 0; aoa.forEach((rr, ri) => rr.forEach((cell, ci) => { if (cell === '' || cell == null) return; maxc = Math.max(maxc, ci); const ref = col(ci) + (ri + 1); const num = (cell && typeof cell === 'object') || typeof cell === 'number'; ws[ref] = (cell && typeof cell === 'object') ? { t: 'n', f: cell.f, v: typeof cell.v === 'number' ? cell.v : 0 } : (typeof cell === 'number' ? { t: 'n', v: cell } : { t: 's', v: String(cell) }); if (num && fmt && ri > 0) { const z = fmt(ci); if (z) ws[ref].z = z; } })); ws['!ref'] = 'A1:' + col(maxc) + aoa.length; ws['!cols'] = [{ wch: 34 }, { wch: 30 }]; return ws; };
+        const wb = XLSX.utils.book_new(); wb.Workbook = { CalcPr: { fullCalcOnLoad: true } }; XLSX.utils.book_append_sheet(wb, mk(A, (ci) => (ci === tot0 + 3 ? '0.0%' : (ci === 2 || ci === 5 || (ci >= cs && ci < tot0 && (ci - cs) % 4 !== 0 && (ci - cs) % 4 !== 3) || (ci >= tot0 && ci < tot0 + 3)) ? MONEY : null)), 'Payment Tracker'); XLSX.utils.book_append_sheet(wb, mk(B, (ci) => (ci >= 2 ? MONEY : null)), 'Monthly Cashflow'); return wb;
       }
       function bindPaymentTracker() {
         const root = document.getElementById('app') || document.body;
@@ -7495,8 +7502,8 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           if (act === 'toggle') { state.ptOpen[key] = !state.ptOpen[key]; renderApp(); return; }
           if (act === 'open') { state.ptOpen[rest.join('|')] = true; renderApp(); return; }
           if (act === 'addcontract') { (state.payExtra = state.payExtra || []).push(Object.assign(ptNew(), { id: 'px-' + Date.now(), school: '', contractor: '' })); persistState(); renderApp(); return; }
-          if (act === 'addclaim') { const f = find(key); if (!f) return; f.t.claims.push({ date: '', claimed: null, certified: null, status: 'Received', locked: true }); state.ptOpen[key] = true; persistState(); renderApp(); return; }
-          if (act === 'delclaim') { const f = find(key); if (!f) return; const rw = f.t.claims[Number(idx)]; if (f.p && rw && !rw.locked) { state.ptNote = 'That claim comes from the Claims & IPC module in PROMETHEUS, so it cannot be deleted here. Type over its values to keep your own figures.'; renderApp(); return; } if (!window.confirm('Delete claim ' + (Number(idx) + 1) + '?')) return; f.t.claims.splice(Number(idx), 1); persistState(); renderApp(); return; }
+          if (act === 'addclaim') { const f = find(key); if (!f) return; f.t.claims.push({ date: '', claimed: null, certified: null, status: '', locked: true }); state.ptOpen[key] = true; persistState(); renderApp(); return; }
+          if (act === 'delclaim') { const f = find(key); if (!f) return; const rw = f.t.claims[Number(idx)]; if (f.p && rw && rw.ai != null) { state.ptNote = 'That claim comes from the Claims & IPC module in PROMETHEUS, so it cannot be deleted here. Type over its values to keep your own figures.'; renderApp(); return; } if (!window.confirm('Delete claim ' + (Number(idx) + 1) + '?')) return; f.t.claims.splice(Number(idx), 1); persistState(); renderApp(); return; }
           if (act === 'unlock') { const f = find(key); if (f && f.t.claims[Number(idx)]) { f.t.claims[Number(idx)].locked = false; persistState(); renderApp(); } return; }
           if (act === 'delextra') { if (!window.confirm('Remove this contract from the tracker?')) return; const [, id] = key.split('|'); state.payExtra = (state.payExtra || []).filter((x) => x.id !== id); persistState(); renderApp(); return; }
           if (act === 'import') { document.getElementById('ptFile')?.click(); return; }
@@ -15835,7 +15842,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 8-Dec-a';
+        if (btn) btn.textContent = (theme === 'light' ? '🌙 Dark mode' : '☀️ Light mode') + ' · build 8-Dec-b';
         try { localStorage.setItem(THEME_KEY, theme); } catch (err) { /* storage unavailable */ }
       }
       (function initThemeToggle() {
