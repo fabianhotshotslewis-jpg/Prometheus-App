@@ -13209,6 +13209,17 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
               </div>
 
               ${(() => {
+                const certsB = (project.certifiedCertificates || []).slice().sort((x, y) => String(x.valuationDate || '').localeCompare(String(y.valuationDate || '')));
+                const prevTxt = certsB.length ? certsB.map((c) => escapeHTML(c.ipcNumber)).join(', ') : 'none yet';
+                const onlyThis = !!state.m2ThisClaimOnly;
+                const thisCount = ipc.evaluatedLines.filter((l) => (Number(l.totalClaimedQty) || 0) > 0 || (Number(l.presentQty) || 0) > 0 || (claim.shownLineIds || []).includes(l.bqItemId)).length;
+                return `<div class="prom-subcard p-3 border-l-4 border-l-cyan-400 flex flex-col gap-1.5">
+                  <div class="text-sm font-black text-cyan-300">You are working on ${escapeHTML(claim.claimNumber)} · valuation date ${escapeHTML(String(claim.valuationDate || '—').slice(0, 10))} · ${claim.status === 'ADMIN_APPROVED_LOCKED' ? 'APPROVED &amp; LOCKED' : 'DRAFT / IN REVIEW'}</div>
+                  <div class="text-[11px] text-slate-300">Earlier claims already saved: <b>${prevTxt}</b>. <b>Prev. Qty</b> is what those earlier claims certified. <b>Pres. / Total Qty / Claimed</b> belong to ${escapeHTML(claim.claimNumber)} only. Lines with nothing claimed on ${escapeHTML(claim.claimNumber)} yet: ${ipc.evaluatedLines.filter((l) => l.inClaim).length - thisCount}.</div>
+                  <label class="flex items-center gap-2 text-[11px] text-slate-200 cursor-pointer"><input type="checkbox" id="m2ThisClaimOnlyChk" ${onlyThis ? 'checked' : ''}> Show only lines claimed on ${escapeHTML(claim.claimNumber)} (${thisCount})</label>
+                </div>`;
+              })()}
+              ${(() => {
                 const hidden = ipc.evaluatedLines.filter((l) => !l.inClaim);
                 const shown = ipc.evaluatedLines.length - hidden.length;
                 return `<div class="flex flex-wrap items-center gap-2 text-xs">
@@ -13251,6 +13262,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                   <tbody class="divide-y divide-slate-800/70 font-mono-num">
                     ${(() => { let gBill = null; let gStruct = null; let gPart = null; return ipc.evaluatedLines
                       .filter((l) => state.m2ShowFullBq || l.inClaim)
+                      .filter((l) => !state.m2ThisClaimOnly || state.m2ShowFullBq || (Number(l.totalClaimedQty) || 0) > 0 || (Number(l.presentQty) || 0) > 0 || (claim.shownLineIds || []).includes(l.bqItemId))
                       .map((l) => {
                         const rateAltered = Math.abs(l.claimedRate - l.contractRate) > 0.01;
                         let groupRows = '';
@@ -16241,7 +16253,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-n';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-o';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -19046,6 +19058,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           renderApp();
         });
 
+        document.getElementById('m2ThisClaimOnlyChk')?.addEventListener('change', (e) => { state.m2ThisClaimOnly = !!e.target.checked; renderApp(); });
         document.getElementById('deleteM2ClaimBtn')?.addEventListener('click', () => {
           const project = getCurrentProject();
           ensureModule2ProjectData(project);
