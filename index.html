@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="9-Dec-zzw">
+<meta name="prom-build" content="9-Dec-zzx">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7243,7 +7243,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   <button type="submit" class="py-2.5 rounded-lg bg-cyan-500 text-slate-950 font-black uppercase cursor-pointer">Connect</button>
                 </form>
               </details>
-              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 9-Dec-zzw)</button>
+              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 9-Dec-zzx)</button>
               <div class="text-[11px] text-slate-400 border-t border-slate-800 pt-3 flex items-center justify-between">
                 <span>Jurisdiction: Jamaica GOJ / SMM2 (JMD)</span>
                 <span class="font-mono-num text-emerald-400">Phase 1 Sandbox</span>
@@ -8331,6 +8331,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 ${critical === 0 && attention === 0
                   ? chip('✅ On track — nothing needs attention', ok)
                   : `${critical ? chip(`🔴 ${critical} critical`, bad) : ''}${attention ? chip(`🟠 ${attention} need attention`, warn) : ''}`}
+                <button type="button" data-open-pay class="px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase cursor-pointer">💳 Record a payment</button>
                 <span class="font-mono-num text-[11px] text-slate-400">Retention ${project.retentionPct}% • Levy ${project.levyEnabled ? '2%' : 'OFF'} • GCT ${project.gctRate}%</span>
               </div>
             </div>
@@ -12845,6 +12846,40 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
         `;
       }
 
+      function renderPayModal(project) {
+        if (!state.payModal) return '';
+        const certs = computeModule5Portfolio([project], state.m5AgingThresholdDays).allCertificates.filter((c) => c.payoutStage !== 'PAID');
+        const inp = 'w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-white text-sm';
+        const today = new Date().toISOString().slice(0, 10);
+        return `
+          <div class="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 overflow-y-auto">
+            <div class="prom-card max-w-lg w-full p-5 flex flex-col gap-3 my-auto">
+              <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                <span class="text-sm font-black uppercase text-white">💳 Record a payment received</span>
+                <button type="button" id="payModalClose" class="text-slate-300 hover:text-white text-lg font-bold cursor-pointer">✕</button>
+              </div>
+              <form id="payModalForm" class="flex flex-col gap-3">
+                <label class="text-[11px] font-bold uppercase text-slate-300">Amount paid (J$)<input name="amt" type="number" step="0.01" min="0.01" required class="${inp} font-mono-num" /></label>
+                <div class="grid grid-cols-2 gap-2">
+                  <label class="text-[11px] font-bold uppercase text-slate-300">Date paid<input name="date" type="date" required value="${today}" class="${inp}" /></label>
+                  <label class="text-[11px] font-bold uppercase text-slate-300">Voucher / reference<input name="ref" type="text" placeholder="e.g. PV-5102" class="${inp}" /></label>
+                </div>
+                <label class="text-[11px] font-bold uppercase text-slate-300">This payment is for
+                  <select name="target" id="payTarget" class="${inp}">
+                    ${certs.map((c) => `<option value="${escapeHTML(c.id)}">${escapeHTML(c.ipcNumber)} · owed ${formatJMD(c.stillOwed)}</option>`).join('')}
+                    <option value="__NEW__" ${certs.length ? '' : 'selected'}>No IPC on file — payment made before I took over (adds it to claim history)</option>
+                  </select>
+                </label>
+                <label id="payNewNumRow" class="text-[11px] font-bold uppercase text-slate-300 ${certs.length ? 'hidden' : ''}">IPC number for this payment<input name="num" type="number" min="1" value="${m2NextIpcNumber(project)}" class="${inp}" /></label>
+                <div class="text-[11px] text-slate-400">The contract balance, paid-out total and the Payment Tracker update straight away. Retention comes from the project setting (${project.retentionPct}%).</div>
+                <div class="flex justify-end gap-2">
+                  <button type="button" id="payModalCancel" class="px-4 py-2 rounded-lg bg-slate-800 border border-slate-600 text-slate-200 text-xs font-bold cursor-pointer">Cancel</button>
+                  <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase cursor-pointer">✓ Save payment</button>
+                </div>
+              </form>
+            </div>
+          </div>`;
+      }
       function renderVoCreateModal(project) {
         if (!state.voCreateModal) return '';
         const activeBqItems = (project.bqItems || []).filter((i) => !i.isOmitted);
@@ -13260,7 +13295,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
         }).join('');
         return `<div class="prom-card p-4 flex flex-col gap-3">
           <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
-            <div><h3 class="text-sm font-black uppercase text-white">Payments Received per IPC</h3>
+            <div><button type="button" data-open-pay class="mb-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase cursor-pointer">💳 Record a payment</button><h3 class="text-sm font-black uppercase text-white">Payments Received per IPC</h3>
             <p class="text-xs text-slate-400">Record what the contractor was actually paid on each certified IPC. Enter less than the net payable for a part payment and add the next one later. The Payment Tracker and the unpaid exposure update automatically.</p></div>
             <div class="text-right text-xs"><div class="text-slate-400">Paid <strong class="font-mono-num text-emerald-300">${formatJMD(paidTotal)}</strong></div><div class="text-slate-400">Still owed <strong class="font-mono-num text-amber-300">${formatJMD(owedTotal)}</strong></div></div>
           </div>
@@ -16965,7 +17000,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '9-Dec-zzw';
+      const APP_BUILD = '9-Dec-zzx';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -17550,7 +17585,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             <select id="siteProjectSel" class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-bold text-white">${state.projects.map((p) => `<option value="${p.id}" ${p.id === project.id ? 'selected' : ''}>${escapeHTML(p.name)}</option>`).join('')}</select>
             <button type="button" id="siteExit" class="px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer whitespace-nowrap">Full app</button>
           </div>
-          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 9-Dec-zzw<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
+          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 9-Dec-zzx<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
           <nav class="fixed bottom-0 inset-x-0 z-40 bg-slate-950/95 backdrop-blur border-t border-slate-800 grid grid-cols-4">${nav.map(([id, ic, lb]) => `<button type="button" data-site-tab="${id}" class="py-3 flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer ${tab === id ? 'text-emerald-300 border-t-2 border-emerald-400' : 'text-slate-400 border-t-2 border-transparent'}"><span class="text-xl leading-none">${ic}</span>${lb}</button>`).join('')}</nav>
         </div>`;
       }
@@ -17754,6 +17789,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           ${renderOverrideSectionTotalModal()}
           ${renderNewProjectModal()}
           ${renderDeleteProjectModal()}
+          ${renderPayModal(project)}
           ${renderVoCreateModal(project)}
           ${renderVoInspectModal(project)}
           ${renderVoUploadPreviewModal(project)}
@@ -20283,6 +20319,20 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           const project = getCurrentProject(); if (!project) return; const num = project.activeClaim.claimNumber;
           if (!window.confirm('Save ' + num + ' to the claim history and open the next claim?')) return;
           const rec = m2CloseActiveClaim(project); if (rec) { notify('📚 ' + rec.ipcNumber + ' saved to history — ' + project.activeClaim.claimNumber + ' is ready for upload'); renderApp(); }
+        });
+        document.querySelectorAll('[data-open-pay]').forEach((b) => b.addEventListener('click', () => { state.payModal = true; renderApp(); }));
+        ['payModalClose', 'payModalCancel'].forEach((id) => document.getElementById(id)?.addEventListener('click', () => { state.payModal = false; renderApp(); }));
+        document.getElementById('payTarget')?.addEventListener('change', (e) => { document.getElementById('payNewNumRow')?.classList.toggle('hidden', e.target.value !== '__NEW__'); });
+        document.getElementById('payModalForm')?.addEventListener('submit', (e) => {
+          e.preventDefault(); const project = getCurrentProject(); if (!project) return; const el = e.target.elements;
+          const amt = Math.round(Number(el.amt.value) * 100) / 100; if (!(amt > 0)) { notify('⚠️ Enter the amount paid.'); return; }
+          const date = el.date.value; const ref = (el.ref.value || '').trim();
+          if (el.target.value === '__NEW__') {
+            const r = m2AddBackdatedIpc(project, { num: el.num.value, date, claimed: '', gross: '', net: amt, file: '', note: 'Payment entered directly (no claim file).' });
+            if (r.error) { notify('⚠️ ' + r.error); return; }
+            m2RecordPayment(project, r.rec.id, amt, date, ref);
+          } else if (!m2RecordPayment(project, el.target.value, amt, date, ref)) { notify('⚠️ Could not record that payment.'); return; }
+          state.payModal = false; persistState(); renderApp();
         });
         document.getElementById('m2BackdatedForm')?.addEventListener('submit', (e) => {
           e.preventDefault(); const project = getCurrentProject(); if (!project) return; const el = e.target.elements;
