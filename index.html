@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="9-Dec-zzp">
+<meta name="prom-build" content="9-Dec-zzq">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -5759,7 +5759,10 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               lineBuckets.get(yKey).push({ x: item.transform?.[4] || 0, str });
             });
 
-            if (lineBuckets.size > 0) {
+            // A phone scan (CamScanner etc.) often carries a tiny text layer — just the app's watermark — over a page image.
+            // That is not a typed page: with almost no real text on it, read the page image with OCR instead.
+            let nativeChars = 0; lineBuckets.forEach((arr) => arr.forEach((t) => { nativeChars += t.str.replace(/[\s\W_]/g, '').length; }));
+            if (lineBuckets.size > 0 && (nativeChars >= 120 || typeof Tesseract === 'undefined')) {
               const sortedYs = Array.from(lineBuckets.keys()).sort((a, b) => b - a);
               sortedYs.forEach((y) => {
                 const rowTokens = lineBuckets
@@ -7238,7 +7241,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   <button type="submit" class="py-2.5 rounded-lg bg-cyan-500 text-slate-950 font-black uppercase cursor-pointer">Connect</button>
                 </form>
               </details>
-              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 9-Dec-zzp)</button>
+              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 9-Dec-zzq)</button>
               <div class="text-[11px] text-slate-400 border-t border-slate-800 pt-3 flex items-center justify-between">
                 <span>Jurisdiction: Jamaica GOJ / SMM2 (JMD)</span>
                 <span class="font-mono-num text-emerald-400">Phase 1 Sandbox</span>
@@ -16954,7 +16957,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '9-Dec-zzp';
+      const APP_BUILD = '9-Dec-zzq';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -17402,7 +17405,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             <select id="siteProjectSel" class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-bold text-white">${state.projects.map((p) => `<option value="${p.id}" ${p.id === project.id ? 'selected' : ''}>${escapeHTML(p.name)}</option>`).join('')}</select>
             <button type="button" id="siteExit" class="px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer whitespace-nowrap">Full app</button>
           </div>
-          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 9-Dec-zzp<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
+          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 9-Dec-zzq<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
           <nav class="fixed bottom-0 inset-x-0 z-40 bg-slate-950/95 backdrop-blur border-t border-slate-800 grid grid-cols-4">${nav.map(([id, ic, lb]) => `<button type="button" data-site-tab="${id}" class="py-3 flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer ${tab === id ? 'text-emerald-300 border-t-2 border-emerald-400' : 'text-slate-400 border-t-2 border-transparent'}"><span class="text-xl leading-none">${ic}</span>${lb}</button>`).join('')}</nav>
         </div>`;
       }
