@@ -7983,8 +7983,8 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               projects.length > HOME_SLOTS_MAX
                 ? `<div class="prom-card p-3 flex flex-wrap items-end gap-2">
                     <div class="text-[11px] text-slate-400 mr-2">Showing ${shown.length} of ${projects.length} projects. Totals above cover all ${projects.length}.</div>
-                    <label class="text-[10px] uppercase font-bold text-slate-400">Bring up<select id="homeSwapIn" class="block mt-0.5 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs max-w-[240px]">${hidden.map((x) => `<option value="${escapeHTML(x.p.id)}">${escapeHTML(x.p.contractRef || x.p.name)} — ${escapeHTML(x.p.name).slice(0, 40)}</option>`).join('')}</select></label>
-                    <label class="text-[10px] uppercase font-bold text-slate-400">in place of<select id="homeSwapOut" class="block mt-0.5 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs max-w-[240px]">${shown.map((x) => `<option value="${escapeHTML(x.p.id)}">${escapeHTML(x.p.contractRef || x.p.name)} — ${escapeHTML(x.p.name).slice(0, 40)}</option>`).join('')}</select></label>
+                    <label class="text-[10px] uppercase font-bold text-slate-400">Bring up<select id="homeSwapIn" class="block mt-0.5 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs max-w-[300px]">${hidden.concat(shown).map((x) => `<option value="${escapeHTML(x.p.id)}">${escapeHTML(x.p.contractRef || x.p.name)} — ${escapeHTML(x.p.name).slice(0, 40)}${shown.includes(x) ? ' (on screen)' : ''}</option>`).join('')}</select></label>
+                    <label class="text-[10px] uppercase font-bold text-slate-400">in place of<select id="homeSwapOut" class="block mt-0.5 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs max-w-[300px]">${shown.map((x) => `<option value="${escapeHTML(x.p.id)}">${escapeHTML(x.p.contractRef || x.p.name)} — ${escapeHTML(x.p.name).slice(0, 40)}</option>`).join('')}</select></label>
                     <button type="button" id="homeSwapBtn" class="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-black cursor-pointer">Swap</button>
                   </div>`
                 : ''
@@ -16595,7 +16595,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zp';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zq';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -17188,7 +17188,10 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.getElementById('homeSwapBtn')?.addEventListener('click', () => {
           const inId = document.getElementById('homeSwapIn')?.value; const outId = document.getElementById('homeSwapOut')?.value;
           if (!inId || !outId) return;
-          const ids = homeSlotIds(state.projects || []).map((id) => (id === outId ? inId : id));
+          if (inId === outId) return;
+          const cur = homeSlotIds(state.projects || []);
+          // If the project to bring up is already on screen, the two simply trade places.
+          const ids = cur.map((id) => (id === outId ? inId : id === inId ? outId : id));
           saveHomeSlots(ids); renderApp();
         });
         document.getElementById('portfolioNewProjectBtn')?.addEventListener('click', () => {
