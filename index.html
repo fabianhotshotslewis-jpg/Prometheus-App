@@ -9701,7 +9701,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                     ? 'bg-emerald-500 text-slate-950'
                     : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
                 }">
-                  Variation Orders Register (${vos.length})
+                  Variation Orders Register (${vos.filter((v) => v.status !== 'REJECTED').length})
                 </button>
                 <button type="button" data-m3-subtab="ps_ledger" class="px-3 py-1.5 rounded-lg text-xs font-black uppercase cursor-pointer ${
                   state.module3SubTab === 'ps_ledger'
@@ -9890,12 +9890,14 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   <!-- Variation Orders Register -->
                   <div class="flex flex-col gap-2.5">
                     <input type="file" id="voBreakdownFileInput" accept=".xlsx,.xls,.csv,.pdf" class="hidden" />
+                    ${vos.some((v) => v.status === 'REJECTED') ? `<div class="text-[11px] text-slate-400"><button type="button" id="toggleRejectedVos" class="underline cursor-pointer">${state.showRejectedVos ? 'Hide' : 'Show'} ${vos.filter((v) => v.status === 'REJECTED').length} rejected / withdrawn</button> <span class="text-slate-500">(they don't count toward any total)</span></div>` : ''}
                     ${
                       vos.length === 0
                         ? `<div class="prom-card p-8 text-center text-xs text-slate-400">
                             No Variation Orders logged yet. Click <strong>+ Issue Variation Order (Draft)</strong> to create one.
                           </div>`
                         : vos
+                            .filter((vo) => vo.status !== 'REJECTED' || state.showRejectedVos)
                             .map((vo) => {
                               const benchmarks = (vo.items || []).map((line) => ({
                                 line,
@@ -16656,7 +16658,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zw';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zx';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -18504,6 +18506,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         });
 
         // Reject VO (1-Click)
+        document.getElementById('toggleRejectedVos')?.addEventListener('click', () => { state.showRejectedVos = !state.showRejectedVos; renderApp(); });
         document.querySelectorAll('[data-withdraw-vo-id]').forEach((btn) => {
           btn.addEventListener('click', () => {
             const project = getCurrentProject(); if (!project) return;
