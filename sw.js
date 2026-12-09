@@ -1,5 +1,5 @@
 // PROMETHEUS service worker — lets the installed app open offline.
-const VERSION = 'prom-v2';
+const VERSION = 'prom-v3';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 const CDN_HOSTS = ['cdn.tailwindcss.com', 'cdn.jsdelivr.net', 'cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com', 'unpkg.com', 'tessdata.projectnaptha.com'];
 
@@ -22,7 +22,7 @@ self.addEventListener('fetch', (e) => {
   if (sameOrigin && isPage) {
     // network-first so a new version on GitHub reaches the app; cached copy when offline
     e.respondWith(
-      fetch(req).then((res) => { const copy = res.clone(); caches.open(VERSION).then((c) => c.put('./index.html', copy)); return res; })
+      fetch(req, { cache: 'no-store' }).then((res) => { const copy = res.clone(); caches.open(VERSION).then((c) => c.put('./index.html', copy)); return res; })
         .catch(() => caches.match('./index.html'))
     );
     return;
