@@ -3156,8 +3156,9 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           if (o.status === 'APPROVED_LOCKED' && o.psBqItemId) instructedPsBqIds.add(o.psBqItemId);
         });
         (project.variationOrders || []).forEach((v) => {
-          if (v.status === 'APPROVED_LOCKED' && v.fundingSource === 'PROVISIONAL_SUMS' && v.psBqItemId) {
-            instructedPsBqIds.add(v.psBqItemId);
+          if (v.status === 'APPROVED_LOCKED' && v.fundingSource === 'PROVISIONAL_SUMS') {
+            if (v.psBqItemId) instructedPsBqIds.add(v.psBqItemId);
+            (v.psAllocations || []).forEach((a) => { if (a.psBqItemId) instructedPsBqIds.add(a.psBqItemId); });
           }
         });
 
@@ -9354,20 +9355,63 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         if (d.length > 90) d = d.slice(0, 88) + '…';
         return 'PS ' + (it.itemCode || '') + ' — ' + d + ' · ' + formatJMD(it.amount);
       }
-      function voPsRemaining(project, psItem) {
+      // How much of provisional sum line `id` a variation draws (split across lines when it was matched by area).
+      function voPsDraw(v, id) {
+        if (!v || v.fundingSource !== 'PROVISIONAL_SUMS') return 0;
+        if (Array.isArray(v.psAllocations) && v.psAllocations.length) return v.psAllocations.filter((a) => a.psBqItemId === id).reduce((t, a) => t + (Number(a.amount) || 0), 0);
+        return v.psBqItemId === id ? (Number(v.netAmount) || 0) : 0;
+      }
+      function voPsRemaining(project, psItem, excludeVoId) {
         const vos = project.variationOrders || []; const orders = project.psExpenditureOrders || [];
         const drawn = orders.filter((o) => o.status === 'APPROVED_LOCKED' && o.psBqItemId === psItem.id).reduce((t, o) => t + (Number(o.instructedCost) || 0), 0)
-          + vos.filter((v) => v.status === 'APPROVED_LOCKED' && v.fundingSource === 'PROVISIONAL_SUMS' && v.psBqItemId === psItem.id).reduce((t, v) => t + (Number(v.netAmount) || 0), 0);
+          + vos.filter((v) => v.status === 'APPROVED_LOCKED' && v.id !== excludeVoId).reduce((t, v) => t + voPsDraw(v, psItem.id), 0);
         return (Number(psItem.amount) || 0) - drawn;
+      }
+      // Area words shared by variation lines and provisional sum lines (building numbers, tuck shop, kitchen, bathroom, external).
+      function voAreaKeys(text) {
+        const t = String(text || '').toLowerCase(); const k = new Set();
+        (t.match(/(?:building|bldg|block)\s*(?:no\.?)?\s*#?\s*\d(?:\s*(?:&|and|,)\s*#?\s*\d)*/g) || []).forEach((m) => (m.match(/\d/g) || []).forEach((d) => k.add('b' + d)));
+        if (/tuck\s*shop/.test(t)) k.add('tuck');
+        if (/kitchen/.test(t)) k.add('kitchen');
+        if (/bath|toilet|latrine|sanitary/.test(t)) k.add('bath');
+        if (/boundary|fenc|guard\s*-?house|water\s*tank|external/.test(t)) k.add('ext');
+        if (/electric/.test(t)) k.add('elec');
+        return k;
+      }
+      // Splits a variation's lines across the provisional sums for the area each line belongs to.
+      // usedMap holds amounts already given to a line by earlier variations in the same batch.
+      function voAutoAllocate(project, vo, lines, fallbackId, usedMap) {
+        const ps = (project.bqItems || []).filter((i) => !i.isOmitted && i.poolCategory === 'PROVISIONAL_SUM');
+        const pk = ps.map((it) => ({ it, keys: voAreaKeys((it.description || '') + ' ' + (it.sourceSection || it.billSection || '')) }));
+        const alloc = {}; let unmatched = 0; const used = usedMap || {};
+        const room = (p) => voPsRemaining(project, p.it, vo.id) - (used[p.it.id] || 0) - (alloc[p.it.id] || 0);
+        lines.forEach((l) => {
+          let keys = voAreaKeys(l.description); if (!keys.size) keys = voAreaKeys((l.package || '') + ' ' + (l.trade || '')); if (!keys.size) keys = voAreaKeys(vo.title);
+          let best = 0; let cands = [];
+          pk.forEach((p) => { let sc = 0; keys.forEach((kk) => { if (p.keys.has(kk)) sc += 1; }); if (sc > best) { best = sc; cands = [p]; } else if (sc === best && sc > 0) cands.push(p); });
+          let left = Number(l.amount) || 0;
+          if (!cands.length) { unmatched += left; if (fallbackId) alloc[fallbackId] = (alloc[fallbackId] || 0) + left; return; }
+          cands.forEach((p, i) => { if (left <= 0) return; const take = i === cands.length - 1 ? left : Math.min(left, Math.max(0, room(p))); if (take > 0) { alloc[p.it.id] = (alloc[p.it.id] || 0) + take; left -= take; } });
+        });
+        const allocations = Object.keys(alloc).map((id) => ({ psBqItemId: id, amount: voRound2(alloc[id]) })).filter((a) => a.amount > 0);
+        return { allocations, unmatched: voRound2(unmatched) };
+      }
+      function voAllocText(project, allocations) {
+        return (allocations || []).map((a) => { const it = (project.bqItems || []).find((x) => x.id === a.psBqItemId); return 'PS ' + (it ? it.itemCode : '?') + ' ' + formatJMD(a.amount); }).join(' · ');
       }
       function renderVoClaimImportModal(project) {
         const pv = state.voClaimImport; if (!pv) return '';
         const psItems = (project.bqItems || []).filter((i) => !i.isOmitted && i.poolCategory === 'PROVISIONAL_SUM');
+        { const used = {}; pv.vos.forEach((v) => { if (v.include && v.lines.length && v.fund === 'AUTO') { v._auto = voAutoAllocate(project, { id: '', title: v.title }, v.lines, v.fallback, used); v._auto.allocations.forEach((a) => { used[a.psBqItemId] = (used[a.psBqItemId] || 0) + a.amount; }); } else v._auto = null; }); }
         const fundSel = (v, i) => `<div class="mt-2 flex flex-wrap items-center gap-2 text-[11px]"><span class="text-slate-400 font-bold uppercase text-[10px]">Paid from</span>
           <select data-voclaim-fund="${i}" class="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100 max-w-full">
+            ${psItems.length ? `<option value="AUTO" ${v.fund === 'AUTO' ? 'selected' : ''}>Match each line to its area (recommended)</option>` : ''}
             ${psItems.map((it) => `<option value="PS:${escapeHTML(it.id)}" ${v.fund === 'PS:' + it.id ? 'selected' : ''}>${escapeHTML(voPsLabel(it))} (left ${formatJMD(voPsRemaining(project, it))})</option>`).join('')}
             <option value="CONTINGENCY" ${v.fund === 'CONTINGENCY' ? 'selected' : ''}>Contingency</option>
-            <option value="ADDITIONAL_FUNDS" ${v.fund === 'ADDITIONAL_FUNDS' ? 'selected' : ''}>Additional funds (raises contract value)</option></select></div>`;
+            <option value="ADDITIONAL_FUNDS" ${v.fund === 'ADDITIONAL_FUNDS' ? 'selected' : ''}>Additional funds (raises contract value)</option></select></div>
+          ${v._auto ? `<div class="mt-1 text-[11px] text-emerald-300">${escapeHTML(voAllocText(project, v._auto.allocations))}</div>
+            ${v._auto.unmatched > 0 ? `<div class="mt-1 text-[11px] text-amber-300">${formatJMD(v._auto.unmatched)} of this variation does not belong to any single provisional sum’s area, so it is taken from:
+              <select data-voclaim-fb="${i}" class="bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-slate-100 max-w-full">${psItems.map((it) => `<option value="${escapeHTML(it.id)}" ${v.fallback === it.id ? 'selected' : ''}>${escapeHTML(voPsLabel(it))}</option>`).join('')}</select></div>` : ''}` : ''}`;
         return `<div class="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"><div class="prom-card max-w-3xl w-full p-5 border-violet-400/60 flex flex-col gap-3 my-auto">
           <div class="flex items-center justify-between border-b border-slate-800 pb-2"><span class="text-xs font-black uppercase text-violet-300">⬆ Variations found in "${escapeHTML(pv.fileName)}"</span><button type="button" id="voClaimImportCancel" class="text-slate-400 hover:text-white text-sm font-bold cursor-pointer">✕</button></div>
           <div class="text-[11px] text-slate-300">Only the variation sections were read; the rest of the claim was ignored. Tick the ones to bring into the Variations register. Each is created as a draft <b>contractor-priced</b> variation, which you then review and approve. Nothing counts toward the contract value until it is approved.</div>
@@ -9614,7 +9658,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 <div class="text-[10px] font-bold uppercase text-cyan-300">Additional Funds VOs</div>
                 <div class="text-base font-mono-num font-black text-white mt-1">${formatJMD(m3.approvedVoAdditionalFunds)}</div>
                 <div class="text-[11px] text-slate-400 mt-0.5">Adjusts Overall Contract Cost</div>
-                ${(m3.approvedVoAdditionalFunds > 0 && psBqItems.length) ? `<button type="button" id="voAllToPsBtn" class="mt-1.5 px-2 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-black uppercase cursor-pointer">Pay these from the provisional sum instead</button>` : ''}
+                ${(m3.approvedVoAdditionalFunds > 0 && psBqItems.length) ? `<button type="button" id="voAllToPsBtn" class="mt-1.5 px-2 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-black uppercase cursor-pointer">Pay these from the matching provisional sums instead</button>` : ''}
               </div>
 
               <div class="prom-card p-3.5 border-l-4 border-l-amber-400">
@@ -9719,13 +9763,8 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                                       .filter((o) => o.status === 'APPROVED_LOCKED' && o.psBqItemId === psItem.id)
                                       .reduce((s, o) => s + (Number(o.instructedCost) || 0), 0);
                                     const psVos = vos
-                                      .filter(
-                                        (v) =>
-                                          v.status === 'APPROVED_LOCKED' &&
-                                          v.fundingSource === 'PROVISIONAL_SUMS' &&
-                                          v.psBqItemId === psItem.id
-                                      )
-                                      .reduce((s, v) => s + (Number(v.netAmount) || 0), 0);
+                                      .filter((v) => v.status === 'APPROVED_LOCKED')
+                                      .reduce((s, v) => s + voPsDraw(v, psItem.id), 0);
                                     const drawn = directOrders + psVos;
                                     const rem = (Number(psItem.amount) || 0) - drawn;
                                     return `
@@ -9881,10 +9920,12 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                                       <h3 class="text-sm font-bold text-white mt-0.5">${escapeHTML(vo.title)}</h3>
                                       ${vo.status !== 'REJECTED' ? `<div class="flex flex-wrap items-center gap-2 text-[11px] mt-1"><span class="text-slate-400 font-bold uppercase text-[10px]">Paid from</span>
                                         <select data-vo-fund-id="${vo.id}" class="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100 max-w-full">
-                                          ${psBqItems.map((it) => `<option value="PS:${escapeHTML(it.id)}" ${vo.fundingSource === 'PROVISIONAL_SUMS' && vo.psBqItemId === it.id ? 'selected' : ''}>${escapeHTML(voPsLabel(it))}</option>`).join('')}
+                                          ${psBqItems.length ? `<option value="AUTO" ${vo.fundingSource === 'PROVISIONAL_SUMS' && (vo.psAllocations || []).length ? 'selected' : ''}>Match each line to its area (recommended)</option>` : ''}
+                                          ${psBqItems.map((it) => `<option value="PS:${escapeHTML(it.id)}" ${vo.fundingSource === 'PROVISIONAL_SUMS' && !(vo.psAllocations || []).length && vo.psBqItemId === it.id ? 'selected' : ''}>${escapeHTML(voPsLabel(it))}</option>`).join('')}
                                           ${vo.fundingSource === 'PROVISIONAL_SUMS' && !psBqItems.some((it) => it.id === vo.psBqItemId) ? '<option value="PS:" selected>Provisional sums (no line chosen)</option>' : ''}
                                           <option value="CONTINGENCY" ${vo.fundingSource === 'CONTINGENCY' ? 'selected' : ''}>Contingency</option>
-                                          <option value="ADDITIONAL_FUNDS" ${vo.fundingSource === 'ADDITIONAL_FUNDS' ? 'selected' : ''}>Additional funds (raises contract value)</option></select></div>` : ''}
+                                          <option value="ADDITIONAL_FUNDS" ${vo.fundingSource === 'ADDITIONAL_FUNDS' ? 'selected' : ''}>Additional funds (raises contract value)</option></select></div>
+                                        ${vo.fundingSource === 'PROVISIONAL_SUMS' && (vo.psAllocations || []).length ? `<div class="text-[11px] text-emerald-300 mt-0.5">${escapeHTML(voAllocText(project, vo.psAllocations))}</div>` : ''}` : ''}
                                     </div>
 
                                     <div class="text-right font-mono-num">
@@ -16610,7 +16651,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zt';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zu';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -18285,20 +18326,22 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             {
               const proj = getCurrentProject(); const ps = ((proj && proj.bqItems) || []).filter((i) => !i.isOmitted && i.poolCategory === 'PROVISIONAL_SUM');
               const pick = ps.find((i) => /variation|unforeseen|contingen|miscellan|general/i.test(String(i.description || ''))) || ps.slice().sort((a, b) => voPsRemaining(proj, b) - voPsRemaining(proj, a))[0];
-              state.voClaimImport = { fileName: file.name, vos: vos.map((v) => Object.assign(v, { include: v.lines.length > 0, fund: pick ? 'PS:' + pick.id : 'ADDITIONAL_FUNDS' })) };
+              state.voClaimImport = { fileName: file.name, vos: vos.map((v) => Object.assign(v, { include: v.lines.length > 0, fund: pick ? 'AUTO' : 'ADDITIONAL_FUNDS', fallback: pick ? pick.id : '' })) };
             }
             renderApp();
           } catch (err) { notify('⚠️ Could not read "' + file.name + '": ' + (err && err.message ? err.message : err)); }
         });
         ['voClaimImportCancel', 'voClaimImportCancel2'].forEach((id) => document.getElementById(id)?.addEventListener('click', () => { state.voClaimImport = null; renderApp(); }));
+        document.querySelectorAll('[data-voclaim-fb]').forEach((sel) => { sel.addEventListener('change', () => { const v = state.voClaimImport && state.voClaimImport.vos[Number(sel.getAttribute('data-voclaim-fb'))]; if (v) { v.fallback = sel.value; renderApp(); } }); });
         document.querySelectorAll('[data-voclaim-fund]').forEach((sel) => { sel.addEventListener('click', (e) => e.stopPropagation()); sel.addEventListener('change', () => { const v = state.voClaimImport && state.voClaimImport.vos[Number(sel.getAttribute('data-voclaim-fund'))]; if (v) { v.fund = sel.value; renderApp(); } }); });
         document.querySelectorAll('[data-voclaim-i]').forEach((cb) => cb.addEventListener('change', () => { const v = state.voClaimImport && state.voClaimImport.vos[Number(cb.getAttribute('data-voclaim-i'))]; if (v) { v.include = cb.checked; renderApp(); } }));
         document.getElementById('voClaimImportConfirm')?.addEventListener('click', () => {
           const pv = state.voClaimImport; const project = getCurrentProject(); if (!pv || !project) return;
-          ensureModule3ProjectData(project); let made = 0; let tot = 0;
+          ensureModule3ProjectData(project); let made = 0; let tot = 0; const usedAuto = {};
           pv.vos.filter((v) => v.include && v.lines.length).forEach((v) => {
             const items = v.lines.map((d, k) => ({ id: `voi-${Date.now()}-${v.no}-${k + 1}`, itemRef: String(d.itemRef), description: d.description, unit: d.unit, qty: d.qty, rate: d.rate, amount: d.amount, package: d.package, trade: d.trade, laborCost: 0, materialCost: 0, plantCost: 0, adjQty: 0, prevQty: 0, presentQty: 0, arithmeticOk: d.qty > 0 && d.rate > 0 ? Math.abs(d.qty * d.rate - d.amount) <= 1 : true }));
-            const vo = { id: `vo-${Date.now()}-${v.no}`, voNumber: `VO-${String((project.variationOrders || []).length + 1).padStart(3, '0')}`, pmiRef: 'Variation #' + v.no, title: 'Variation #' + v.no + (v.title ? ' — ' + v.title : ''), voType: 'ADD', fundingSource: /^PS:/.test(v.fund || '') ? 'PROVISIONAL_SUMS' : (v.fund || 'ADDITIONAL_FUNDS'), psBqItemId: /^PS:/.test(v.fund || '') ? v.fund.slice(3) : '', status: 'CONTRACTOR_PRICED', omittedBqItemId: '', omittedAmount: 0, items, netAmount: 0, pmVerifiedPct: 0, createdAt: new Date().toISOString(), approvedAt: null, contractorFile: { name: pv.fileName, uploadedAt: new Date().toISOString(), lineCount: items.length } };
+            const vo = { id: `vo-${Date.now()}-${v.no}`, voNumber: `VO-${String((project.variationOrders || []).length + 1).padStart(3, '0')}`, pmiRef: 'Variation #' + v.no, title: 'Variation #' + v.no + (v.title ? ' — ' + v.title : ''), voType: 'ADD', fundingSource: (v.fund === 'AUTO' || /^PS:/.test(v.fund || '')) ? 'PROVISIONAL_SUMS' : (v.fund || 'ADDITIONAL_FUNDS'), psBqItemId: /^PS:/.test(v.fund || '') ? v.fund.slice(3) : '', status: 'CONTRACTOR_PRICED', omittedBqItemId: '', omittedAmount: 0, items, netAmount: 0, pmVerifiedPct: 0, createdAt: new Date().toISOString(), approvedAt: null, contractorFile: { name: pv.fileName, uploadedAt: new Date().toISOString(), lineCount: items.length } };
+            if (v.fund === 'AUTO') { const au = voAutoAllocate(project, vo, items, v.fallback, usedAuto); vo.psAllocations = au.allocations; vo.psBqItemId = au.allocations.length ? au.allocations[0].psBqItemId : (v.fallback || ''); au.allocations.forEach((a) => { usedAuto[a.psBqItemId] = (usedAuto[a.psBqItemId] || 0) + a.amount; }); }
             vo.netAmount = voNetFromLines(vo, items); project.variationOrders.push(vo); made += 1; tot += vo.netAmount;
             appendImmutableAuditEntry(project, { projectSection: 'Module 3 / Variations', fieldChanged: vo.voNumber + ' imported from claim', oldValue: formatJMD(0), newValue: formatJMD(vo.netAmount) + ' (' + items.length + ' lines from ' + pv.fileName + ')', reasonNote: 'Variation breakdown read from contractor claim.' });
           });
@@ -18472,9 +18515,10 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           if (!pick) return;
           const list = (project.variationOrders || []).filter((v) => v.status !== 'REJECTED' && (v.fundingSource || 'CONTINGENCY') === 'ADDITIONAL_FUNDS');
           if (!list.length) return;
-          openAdminPinGate({ title: 'Pay ' + list.length + ' variation(s) from provisional sum ' + (pick.itemCode || '') + '?', description: 'Moves ' + list.map((v) => v.voNumber).join(', ') + ' from Additional funds to "' + String(pick.description || '').slice(0, 60) + '". The contract sum stops increasing and the provisional sum is drawn down. Confirm with the Master Access Password.', defaultReason: 'Variations paid from provisional sum instead of additional funds',
+          openAdminPinGate({ title: 'Pay ' + list.length + ' variation(s) from provisional sum ' + (pick.itemCode || '') + '?', description: 'Moves ' + list.map((v) => v.voNumber).join(', ') + ' from Additional funds to "' + String(pick.description || '').slice(0, 60) + '". Each line is charged to the provisional sum for its own area (building, bathroom, external works); anything that fits no area goes to the line named. The contract sum stops increasing. Confirm with the Master Access Password.', defaultReason: 'Variations paid from provisional sum instead of additional funds',
             onAuthorized: (reason) => {
-              list.forEach((vo) => { appendImmutableAuditEntry(project, { projectSection: 'Module 3 / Variations', fieldChanged: vo.voNumber + ' paid from', oldValue: 'ADDITIONAL_FUNDS', newValue: 'PROVISIONAL_SUMS (' + pick.id + ')', reasonNote: reason || 'Moved to provisional sum.' }); vo.fundingSource = 'PROVISIONAL_SUMS'; vo.psBqItemId = pick.id; });
+              const used = {};
+              list.forEach((vo) => { const au = voAutoAllocate(project, vo, vo.items || [], pick.id, used); au.allocations.forEach((a) => { used[a.psBqItemId] = (used[a.psBqItemId] || 0) + a.amount; }); appendImmutableAuditEntry(project, { projectSection: 'Module 3 / Variations', fieldChanged: vo.voNumber + ' paid from', oldValue: 'ADDITIONAL_FUNDS', newValue: 'PROVISIONAL_SUMS — ' + voAllocText(project, au.allocations), reasonNote: reason || 'Moved to provisional sums by area.' }); vo.fundingSource = 'PROVISIONAL_SUMS'; vo.psAllocations = au.allocations; vo.psBqItemId = au.allocations.length ? au.allocations[0].psBqItemId : pick.id; });
               persistState(); renderApp();
             } });
         });
@@ -18482,10 +18526,16 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           sel.addEventListener('change', () => {
             const project = getCurrentProject(); if (!project) return;
             const vo = (project.variationOrders || []).find((v) => v.id === sel.getAttribute('data-vo-fund-id')); if (!vo) return;
-            const val = sel.value; const newSrc = /^PS:/.test(val) ? 'PROVISIONAL_SUMS' : val; const newPs = /^PS:/.test(val) ? val.slice(3) : '';
+            const val = sel.value; const isAuto = val === 'AUTO'; const newSrc = (isAuto || /^PS:/.test(val)) ? 'PROVISIONAL_SUMS' : val; let newPs = /^PS:/.test(val) ? val.slice(3) : '';
             const apply = (reason) => {
               const old = (vo.fundingSource || 'CONTINGENCY') + (vo.psBqItemId ? ' (' + vo.psBqItemId + ')' : '');
-              vo.fundingSource = newSrc; vo.psBqItemId = newPs;
+              vo.fundingSource = newSrc; vo.psAllocations = [];
+              if (isAuto) {
+                const psl = (project.bqItems || []).filter((i) => !i.isOmitted && i.poolCategory === 'PROVISIONAL_SUM');
+                const fb = vo.psBqItemId || (psl.slice().sort((a, b) => voPsRemaining(project, b, vo.id) - voPsRemaining(project, a, vo.id))[0] || {}).id || '';
+                const au = voAutoAllocate(project, vo, vo.items || [], fb, {}); vo.psAllocations = au.allocations; newPs = au.allocations.length ? au.allocations[0].psBqItemId : fb;
+              }
+              vo.psBqItemId = newPs;
               appendImmutableAuditEntry(project, { projectSection: 'Module 3 / Variations', fieldChanged: vo.voNumber + ' paid from', oldValue: old, newValue: newSrc + (newPs ? ' (' + newPs + ')' : ''), reasonNote: reason || 'Funding source changed.' });
               persistState(); renderApp();
             };
