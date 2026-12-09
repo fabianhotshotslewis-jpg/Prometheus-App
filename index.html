@@ -3177,6 +3177,13 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           const flagsBefore = redFlags.length;
           const isShadow = line.poolCategory === 'PROVISIONAL_SUM' || line.poolCategory === 'CONTINGENCY';
 
+          // "Previously certified" can only come from earlier saved claims. A first-pass read of a percentage sheet could
+          // leave a money figure here (e.g. 33,400,000), which produced absurd "claimed this claim" totals.
+          {
+            const hasEarlier = (project.certifiedCertificates || []).length > 0;
+            const pq = Number(line.prevCertifiedQty) || 0;
+            if (pq !== 0 && (!hasEarlier || pq < 0 || pq > (Number(line.contractQty) || 0) + 0.001)) line.prevCertifiedQty = hasEarlier ? Math.max(0, Math.min(pq, Number(line.contractQty) || 0)) : 0;
+          }
           // Synchronize Qty / % based on active ingestion mode
           let totalClaimedQty = Number(line.totalClaimedQty) || 0;
           let claimedPct = Number(line.claimedPct) || 0;
@@ -13542,6 +13549,14 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                 <div class="text-[10px] text-slate-400">The "Contractor Claimed (Cum.)" card below only adds up the BQ bill lines. Variations and materials on site are shown here from the cover sheet and are not in that card.</div>
               </div>`;
             })()}
+            ${(() => {
+              const over = (ipc.adjustmentNotes || []).filter((n) => (Number(n.adjustmentAmt) || 0) > 0.5);
+              const gap = (Number(ipc.totalPmCertifiedCum) || 0) - (Number(ipc.totalContractorClaimedCum) || 0);
+              if (!(gap > 1) || !over.length) return '';
+              const top = over.slice().sort((a, b) => b.adjustmentAmt - a.adjustmentAmt).slice(0, 5);
+              return `<div class="prom-card p-3 border-l-4 border-l-rose-500 text-[11px] text-slate-200"><div class="text-xs font-black uppercase text-rose-300">PM certified is MORE than the contractor claimed — ${formatJMD(gap)}</div>
+                <div class="mt-1">The "certified" figure follows the PM-verified progress saved on the BQ lines, not the contractor's claim. On ${over.length} line(s) the verified progress is higher than what was claimed, so you would certify work the contractor has not asked to be paid for yet. Largest: ${top.map((n) => escapeHTML(n.billSection.slice(0, 28)) + ' [' + escapeHTML(String(n.itemCode)) + '] +' + formatJMD(n.adjustmentAmt)).join('; ')}. Check those lines' PM-verified % before approving.</div></div>`;
+            })()}
             <!-- Module 2 Top KPI Summary Strip -->
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               <div class="prom-card p-3.5 border-l-4 border-l-amber-400">
@@ -16453,7 +16468,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zf';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zg';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
