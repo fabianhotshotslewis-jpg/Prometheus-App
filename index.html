@@ -9343,8 +9343,20 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         }
         return voSectionsFromClaimRows(rows);
       }
+      function voPsRemaining(project, psItem) {
+        const vos = project.variationOrders || []; const orders = project.psExpenditureOrders || [];
+        const drawn = orders.filter((o) => o.status === 'APPROVED_LOCKED' && o.psBqItemId === psItem.id).reduce((t, o) => t + (Number(o.instructedCost) || 0), 0)
+          + vos.filter((v) => v.status === 'APPROVED_LOCKED' && v.fundingSource === 'PROVISIONAL_SUMS' && v.psBqItemId === psItem.id).reduce((t, v) => t + (Number(v.netAmount) || 0), 0);
+        return (Number(psItem.amount) || 0) - drawn;
+      }
       function renderVoClaimImportModal(project) {
         const pv = state.voClaimImport; if (!pv) return '';
+        const psItems = (project.bqItems || []).filter((i) => !i.isOmitted && i.poolCategory === 'PROVISIONAL_SUM');
+        const fundSel = (v, i) => `<div class="mt-2 flex flex-wrap items-center gap-2 text-[11px]"><span class="text-slate-400 font-bold uppercase text-[10px]">Paid from</span>
+          <select data-voclaim-fund="${i}" class="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100 max-w-full">
+            ${psItems.map((it) => `<option value="PS:${escapeHTML(it.id)}" ${v.fund === 'PS:' + it.id ? 'selected' : ''}>Provisional sum ${escapeHTML(it.itemCode || '')} — ${escapeHTML(String(it.description || '').slice(0, 50))} (left ${formatJMD(voPsRemaining(project, it))})</option>`).join('')}
+            <option value="CONTINGENCY" ${v.fund === 'CONTINGENCY' ? 'selected' : ''}>Contingency</option>
+            <option value="ADDITIONAL_FUNDS" ${v.fund === 'ADDITIONAL_FUNDS' ? 'selected' : ''}>Additional funds (raises contract value)</option></select></div>`;
         return `<div class="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"><div class="prom-card max-w-3xl w-full p-5 border-violet-400/60 flex flex-col gap-3 my-auto">
           <div class="flex items-center justify-between border-b border-slate-800 pb-2"><span class="text-xs font-black uppercase text-violet-300">⬆ Variations found in "${escapeHTML(pv.fileName)}"</span><button type="button" id="voClaimImportCancel" class="text-slate-400 hover:text-white text-sm font-bold cursor-pointer">✕</button></div>
           <div class="text-[11px] text-slate-300">Only the variation sections were read; the rest of the claim was ignored. Tick the ones to bring into the Variations register. Each is created as a draft <b>contractor-priced</b> variation, which you then review and approve. Nothing counts toward the contract value until it is approved.</div>
@@ -9353,6 +9365,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             <div class="flex-1 min-w-0"><div class="text-sm font-black text-white">Variation #${v.no}${v.title ? ' — ' + escapeHTML(v.title) : ''}</div>
               <div class="text-[11px] text-slate-300 mt-0.5">${ok ? v.lines.length + ' priced lines · <b class="text-emerald-300">' + formatJMD(v.total) + '</b>' : '<span class="text-amber-300">No priced amounts in this variation (quantities or amounts are blank), so there is nothing to import.</span>'}</div>
               ${ok && v.checks != null ? `<div class="text-[11px] ${v.checks ? 'text-emerald-300' : 'text-rose-300'}">${v.checks ? '✔ Lines add up to the contractor’s “carried to collection” total (' + formatJMD(v.pageTotal) + ').' : '⚠ Lines add up to ' + formatJMD(v.total) + ' but the contractor’s page totals say ' + formatJMD(v.pageTotal) + ' — check the lines after importing.'}</div>` : ''}
+              ${ok ? fundSel(v, i) : ''}
               ${dupe ? '<div class="text-[11px] text-amber-300">A variation from this file with the same title already exists — importing again will create a second copy.</div>' : ''}
               ${ok ? '<div class="text-[10px] text-slate-500 mt-1">' + v.lines.slice(0, 3).map((l) => escapeHTML(l.description.slice(0, 40)) + ' (' + formatJMD(l.amount) + ')').join(' · ') + (v.lines.length > 3 ? ' …' : '') + '</div>' : ''}</div></label>`; }).join('')}
           ${pv.vos.length ? '' : '<div class="text-xs text-amber-300">No “VARIATION #…” sections were found in this file.</div>'}
@@ -16579,7 +16592,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zn';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zo';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -18243,18 +18256,23 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           notify('Reading variations in ' + file.name + '…');
           try {
             const vos = await voSectionsFromClaimFile(file);
-            state.voClaimImport = { fileName: file.name, vos: vos.map((v) => Object.assign(v, { include: v.lines.length > 0 })) };
+            {
+              const proj = getCurrentProject(); const ps = ((proj && proj.bqItems) || []).filter((i) => !i.isOmitted && i.poolCategory === 'PROVISIONAL_SUM');
+              const pick = ps.find((i) => /variation|unforeseen|contingen|miscellan|general/i.test(String(i.description || ''))) || ps.slice().sort((a, b) => voPsRemaining(proj, b) - voPsRemaining(proj, a))[0];
+              state.voClaimImport = { fileName: file.name, vos: vos.map((v) => Object.assign(v, { include: v.lines.length > 0, fund: pick ? 'PS:' + pick.id : 'ADDITIONAL_FUNDS' })) };
+            }
             renderApp();
           } catch (err) { notify('⚠️ Could not read "' + file.name + '": ' + (err && err.message ? err.message : err)); }
         });
         ['voClaimImportCancel', 'voClaimImportCancel2'].forEach((id) => document.getElementById(id)?.addEventListener('click', () => { state.voClaimImport = null; renderApp(); }));
+        document.querySelectorAll('[data-voclaim-fund]').forEach((sel) => { sel.addEventListener('click', (e) => e.stopPropagation()); sel.addEventListener('change', () => { const v = state.voClaimImport && state.voClaimImport.vos[Number(sel.getAttribute('data-voclaim-fund'))]; if (v) { v.fund = sel.value; renderApp(); } }); });
         document.querySelectorAll('[data-voclaim-i]').forEach((cb) => cb.addEventListener('change', () => { const v = state.voClaimImport && state.voClaimImport.vos[Number(cb.getAttribute('data-voclaim-i'))]; if (v) { v.include = cb.checked; renderApp(); } }));
         document.getElementById('voClaimImportConfirm')?.addEventListener('click', () => {
           const pv = state.voClaimImport; const project = getCurrentProject(); if (!pv || !project) return;
           ensureModule3ProjectData(project); let made = 0; let tot = 0;
           pv.vos.filter((v) => v.include && v.lines.length).forEach((v) => {
             const items = v.lines.map((d, k) => ({ id: `voi-${Date.now()}-${v.no}-${k + 1}`, itemRef: String(d.itemRef), description: d.description, unit: d.unit, qty: d.qty, rate: d.rate, amount: d.amount, package: d.package, trade: d.trade, laborCost: 0, materialCost: 0, plantCost: 0, adjQty: 0, prevQty: 0, presentQty: 0, arithmeticOk: d.qty > 0 && d.rate > 0 ? Math.abs(d.qty * d.rate - d.amount) <= 1 : true }));
-            const vo = { id: `vo-${Date.now()}-${v.no}`, voNumber: `VO-${String((project.variationOrders || []).length + 1).padStart(3, '0')}`, pmiRef: 'Variation #' + v.no, title: 'Variation #' + v.no + (v.title ? ' — ' + v.title : ''), voType: 'ADD', fundingSource: 'ADDITIONAL_FUNDS', psBqItemId: '', status: 'CONTRACTOR_PRICED', omittedBqItemId: '', omittedAmount: 0, items, netAmount: 0, pmVerifiedPct: 0, createdAt: new Date().toISOString(), approvedAt: null, contractorFile: { name: pv.fileName, uploadedAt: new Date().toISOString(), lineCount: items.length } };
+            const vo = { id: `vo-${Date.now()}-${v.no}`, voNumber: `VO-${String((project.variationOrders || []).length + 1).padStart(3, '0')}`, pmiRef: 'Variation #' + v.no, title: 'Variation #' + v.no + (v.title ? ' — ' + v.title : ''), voType: 'ADD', fundingSource: /^PS:/.test(v.fund || '') ? 'PROVISIONAL_SUMS' : (v.fund || 'ADDITIONAL_FUNDS'), psBqItemId: /^PS:/.test(v.fund || '') ? v.fund.slice(3) : '', status: 'CONTRACTOR_PRICED', omittedBqItemId: '', omittedAmount: 0, items, netAmount: 0, pmVerifiedPct: 0, createdAt: new Date().toISOString(), approvedAt: null, contractorFile: { name: pv.fileName, uploadedAt: new Date().toISOString(), lineCount: items.length } };
             vo.netAmount = voNetFromLines(vo, items); project.variationOrders.push(vo); made += 1; tot += vo.netAmount;
             appendImmutableAuditEntry(project, { projectSection: 'Module 3 / Variations', fieldChanged: vo.voNumber + ' imported from claim', oldValue: formatJMD(0), newValue: formatJMD(vo.netAmount) + ' (' + items.length + ' lines from ' + pv.fileName + ')', reasonNote: 'Variation breakdown read from contractor claim.' });
           });
