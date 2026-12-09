@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="9-Dec-zzs">
+<meta name="prom-build" content="9-Dec-zzt">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7241,7 +7241,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   <button type="submit" class="py-2.5 rounded-lg bg-cyan-500 text-slate-950 font-black uppercase cursor-pointer">Connect</button>
                 </form>
               </details>
-              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 9-Dec-zzs)</button>
+              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 9-Dec-zzt)</button>
               <div class="text-[11px] text-slate-400 border-t border-slate-800 pt-3 flex items-center justify-between">
                 <span>Jurisdiction: Jamaica GOJ / SMM2 (JMD)</span>
                 <span class="font-mono-num text-emerald-400">Phase 1 Sandbox</span>
@@ -8336,7 +8336,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
               ${meter('Physical progress', h.physicalPct, '#10b981', `PM-verified work vs the ${formatJMD(c.physicalPoolTotal)} physical pool`)}
               ${meter('Certified financial progress', h.financialPct, '#8b5cf6', `${formatJMD(m2.grossCertifiedToDate)} of ${formatJMD(h.adjustedSum)} certified to date`)}
-              ${h.datesSet ? meter('Time used', h.timePct, '#0ea5e9', `Day ${h.elapsedDays} of ${h.totalDays} • revised completion ${escapeHTML(m4.revisedCompletionDate)}`) : `<div class="prom-card p-3.5 flex flex-col gap-2"><div class="text-xs font-black uppercase text-slate-300">Time used</div><div class="text-[11px] text-slate-400">Enter the contract start date and duration to see how much of the time has gone.</div><div class="grid grid-cols-2 gap-2"><label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-400">Contract start<input type="date" data-date-field="start" data-date-pid="${escapeHTML(project.id)}" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[12px] text-white normal-case font-normal" /></label><label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-400">Duration (days)<input type="number" min="1" data-date-field="days" data-date-pid="${escapeHTML(project.id)}" placeholder="e.g. 240" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[12px] text-white normal-case font-normal" /></label></div></div>`}
+              ${h.datesSet ? meter('Time used', h.timePct, '#0ea5e9', `Day ${h.elapsedDays} of ${h.totalDays} • revised completion ${escapeHTML(m4.revisedCompletionDate)}`) : `<div class="prom-card p-3.5 flex flex-col gap-2"><div class="text-xs font-black uppercase text-slate-300">Time used</div><div class="text-[11px] text-slate-400">Enter the contract start date and duration to see how much of the time has gone.</div><div class="grid grid-cols-2 gap-2"><label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-400">Contract start<input type="date" id="timeStartIn" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[12px] text-white normal-case font-normal" /></label><label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-400">Duration (days)<input type="number" min="1" id="timeDaysIn" placeholder="e.g. 240" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[12px] text-white normal-case font-normal" /></label></div><button type="button" id="timeSaveBtn" class="self-start px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase cursor-pointer">Save dates</button></div>`}
             </div>
 
             <div class="prom-card p-4">
@@ -16957,7 +16957,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '9-Dec-zzs';
+      const APP_BUILD = '9-Dec-zzt';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -17407,7 +17407,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             <select id="siteProjectSel" class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-bold text-white">${state.projects.map((p) => `<option value="${p.id}" ${p.id === project.id ? 'selected' : ''}>${escapeHTML(p.name)}</option>`).join('')}</select>
             <button type="button" id="siteExit" class="px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer whitespace-nowrap">Full app</button>
           </div>
-          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 9-Dec-zzs<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
+          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 9-Dec-zzt<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
           <nav class="fixed bottom-0 inset-x-0 z-40 bg-slate-950/95 backdrop-blur border-t border-slate-800 grid grid-cols-4">${nav.map(([id, ic, lb]) => `<button type="button" data-site-tab="${id}" class="py-3 flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer ${tab === id ? 'text-emerald-300 border-t-2 border-emerald-400' : 'text-slate-400 border-t-2 border-transparent'}"><span class="text-xl leading-none">${ic}</span>${lb}</button>`).join('')}</nav>
         </div>`;
       }
@@ -17858,6 +17858,14 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             try { appendImmutableAuditEntry(pr, { projectSection: 'Project Team', fieldChanged: 'Assigned ' + k.toUpperCase(), oldValue: oldV || '(none)', newValue: pr.team[k] || '(none)', reasonNote: 'PM assignment' }); } catch (e) {}
             persistState();
           });
+        });
+        document.getElementById('timeSaveBtn')?.addEventListener('click', () => {
+          const pr = getCurrentProject(); if (!pr) return;
+          const sd = document.getElementById('timeStartIn')?.value || ''; const dd = Math.round(Number(document.getElementById('timeDaysIn')?.value));
+          if (!sd || !(dd > 0)) { notify('⚠️ Enter both the contract start date and the duration in days.'); return; }
+          pr.contractStartDate = sd; pr.originalDurationDays = dd; pr.contractDatesSet = true;
+          try { appendImmutableAuditEntry(pr, { projectSection: 'Programme', fieldChanged: 'Contract start and duration', oldValue: '(not set)', newValue: sd + ' / ' + dd + ' days', reasonNote: 'Set from the project overview.' }); } catch (e) { /* ignore */ }
+          persistState(); renderApp();
         });
         document.querySelectorAll('[data-date-field]').forEach((el) => {
           el.addEventListener('change', () => {
