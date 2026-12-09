@@ -9346,6 +9346,14 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         }
         return voSectionsFromClaimRows(rows);
       }
+      // Readable label for a provisional sum line: what it is for, not just its letter.
+      function voPsLabel(it) {
+        let d = String(it.description || '').replace(/\s+/g, ' ').trim();
+        d = d.replace(/^include\s+(the\s+)?(provisional|prime cost)\s+sums?\s+(of\s+)?\$?[\d,]+(\.\d+)?\s*(for|towards?|to cover)?\s*/i, '').trim();
+        if (d.length < 8) d = (d ? d + ' ' : '') + '(' + (it.sourceSection || it.billSection || it.section || 'description cut off in the BQ') + ')';
+        if (d.length > 90) d = d.slice(0, 88) + '…';
+        return 'PS ' + (it.itemCode || '') + ' — ' + d + ' · ' + formatJMD(it.amount);
+      }
       function voPsRemaining(project, psItem) {
         const vos = project.variationOrders || []; const orders = project.psExpenditureOrders || [];
         const drawn = orders.filter((o) => o.status === 'APPROVED_LOCKED' && o.psBqItemId === psItem.id).reduce((t, o) => t + (Number(o.instructedCost) || 0), 0)
@@ -9357,7 +9365,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         const psItems = (project.bqItems || []).filter((i) => !i.isOmitted && i.poolCategory === 'PROVISIONAL_SUM');
         const fundSel = (v, i) => `<div class="mt-2 flex flex-wrap items-center gap-2 text-[11px]"><span class="text-slate-400 font-bold uppercase text-[10px]">Paid from</span>
           <select data-voclaim-fund="${i}" class="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100 max-w-full">
-            ${psItems.map((it) => `<option value="PS:${escapeHTML(it.id)}" ${v.fund === 'PS:' + it.id ? 'selected' : ''}>Provisional sum ${escapeHTML(it.itemCode || '')} — ${escapeHTML(String(it.description || '').slice(0, 50))} (left ${formatJMD(voPsRemaining(project, it))})</option>`).join('')}
+            ${psItems.map((it) => `<option value="PS:${escapeHTML(it.id)}" ${v.fund === 'PS:' + it.id ? 'selected' : ''}>${escapeHTML(voPsLabel(it))} (left ${formatJMD(voPsRemaining(project, it))})</option>`).join('')}
             <option value="CONTINGENCY" ${v.fund === 'CONTINGENCY' ? 'selected' : ''}>Contingency</option>
             <option value="ADDITIONAL_FUNDS" ${v.fund === 'ADDITIONAL_FUNDS' ? 'selected' : ''}>Additional funds (raises contract value)</option></select></div>`;
         return `<div class="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"><div class="prom-card max-w-3xl w-full p-5 border-violet-400/60 flex flex-col gap-3 my-auto">
@@ -9873,7 +9881,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                                       <h3 class="text-sm font-bold text-white mt-0.5">${escapeHTML(vo.title)}</h3>
                                       ${vo.status !== 'REJECTED' ? `<div class="flex flex-wrap items-center gap-2 text-[11px] mt-1"><span class="text-slate-400 font-bold uppercase text-[10px]">Paid from</span>
                                         <select data-vo-fund-id="${vo.id}" class="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100 max-w-full">
-                                          ${psBqItems.map((it) => `<option value="PS:${escapeHTML(it.id)}" ${vo.fundingSource === 'PROVISIONAL_SUMS' && vo.psBqItemId === it.id ? 'selected' : ''}>Provisional sum ${escapeHTML(it.itemCode || '')} — ${escapeHTML(String(it.description || '').slice(0, 50))}</option>`).join('')}
+                                          ${psBqItems.map((it) => `<option value="PS:${escapeHTML(it.id)}" ${vo.fundingSource === 'PROVISIONAL_SUMS' && vo.psBqItemId === it.id ? 'selected' : ''}>${escapeHTML(voPsLabel(it))}</option>`).join('')}
                                           ${vo.fundingSource === 'PROVISIONAL_SUMS' && !psBqItems.some((it) => it.id === vo.psBqItemId) ? '<option value="PS:" selected>Provisional sums (no line chosen)</option>' : ''}
                                           <option value="CONTINGENCY" ${vo.fundingSource === 'CONTINGENCY' ? 'selected' : ''}>Contingency</option>
                                           <option value="ADDITIONAL_FUNDS" ${vo.fundingSource === 'ADDITIONAL_FUNDS' ? 'selected' : ''}>Additional funds (raises contract value)</option></select></div>` : ''}
@@ -16602,7 +16610,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zs';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zt';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
