@@ -74,6 +74,7 @@ html body [data-module1-tab]{border-bottom:2px solid transparent;border-radius:0
 html body [data-module1-tab]:hover{color:#e2e8f0!important;border-bottom-color:rgba(148,163,184,.35)}
 html body [data-module1-tab].prom-tab-on{color:#fff!important;border-bottom-color:var(--tc,var(--accent))}
 html body [data-module1-tab].prom-tab-on .prom-tab-dot{background:var(--tc,var(--accent))}
+body.prom-site #themeToggleBtn,body.prom-site #themeMenu{display:none!important}
 html[data-theme="light"] body [data-module1-tab]{color:#475569!important;font-weight:700}
 html[data-theme="light"] body [data-module1-tab]:hover{color:#0f172a!important;border-bottom-color:rgba(71,85,105,.45)}
 html[data-theme="light"] body [data-module1-tab].prom-tab-on{color:#0f172a!important;font-weight:800;border-bottom:3px solid var(--tc,var(--accent))}
@@ -7071,6 +7072,15 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   : ''
               }
 
+              <details class="text-xs text-slate-300 border-t border-slate-800 pt-3" ${isFirstRun ? 'open' : ''}>
+                <summary class="cursor-pointer font-bold text-cyan-300">Already use PROMETHEUS on another device? Connect with your Sync Code</summary>
+                <form id="gateCloudCodeForm" class="flex flex-col gap-2 mt-3">
+                  <p class="text-slate-400">On your computer: ⚙ Settings → Security / PIN Settings → Cloud Sync. Type that code here and your projects load on this device. (You still set this device's own passwords.)</p>
+                  <input type="text" id="gateCloudCodeInput" autocapitalize="characters" placeholder="Sync code, e.g. K7M2QX9P" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-3 text-base font-mono-num tracking-widest text-white" />
+                  <div id="gateCloudCodeMsg" class="text-xs font-bold text-slate-300"></div>
+                  <button type="submit" class="py-2.5 rounded-lg bg-cyan-500 text-slate-950 font-black uppercase cursor-pointer">Connect</button>
+                </form>
+              </details>
               <div class="text-[11px] text-slate-400 border-t border-slate-800 pt-3 flex items-center justify-between">
                 <span>Jurisdiction: Jamaica GOJ / SMM2 (JMD)</span>
                 <span class="font-mono-num text-emerald-400">Phase 1 Sandbox</span>
@@ -7132,6 +7142,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   </div>
                 </div>
 
+                ${!onPortfolio && !['QS', 'ENGINEER', 'PROCUREMENT'].includes(state.security.currentRole) ? `<button type="button" id="openSiteModeBtn" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer whitespace-nowrap">📱 Site</button>` : ''}
                 ${onPortfolio ? `<select id="portfolioOpenSelect" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white outline-none focus:border-emerald-400 max-w-[260px] sm:max-w-xs cursor-pointer">
                   <option value="">Open a project…</option>
                   ${state.projects.map((p) => `<option value="${p.id}">${escapeHTML(p.contractRef)} — ${escapeHTML(p.name)}</option>`).join('')}
@@ -16658,7 +16669,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zx';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zz';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -16879,6 +16890,226 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         if (window.scrollX !== sx || window.scrollY !== sy) window.scrollTo(sx, sy);
       }
 
+      // =========================================================================
+      // SITE MODE: a phone-sized screen for the four things done on site
+      // (update % complete, take photos, log/issue site instructions, site diary).
+      // =========================================================================
+      function isPhoneScreen() { return !!(window.matchMedia && window.matchMedia('(max-width: 700px)').matches); }
+      function siteToday() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+      function siteInspector() { return getRoleUserName() || 'Site Engineer'; }
+      function siteItems(project) {
+        return (project.bqItems || []).filter((i) => !(i.isOmitted || i.omitted) && i.poolCategory === 'PHYSICAL');
+      }
+      // Shrinks a phone photo (often 4-8 MB) to a small JPEG so many photos fit in the saved data.
+      function siteShrinkImage(file, maxDim, quality) {
+        return new Promise((resolve, reject) => {
+          const url = URL.createObjectURL(file); const img = new Image();
+          img.onload = () => {
+            const sc = Math.min(1, maxDim / Math.max(img.width, img.height));
+            const cv = document.createElement('canvas'); cv.width = Math.round(img.width * sc); cv.height = Math.round(img.height * sc);
+            cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
+            resolve(cv.toDataURL('image/jpeg', quality));
+          };
+          img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read that photo')); };
+          img.src = url;
+        });
+      }
+      function m4CreateSiRecord(project, f) {
+        ensureModule4ProjectData(project);
+        const siNumber = `SI-${String(project.siteInstructions.length + 1).padStart(3, '0')}`;
+        project.siteInstructions.unshift({
+          id: `si-${Date.now()}`, siNumber, date: f.date || siteToday(), linkedSection: f.section || 'General', linkedBqCode: '',
+          recipientName: f.recipientName || 'Contractor', recipientEmail: f.recipientEmail || '', recipientWhatsApp: f.whatsapp || '',
+          subject: f.subject || '', directive: f.directive || '', implication: f.implication || 'No Cost', impactClass: f.impactClass || 'NO_COST',
+          status: 'DRAFT', statusHistory: [{ status: 'DRAFT', at: new Date().toISOString() }], dispatchedChannels: [], lastDispatchedAt: null, verifiedLocked: false
+        });
+        const newSi = project.siteInstructions[0];
+        if (newSi.impactClass === 'POTENTIAL_VARIATION') {
+          ensureModule3ProjectData(project);
+          const voNumber = `VO-${String((project.variationOrders || []).length + 1).padStart(3, '0')}`;
+          project.variationOrders.push({
+            id: `vo-${Date.now()}`, voNumber, pmiRef: siNumber, title: newSi.subject || `Variation from ${siNumber}`,
+            voType: 'ADD', fundingSource: 'ADDITIONAL_FUNDS', psBqItemId: '', status: 'PMI_DRAFT', omittedBqItemId: '',
+            omittedAmount: 0, items: [], netAmount: 0, pmVerifiedPct: 0, createdAt: new Date().toISOString(),
+            approvedAt: null, sourceSiId: newSi.id
+          });
+          newSi.linkedVoNumber = voNumber;
+        } else if (newSi.impactClass === 'DEFECT') {
+          const ncrNumber = `NCR-${String((project.ncrRegister || []).length + 1).padStart(3, '0')}`;
+          project.ncrRegister.push({
+            id: `ncr-${Date.now()}`, ncrNumber, dateIssued: newSi.date, linkedSection: newSi.linkedSection, linkedBqCode: '',
+            defectDescription: newSi.subject || newSi.directive, remedialDirective: newSi.directive, backChargeAmount: 0,
+            status: 'OPEN', lockedAt: null, cureDeadline: addDaysToIsoDate(newSi.date, project.ncrCureDays || 14), sourceSiId: newSi.id
+          });
+          newSi.linkedNcrNumber = ncrNumber;
+        }
+        return newSi;
+      }
+
+      function renderSiteMode(project) {
+        const tab = state.siteTab || 'progress';
+        const secs = (project.computed?.sections || []).map((s) => s.sectionName);
+        const inp = 'w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-3 text-base text-white';
+        const lbl = 'block text-[11px] font-bold uppercase text-slate-400 mb-1';
+        const btnBig = 'w-full py-4 rounded-2xl text-base font-black uppercase cursor-pointer';
+        let body = '';
+        if (tab === 'progress') {
+          const all = siteItems(project); const q = String(state.siteQuery || '').trim().toLowerCase();
+          const sec = state.siteSection || '';
+          const hits = all.filter((i) => (!sec || i.billSection === sec) && (!q || (String(i.itemCode) + ' ' + i.description + ' ' + i.billSection).toLowerCase().includes(q))).slice(0, 25);
+          const sel = all.find((i) => i.id === state.siteSel);
+          const pct = state.sitePct != null ? state.sitePct : (sel ? Number(sel.pmVerifiedPct) || 0 : 0);
+          const secList = Array.from(new Set(all.map((i) => i.billSection))).filter(Boolean);
+          const recent = (project.bqProgressFeed || []).slice(0, 4);
+          body = sel ? `
+            <div class="prom-card p-4 flex flex-col gap-3">
+              <div class="text-[11px] font-mono-num text-cyan-300">[${escapeHTML(sel.itemCode)}] ${escapeHTML(sel.billSection || '')}</div>
+              <div class="text-base font-bold text-white leading-snug">${escapeHTML(sel.description)}</div>
+              <div class="text-xs text-slate-400">Last recorded: <b class="text-white">${Number(sel.pmVerifiedPct) || 0}%</b></div>
+              <div class="text-center text-6xl font-black font-mono-num text-emerald-300">${pct}%</div>
+              <input type="range" id="sitePctRange" min="0" max="100" step="1" value="${pct}" class="w-full h-8" />
+              <div class="grid grid-cols-4 gap-2">${[-10, -5, 5, 10].map((d) => `<button type="button" data-site-step="${d}" class="py-3 rounded-xl bg-slate-800 border border-slate-600 text-white font-black text-base cursor-pointer">${d > 0 ? '+' : ''}${d}</button>`).join('')}</div>
+              <div class="grid grid-cols-5 gap-2">${[0, 25, 50, 75, 100].map((v) => `<button type="button" data-site-set="${v}" class="py-2.5 rounded-xl ${pct === v ? 'bg-emerald-500 text-slate-950' : 'bg-slate-900 border border-slate-700 text-slate-200'} font-bold text-sm cursor-pointer">${v}%</button>`).join('')}</div>
+              <div><label class="${lbl}">Note (optional)</label><textarea id="siteNote" rows="2" placeholder="What did you see?" class="${inp}"></textarea></div>
+              <button type="button" id="siteSavePct" class="${btnBig} bg-emerald-500 text-slate-950">Save ${pct}%</button>
+              <button type="button" id="siteCancelPick" class="py-2 text-sm font-bold text-slate-400 cursor-pointer">← Choose another item</button>
+            </div>` : `
+            <div class="prom-card p-4 flex flex-col gap-3">
+              <div class="text-sm font-black uppercase text-white">Update % complete</div>
+              <input type="search" id="siteSearch" value="${escapeHTML(state.siteQuery || '')}" placeholder="Search item, e.g. roof, door, 3.04" class="${inp}" />
+              <select id="siteSectionSel" class="${inp}"><option value="">All sections</option>${secList.map((s) => `<option value="${escapeHTML(s)}" ${sec === s ? 'selected' : ''}>${escapeHTML(s)}</option>`).join('')}</select>
+              <div class="flex flex-col gap-2">${hits.length ? hits.map((i) => `<button type="button" data-site-pick="${escapeHTML(i.id)}" class="text-left prom-subcard p-3 flex items-start gap-3 cursor-pointer"><div class="flex-1 min-w-0"><div class="text-[11px] font-mono-num text-cyan-300">[${escapeHTML(i.itemCode)}] ${escapeHTML(i.billSection || '')}</div><div class="text-sm text-white leading-snug">${escapeHTML(String(i.description || '').slice(0, 110))}</div></div><div class="text-base font-black font-mono-num text-emerald-300">${Number(i.pmVerifiedPct) || 0}%</div></button>`).join('') : '<div class="text-sm text-slate-400 p-4 text-center">No item matches. Try fewer words.</div>'}</div>
+              ${all.length > hits.length && !q && !sec ? '<div class="text-[11px] text-slate-500 text-center">Showing the first 25 — search or pick a section to narrow down.</div>' : ''}
+            </div>
+            ${recent.length ? `<div class="prom-card p-3 flex flex-col gap-1.5"><div class="text-[11px] font-bold uppercase text-slate-400">Latest updates</div>${recent.map((e) => `<div class="text-xs text-slate-300">${escapeHTML(e.feedRef)} · [${escapeHTML(e.bqItemCode)}] ${escapeHTML(String(e.description || '').slice(0, 40))} · <b class="text-emerald-300">${e.previousPct}% → ${e.verifiedPct}%</b></div>`).join('')}</div>` : ''}`;
+        } else if (tab === 'photo') {
+          const d = state.sitePhotoDraft; const photos = (project.sitePhotoLog || []).filter((p) => p.imageDataUrl).slice(0, 9);
+          body = `
+            <div class="prom-card p-4 flex flex-col gap-3">
+              <div class="text-sm font-black uppercase text-white">Site photo</div>
+              <label class="${btnBig} bg-emerald-500 text-slate-950 text-center block">📷 Take photo<input type="file" id="sitePhotoInput" accept="image/*" capture="environment" class="hidden" /></label>
+              <label class="py-3 rounded-2xl bg-slate-900 border border-slate-700 text-slate-200 text-center text-sm font-bold block cursor-pointer">Choose from gallery<input type="file" id="sitePhotoGallery" accept="image/*" class="hidden" /></label>
+              ${d ? `<img src="${d.url}" class="w-full rounded-xl border border-slate-700" alt="preview" />
+                <div><label class="${lbl}">Section</label><select id="sitePhotoSection" class="${inp}">${secs.map((s) => `<option value="${escapeHTML(s)}" ${d.section === s ? 'selected' : ''}>${escapeHTML(s)}</option>`).join('')}</select></div>
+                <div><label class="${lbl}">Location on site</label><input type="text" id="sitePhotoLoc" value="${escapeHTML(d.loc || '')}" placeholder="e.g. Block 2, north wall" class="${inp}" /></div>
+                <div><label class="${lbl}">What does it show?</label><textarea id="sitePhotoCaption" rows="2" class="${inp}">${escapeHTML(d.caption || '')}</textarea></div>
+                <button type="button" id="sitePhotoSave" class="${btnBig} bg-emerald-500 text-slate-950">Save photo</button>
+                <button type="button" id="sitePhotoDiscard" class="py-2 text-sm font-bold text-slate-400 cursor-pointer">Discard</button>` : ''}
+            </div>
+            ${photos.length ? `<div class="grid grid-cols-3 gap-1.5">${photos.map((p) => `<img src="${escapeHTML(p.imageDataUrl)}" class="w-full aspect-square object-cover rounded-lg border border-slate-800" alt="${escapeHTML(p.caption || p.photoRef)}" />`).join('')}</div>` : ''}`;
+        } else if (tab === 'si') {
+          const sis = (project.siteInstructions || []).slice(0, 8); const last = (project.siteInstructions || [])[0] || {};
+          body = `
+            <div class="prom-card p-4 flex flex-col gap-3">
+              <div class="flex items-center justify-between"><div class="text-sm font-black uppercase text-white">Site instructions</div>
+              <button type="button" id="siteSiToggle" class="px-3 py-2 rounded-xl bg-cyan-400 text-slate-950 text-sm font-black cursor-pointer">${state.siteSiForm ? 'Close' : '+ New'}</button></div>
+              ${state.siteSiForm ? `
+                <div><label class="${lbl}">Subject</label><input type="text" id="siteSiSubject" class="${inp}" placeholder="Short title" /></div>
+                <div><label class="${lbl}">Instruction to contractor</label><textarea id="siteSiDirective" rows="3" class="${inp}" placeholder="What must be done?"></textarea></div>
+                <div><label class="${lbl}">Section</label><select id="siteSiSection" class="${inp}">${secs.map((s) => `<option value="${escapeHTML(s)}">${escapeHTML(s)}</option>`).join('')}</select></div>
+                <div><label class="${lbl}">Type</label><select id="siteSiImpact" class="${inp}"><option value="NO_COST">Instruction / clarification (no cost)</option><option value="POTENTIAL_VARIATION">Potential variation (drafts a VO)</option><option value="DEFECT">Defect to fix (opens an NCR)</option></select></div>
+                <div><label class="${lbl}">Send to</label><input type="text" id="siteSiRecipient" class="${inp}" value="${escapeHTML(last.recipientName || 'Site Agent')}" /></div>
+                <div><label class="${lbl}">WhatsApp number (with 1876…)</label><input type="tel" id="siteSiWhatsApp" class="${inp}" value="${escapeHTML(last.recipientWhatsApp || '')}" inputmode="numeric" /></div>
+                <div><label class="${lbl}">Email (optional)</label><input type="email" id="siteSiEmail" class="${inp}" value="${escapeHTML(last.recipientEmail || '')}" /></div>
+                <button type="button" id="siteSiSave" class="${btnBig} bg-cyan-400 text-slate-950">Create instruction</button>` : ''}
+              <div class="flex flex-col gap-2">${sis.length ? sis.map((si) => {
+                const ph = String(si.recipientWhatsApp || '').replace(/\D/g, '');
+                const wa = ph ? `https://wa.me/${ph}?text=${encodeURIComponent(buildSiDispatchMessage(project, si))}` : '';
+                return `<div class="prom-subcard p-3 flex flex-col gap-1.5"><div class="flex items-center justify-between"><span class="font-mono-num text-xs font-black text-cyan-300">${escapeHTML(si.siNumber)}</span><span class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-200">${escapeHTML(si.status)}</span></div><div class="text-sm font-bold text-white">${escapeHTML(si.subject)}</div><div class="text-xs text-slate-300">${escapeHTML(String(si.directive || '').slice(0, 140))}</div>
+                  ${si.status === 'DRAFT' || si.status === 'ISSUED' ? `<div class="flex gap-2 pt-1">${wa ? `<a href="${wa}" target="_blank" rel="noopener noreferrer" data-dispatch-si-id="${si.id}" data-dispatch-channel="WhatsApp" class="flex-1 text-center py-2.5 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-sm font-black">💬 Send on WhatsApp</a>` : '<div class="text-[11px] text-amber-300">No WhatsApp number on this one.</div>'}</div>` : ''}</div>`;
+              }).join('') : '<div class="text-sm text-slate-400 text-center p-4">No site instructions yet.</div>'}</div>
+            </div>`;
+        } else {
+          const di = (project.siteDiaryEntries || []).slice(0, 3);
+          body = `
+            <div class="prom-card p-4 flex flex-col gap-3">
+              <div class="text-sm font-black uppercase text-white">Site diary — today</div>
+              <div><label class="${lbl}">Date</label><input type="date" id="siteDiDate" value="${siteToday()}" class="${inp}" /></div>
+              <div><label class="${lbl}">Weather</label><select id="siteDiWeather" class="${inp}"><option>Clear & sunny</option><option>Cloudy</option><option>Light rain</option><option>Heavy rain</option></select></div>
+              <div class="grid grid-cols-3 gap-2"><div><label class="${lbl}">Skilled</label><input type="number" inputmode="numeric" id="siteDiSkilled" class="${inp}" value="0" /></div><div><label class="${lbl}">Unskilled</label><input type="number" inputmode="numeric" id="siteDiUnskilled" class="${inp}" value="0" /></div><div><label class="${lbl}">Sub-con</label><input type="number" inputmode="numeric" id="siteDiSub" class="${inp}" value="0" /></div></div>
+              <div><label class="${lbl}">Work done today</label><textarea id="siteDiWork" rows="3" class="${inp}"></textarea></div>
+              <div><label class="${lbl}">Area worked</label><input type="text" id="siteDiZone" class="${inp}" placeholder="e.g. Block 2 roof" /></div>
+              <div><label class="${lbl}">Deliveries / visitors / issues</label><textarea id="siteDiNotes" rows="2" class="${inp}"></textarea></div>
+              <div class="grid grid-cols-2 gap-2"><div><label class="${lbl}">Work stopped (hrs)</label><input type="number" inputmode="decimal" id="siteDiStopHrs" class="${inp}" value="0" /></div><div><label class="${lbl}">Cause</label><select id="siteDiStopCause" class="${inp}"><option value="NONE">None</option><option value="WEATHER">Weather</option><option value="ACCESS">Site access</option><option value="CONTRACTOR">Contractor</option></select></div></div>
+              <button type="button" id="siteDiSave" class="${btnBig} bg-emerald-500 text-slate-950">Save diary entry</button>
+            </div>
+            ${di.length ? `<div class="prom-card p-3 flex flex-col gap-1.5"><div class="text-[11px] font-bold uppercase text-slate-400">Recent entries</div>${di.map((e) => `<div class="text-xs text-slate-300">${escapeHTML(e.diaryRef)} · ${escapeHTML(e.date)} · ${escapeHTML(String(e.workSummary || '').slice(0, 60))}</div>`).join('')}</div>` : ''}`;
+        }
+        const nav = [['progress', '📈', 'Progress'], ['photo', '📷', 'Photo'], ['si', '📋', 'Instruct'], ['diary', '📓', 'Diary']];
+        return `<div class="min-h-screen flex flex-col pb-24" id="siteModeRoot">
+          <div class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 py-2 flex items-center gap-2">
+            <select id="siteProjectSel" class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-bold text-white">${state.projects.map((p) => `<option value="${p.id}" ${p.id === project.id ? 'selected' : ''}>${escapeHTML(p.name)}</option>`).join('')}</select>
+            <button type="button" id="siteExit" class="px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer whitespace-nowrap">Full app</button>
+          </div>
+          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 8-Dec-zz</div></div>
+          <nav class="fixed bottom-0 inset-x-0 z-40 bg-slate-950/95 backdrop-blur border-t border-slate-800 grid grid-cols-4">${nav.map(([id, ic, lb]) => `<button type="button" data-site-tab="${id}" class="py-3 flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer ${tab === id ? 'text-emerald-300 border-t-2 border-emerald-400' : 'text-slate-400 border-t-2 border-transparent'}"><span class="text-xl leading-none">${ic}</span>${lb}</button>`).join('')}</nav>
+        </div>`;
+      }
+
+      function bindSiteMode(project) {
+        const $ = (id) => document.getElementById(id);
+        const val = (id) => ($(id) ? $(id).value : '');
+        document.querySelectorAll('[data-site-tab]').forEach((b) => b.addEventListener('click', () => { state.siteTab = b.getAttribute('data-site-tab'); renderApp(); window.scrollTo(0, 0); }));
+        $('siteExit')?.addEventListener('click', () => { state.activeTab = 'project_home'; renderApp(); window.scrollTo(0, 0); });
+        $('siteProjectSel')?.addEventListener('change', (e) => { state.activeProjectId = e.target.value; state.siteSel = null; state.sitePct = null; persistState({ skipCloud: true }); renderApp(); });
+        // Progress
+        $('siteSearch')?.addEventListener('input', (e) => { state.siteQuery = e.target.value; renderApp(); });
+        $('siteSectionSel')?.addEventListener('change', (e) => { state.siteSection = e.target.value; renderApp(); });
+        document.querySelectorAll('[data-site-pick]').forEach((b) => b.addEventListener('click', () => { state.siteSel = b.getAttribute('data-site-pick'); const it = siteItems(project).find((i) => i.id === state.siteSel); state.sitePct = it ? Number(it.pmVerifiedPct) || 0 : 0; renderApp(); window.scrollTo(0, 0); }));
+        $('siteCancelPick')?.addEventListener('click', () => { state.siteSel = null; state.sitePct = null; renderApp(); });
+        $('sitePctRange')?.addEventListener('input', (e) => { state.sitePct = Number(e.target.value) || 0; renderApp(); });
+        document.querySelectorAll('[data-site-step]').forEach((b) => b.addEventListener('click', () => { state.sitePct = Math.max(0, Math.min(100, (state.sitePct || 0) + Number(b.getAttribute('data-site-step')))); renderApp(); }));
+        document.querySelectorAll('[data-site-set]').forEach((b) => b.addEventListener('click', () => { state.sitePct = Number(b.getAttribute('data-site-set')); renderApp(); }));
+        $('siteSavePct')?.addEventListener('click', () => {
+          const it = siteItems(project).find((i) => i.id === state.siteSel); if (!it) return;
+          ensureModule4ProjectData(project);
+          const newPct = Math.max(0, Math.min(100, Number(state.sitePct) || 0)); const prev = Number(it.pmVerifiedPct) || 0;
+          const feedRef = `INSP-${String(project.bqProgressFeed.length + 1).padStart(3, '0')}`;
+          it.pmVerifiedPct = newPct; recalculateTwoPoolMetrics(project);
+          project.bqProgressFeed.unshift({ id: `pf-${Date.now()}`, feedRef, timestamp: new Date().toISOString(), bqItemId: it.id, bqItemCode: it.itemCode, billSection: it.billSection, description: it.description, previousPct: prev, verifiedPct: newPct, inspectorName: siteInspector(), fieldNote: val('siteNote').trim(), verifiedLocked: false });
+          state.siteSel = null; state.sitePct = null; persistState(); notify(`✅ [${it.itemCode}] ${prev}% → ${newPct}%`); renderApp(); window.scrollTo(0, 0);
+        });
+        // Photos
+        const takePhoto = async (e) => {
+          const file = e.target.files && e.target.files[0]; e.target.value = ''; if (!file) return;
+          notify('Preparing photo…');
+          try {
+            const url = await siteShrinkImage(file, 1280, 0.65);
+            state.sitePhotoDraft = { url, section: ((project.computed?.sections || [])[0] || {}).sectionName || 'General', loc: '', caption: '' };
+            renderApp();
+          } catch (err) { notify('⚠️ ' + (err && err.message ? err.message : err)); }
+        };
+        $('sitePhotoInput')?.addEventListener('change', takePhoto);
+        $('sitePhotoGallery')?.addEventListener('change', takePhoto);
+        ['sitePhotoSection:section', 'sitePhotoLoc:loc', 'sitePhotoCaption:caption'].forEach((pair) => { const [id, key] = pair.split(':'); $(id)?.addEventListener('input', (e) => { if (state.sitePhotoDraft) state.sitePhotoDraft[key] = e.target.value; }); $(id)?.addEventListener('change', (e) => { if (state.sitePhotoDraft) state.sitePhotoDraft[key] = e.target.value; }); });
+        $('sitePhotoDiscard')?.addEventListener('click', () => { state.sitePhotoDraft = null; renderApp(); });
+        $('sitePhotoSave')?.addEventListener('click', () => {
+          const d = state.sitePhotoDraft; if (!d) return; ensureModule4ProjectData(project);
+          const photoRef = `PHO-${String(project.sitePhotoLog.length + 1).padStart(3, '0')}`;
+          const rec = { id: `pho-${Date.now()}`, photoRef, date: siteToday(), sectionTag: d.section || 'General', gridLocation: d.loc || 'On site', inspector: siteInspector(), caption: d.caption || '', imageDataUrl: d.url, verifiedLocked: false };
+          project.sitePhotoLog.unshift(rec);
+          const ok = persistState();
+          if (!ok) { project.sitePhotoLog.shift(); notify('⚠️ Phone storage is full — photo NOT saved. Free space or ask me to move photos to the cloud.'); return; }
+          state.sitePhotoDraft = null; notify(`📸 ${photoRef} saved`); renderApp();
+        });
+        // Site instructions
+        $('siteSiToggle')?.addEventListener('click', () => { state.siteSiForm = !state.siteSiForm; renderApp(); });
+        $('siteSiSave')?.addEventListener('click', () => {
+          if (!val('siteSiSubject').trim() || !val('siteSiDirective').trim()) { notify('⚠️ Add a subject and the instruction.'); return; }
+          const si = m4CreateSiRecord(project, { section: val('siteSiSection'), recipientName: val('siteSiRecipient').trim(), recipientEmail: val('siteSiEmail').trim(), whatsapp: val('siteSiWhatsApp').trim(), subject: val('siteSiSubject').trim(), directive: val('siteSiDirective').trim(), impactClass: val('siteSiImpact'), implication: val('siteSiImpact') === 'NO_COST' ? 'No Cost / Quality Directive' : (val('siteSiImpact') === 'DEFECT' ? 'Defect' : 'Potential Variation') });
+          state.siteSiForm = false; persistState(); notify(`📋 ${si.siNumber} created — tap Send on WhatsApp`); renderApp();
+        });
+        // Diary
+        $('siteDiSave')?.addEventListener('click', () => {
+          if (!val('siteDiWork').trim()) { notify('⚠️ Say what work was done.'); return; }
+          ensureModule4ProjectData(project);
+          const diaryRef = `SD-${String(project.siteDiaryEntries.length + 1).padStart(3, '0')}`;
+          const notes = val('siteDiNotes').trim();
+          project.siteDiaryEntries.unshift({ id: `sd-${Date.now()}`, diaryRef, date: val('siteDiDate') || siteToday(), weather: val('siteDiWeather') || 'Clear', rainfallMm: 0, skilledWorkers: Number(val('siteDiSkilled')) || 0, unskilledWorkers: Number(val('siteDiUnskilled')) || 0, equipmentSummary: 'Standard site plant', workSummary: val('siteDiWork').trim(), inspectionMilestone: '', subcontractorWorkers: Number(val('siteDiSub')) || 0, zoneWorked: val('siteDiZone').trim(), deliveries: notes, visitors: '', stoppageHours: Number(val('siteDiStopHrs')) || 0, stoppageCause: val('siteDiStopCause') || 'NONE', milestoneLocked: false, lockedAt: null });
+          persistState(); notify(`📓 ${diaryRef} saved`); renderApp(); window.scrollTo(0, 0);
+        });
+      }
+
       function renderAppCore() {
         const root = document.getElementById('prometheusModule1Root');
         if (!root) return;
@@ -16937,6 +17168,13 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         let mainPanelHtml = '';
         const __bqSubNav = BQ_TAB_GROUP.includes(state.activeTab) ? renderBqSubNav(project) : '';
         const __restrictedRole = ['QS', 'ENGINEER', 'PROCUREMENT'].includes(state.security.currentRole);
+        document.body.classList.toggle('prom-site', state.activeTab === 'site_mode');
+        if (state.activeTab === 'site_mode') {
+          if (__restrictedRole || !project) { state.activeTab = 'project_home'; return renderApp(); }
+          root.innerHTML = renderSiteMode(project) + (state.toast ? `<div id="promToast" class="fixed top-16 left-3 right-3 z-50 bg-slate-950 border border-emerald-400/70 text-emerald-200 px-4 py-3 rounded-xl shadow-2xl text-sm font-bold text-center">${escapeHTML(state.toast)}</div>` : '') + renderAdminPinModal();
+          bindEvents(); bindSiteMode(project);
+          return;
+        }
         if (state.activeTab === 'home') {
           mainPanelHtml = __restrictedRole ? renderRoleProjectList() : renderPortfolioHome();
         } else if (state.activeTab === 'payment_tracker') {
@@ -17021,6 +17259,27 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
 
       function bindEvents() {
         // First-Run Security Setup
+        document.getElementById('gateCloudCodeForm')?.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const code = (document.getElementById('gateCloudCodeInput')?.value || '').trim().toUpperCase().replace(/\s+/g, '');
+          const msg = document.getElementById('gateCloudCodeMsg'); if (!code) return;
+          if (msg) msg.textContent = 'Connecting…';
+          if (!__sb) { if (msg) msg.textContent = '⚠ No internet connection to the cloud. Try again with signal.'; return; }
+          try {
+            const { data, error } = await __sb.from('prometheus_workspaces').select('data').eq('code', code).maybeSingle();
+            if (error) throw error;
+            if (!data || !data.data || !Array.isArray(data.data.projects) || !data.data.projects.length) { if (msg) msg.textContent = '⚠ No projects found for that code. Check it on your computer and try again.'; return; }
+            setCloudCode(code);
+            state.projects = data.data.projects.filter((p) => !(data.data.deletedProjectIds || []).includes(p.id));
+            state.deletedProjectIds = data.data.deletedProjectIds || [];
+            if (Array.isArray(data.data.refLibrary)) state.refLibrary = data.data.refLibrary;
+            if (Array.isArray(data.data.payExtra)) state.payExtra = data.data.payExtra;
+            state.activeProjectId = state.projects.some((p) => p.id === data.data.activeProjectId) ? data.data.activeProjectId : (state.projects[0] && state.projects[0].id) || null;
+            persistState({ skipCloud: true });
+            __cloudStatus = 'synced';
+            if (msg) msg.textContent = '✅ Connected — ' + state.projects.length + ' project(s) loaded.';
+          } catch (err) { if (msg) msg.textContent = '⚠ Could not reach the cloud. Check your signal and try again.'; }
+        });
         document.getElementById('firstRunSetupForm')?.addEventListener('submit', async (e) => {
           e.preventDefault();
           const pmPass = document.getElementById('setupPmPasswordInput')?.value || '';
@@ -17240,7 +17499,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             if (!(state.projects || []).some((p) => p.id === pid)) return;
             state.activeProjectId = pid;
             state.sectionFilter = 'ALL';
-            state.activeTab = tab || 'project_home';
+            state.activeTab = tab || ((isPhoneScreen() && !['QS', 'ENGINEER', 'PROCUREMENT'].includes(state.security.currentRole)) ? 'site_mode' : 'project_home');
             if (sub && tab === 'module2_claims') state.module2SubTab = sub;
             if (sub && tab === 'module4_field_ops') state.module4SubTab = sub;
             persistState();
@@ -17317,9 +17576,10 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         });
 
         // Header Controls
+        document.getElementById('openSiteModeBtn')?.addEventListener('click', () => { state.activeTab = 'site_mode'; renderApp(); window.scrollTo(0, 0); });
         document.getElementById('portfolioOpenSelect')?.addEventListener('change', (e) => {
           const pid = e.target.value; if (!pid || !(state.projects || []).some((p) => p.id === pid)) return;
-          state.activeProjectId = pid; state.sectionFilter = 'ALL'; state.activeTab = 'project_home';
+          state.activeProjectId = pid; state.sectionFilter = 'ALL'; state.activeTab = (isPhoneScreen() && !['QS', 'ENGINEER', 'PROCUREMENT'].includes(state.security.currentRole)) ? 'site_mode' : 'project_home';
           persistState(); renderApp(); window.scrollTo(0, 0);
         });
         document.getElementById('projectSwitchSelect')?.addEventListener('change', (e) => {
@@ -19059,46 +19319,14 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           e.preventDefault();
           const project = getCurrentProject();
           ensureModule4ProjectData(project);
-          const siNumber = `SI-${String(project.siteInstructions.length + 1).padStart(3, '0')}`;
-          project.siteInstructions.unshift({
-            id: `si-${Date.now()}`,
-            siNumber,
-            date: document.getElementById('m4SiDateInput')?.value || '2026-11-28',
-            linkedSection: document.getElementById('m4SiSectionSelect')?.value || 'General',
-            linkedBqCode: '',
-            recipientName: document.getElementById('m4SiRecipientInput')?.value.trim() || 'Contractor',
-            recipientEmail: document.getElementById('m4SiEmailInput')?.value.trim() || '',
-            recipientWhatsApp: document.getElementById('m4SiWhatsAppInput')?.value.trim() || '',
-            subject: document.getElementById('m4SiSubjectInput')?.value.trim() || '',
-            directive: document.getElementById('m4SiDirectiveInput')?.value.trim() || '',
-            implication: document.getElementById('m4SiImplicationInput')?.value.trim() || 'No Cost',
-            impactClass: document.getElementById('m4SiImpactSelect')?.value || 'NO_COST',
-            status: 'DRAFT',
-            statusHistory: [{ status: 'DRAFT', at: new Date().toISOString() }],
-            dispatchedChannels: [],
-            lastDispatchedAt: null,
-            verifiedLocked: false
+          const newSi = m4CreateSiRecord(project, {
+            date: document.getElementById('m4SiDateInput')?.value, section: document.getElementById('m4SiSectionSelect')?.value,
+            recipientName: document.getElementById('m4SiRecipientInput')?.value.trim(), recipientEmail: document.getElementById('m4SiEmailInput')?.value.trim(),
+            whatsapp: document.getElementById('m4SiWhatsAppInput')?.value.trim(), subject: document.getElementById('m4SiSubjectInput')?.value.trim(),
+            directive: document.getElementById('m4SiDirectiveInput')?.value.trim(), implication: document.getElementById('m4SiImplicationInput')?.value.trim(),
+            impactClass: document.getElementById('m4SiImpactSelect')?.value
           });
-          const newSi = project.siteInstructions[0];
-          if (newSi.impactClass === 'POTENTIAL_VARIATION') {
-            ensureModule3ProjectData(project);
-            const voNumber = `VO-${String((project.variationOrders || []).length + 1).padStart(3, '0')}`;
-            project.variationOrders.push({
-              id: `vo-${Date.now()}`, voNumber, pmiRef: siNumber, title: newSi.subject || `Variation from ${siNumber}`,
-              voType: 'ADD', fundingSource: 'ADDITIONAL_FUNDS', psBqItemId: '', status: 'PMI_DRAFT', omittedBqItemId: '',
-              omittedAmount: 0, items: [], netAmount: 0, pmVerifiedPct: 0, createdAt: new Date().toISOString(),
-              approvedAt: null, sourceSiId: newSi.id
-            });
-            newSi.linkedVoNumber = voNumber;
-          } else if (newSi.impactClass === 'DEFECT') {
-            const ncrNumber = `NCR-${String((project.ncrRegister || []).length + 1).padStart(3, '0')}`;
-            project.ncrRegister.push({
-              id: `ncr-${Date.now()}`, ncrNumber, dateIssued: newSi.date, linkedSection: newSi.linkedSection, linkedBqCode: '',
-              defectDescription: newSi.subject || newSi.directive, remedialDirective: newSi.directive, backChargeAmount: 0,
-              status: 'OPEN', lockedAt: null, cureDeadline: addDaysToIsoDate(newSi.date, project.ncrCureDays || 14), sourceSiId: newSi.id
-            });
-            newSi.linkedNcrNumber = ncrNumber;
-          }
+          const siNumber = newSi.siNumber;
           state.m4SiModal = false;
           persistState();
           notify(`📋 Created ${siNumber} (Draft)${newSi.linkedVoNumber ? ` + linked ${newSi.linkedVoNumber}` : ''}${newSi.linkedNcrNumber ? ` + linked ${newSi.linkedNcrNumber}` : ''} — Issue it or dispatch by Email / WhatsApp`);
