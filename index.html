@@ -9606,6 +9606,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 <div class="text-[10px] font-bold uppercase text-cyan-300">Additional Funds VOs</div>
                 <div class="text-base font-mono-num font-black text-white mt-1">${formatJMD(m3.approvedVoAdditionalFunds)}</div>
                 <div class="text-[11px] text-slate-400 mt-0.5">Adjusts Overall Contract Cost</div>
+                ${(m3.approvedVoAdditionalFunds > 0 && psBqItems.length) ? `<button type="button" id="voAllToPsBtn" class="mt-1.5 px-2 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-black uppercase cursor-pointer">Pay these from the provisional sum instead</button>` : ''}
               </div>
 
               <div class="prom-card p-3.5 border-l-4 border-l-amber-400">
@@ -16601,7 +16602,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zr';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zs';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -18456,6 +18457,19 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         });
 
         // Approve & Issue VO (1-Click with Admin PIN Gate)
+        document.getElementById('voAllToPsBtn')?.addEventListener('click', () => {
+          const project = getCurrentProject(); if (!project) return;
+          const ps = (project.bqItems || []).filter((i) => !i.isOmitted && i.poolCategory === 'PROVISIONAL_SUM');
+          const pick = ps.find((i) => /variation|unforeseen|contingen|miscellan|general/i.test(String(i.description || ''))) || ps.slice().sort((a, b) => voPsRemaining(project, b) - voPsRemaining(project, a))[0];
+          if (!pick) return;
+          const list = (project.variationOrders || []).filter((v) => v.status !== 'REJECTED' && (v.fundingSource || 'CONTINGENCY') === 'ADDITIONAL_FUNDS');
+          if (!list.length) return;
+          openAdminPinGate({ title: 'Pay ' + list.length + ' variation(s) from provisional sum ' + (pick.itemCode || '') + '?', description: 'Moves ' + list.map((v) => v.voNumber).join(', ') + ' from Additional funds to "' + String(pick.description || '').slice(0, 60) + '". The contract sum stops increasing and the provisional sum is drawn down. Confirm with the Master Access Password.', defaultReason: 'Variations paid from provisional sum instead of additional funds',
+            onAuthorized: (reason) => {
+              list.forEach((vo) => { appendImmutableAuditEntry(project, { projectSection: 'Module 3 / Variations', fieldChanged: vo.voNumber + ' paid from', oldValue: 'ADDITIONAL_FUNDS', newValue: 'PROVISIONAL_SUMS (' + pick.id + ')', reasonNote: reason || 'Moved to provisional sum.' }); vo.fundingSource = 'PROVISIONAL_SUMS'; vo.psBqItemId = pick.id; });
+              persistState(); renderApp();
+            } });
+        });
         document.querySelectorAll('[data-vo-fund-id]').forEach((sel) => {
           sel.addEventListener('change', () => {
             const project = getCurrentProject(); if (!project) return;
