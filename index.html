@@ -2715,6 +2715,9 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           const cells = r.cells || [];
           const text = cells.join(' ');
           if (/^\s*general\s+summary\s*$/i.test(text)) inSummary = true;
+          // A General Summary placed at the FRONT of the file (before the bills) must not hide everything after it:
+          // the skip ends as soon as a bill page starts again.
+          else if (inSummary && (/^\s*(bill\s*no\b|preliminaries\b)/i.test(text) || (cells[0] && /^item$/i.test(cells[0]) && /description/i.test(text)))) inSummary = false;
           if (inSummary) return;
           const pi = cells.map((c, i) => (PCT.test(c) ? i : -1)).filter((i) => i >= 0);
           const isSummary = /^\s*(total|grand|carried|from page|claim\s*#|amount due|% claim)/i.test(text) || /carried to|total value of work|general summary|total\s*-?\s*sheet/i.test(text);
@@ -2722,7 +2725,10 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             const i = pi[pi.length - 1];
             const pct = parseNumericToken(cells[i].replace(/%$/, ''));
             let amount = null;
-            for (let k = i - 1; k >= 0; k--) { const n = toNum(cells[k]); if (n !== null && n > 0) { amount = n; break; } }
+            // Claim sheets that print a "quantity claimed" column between the amount and the %: the amount is the
+            // last figure written with a $ in front of it, not the bare quantity beside the %.
+            for (let k = i - 1; k >= 0; k--) { const n = toNum(cells[k]); if (n !== null && n > 0 && (String(cells[k]).trim().startsWith('$') || (k > 0 && String(cells[k - 1]).trim() === '$'))) { amount = n; break; } }
+            if (amount === null) for (let k = i - 1; k >= 0; k--) { const n = toNum(cells[k]); if (n !== null && n > 0) { amount = n; break; } }
             if (amount === null && pct === 100) {
               // amount sits after the % on this line (wrapped wording): at 100% the claim total equals the amount
               for (let k = i + 1; k < cells.length; k++) { const n = toNum(cells[k]); if (n !== null && n > 0) { amount = n; break; } }
@@ -7167,7 +7173,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   <button type="submit" class="py-2.5 rounded-lg bg-cyan-500 text-slate-950 font-black uppercase cursor-pointer">Connect</button>
                 </form>
               </details>
-              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 8-Dec-zze)</button>
+              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 8-Dec-zzf)</button>
               <div class="text-[11px] text-slate-400 border-t border-slate-800 pt-3 flex items-center justify-between">
                 <span>Jurisdiction: Jamaica GOJ / SMM2 (JMD)</span>
                 <span class="font-mono-num text-emerald-400">Phase 1 Sandbox</span>
@@ -16757,7 +16763,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zze';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zzf';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -17129,7 +17135,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             <select id="siteProjectSel" class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-bold text-white">${state.projects.map((p) => `<option value="${p.id}" ${p.id === project.id ? 'selected' : ''}>${escapeHTML(p.name)}</option>`).join('')}</select>
             <button type="button" id="siteExit" class="px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer whitespace-nowrap">Full app</button>
           </div>
-          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 8-Dec-zze<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
+          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 8-Dec-zzf<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
           <nav class="fixed bottom-0 inset-x-0 z-40 bg-slate-950/95 backdrop-blur border-t border-slate-800 grid grid-cols-4">${nav.map(([id, ic, lb]) => `<button type="button" data-site-tab="${id}" class="py-3 flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer ${tab === id ? 'text-emerald-300 border-t-2 border-emerald-400' : 'text-slate-400 border-t-2 border-transparent'}"><span class="text-xl leading-none">${ic}</span>${lb}</button>`).join('')}</nav>
         </div>`;
       }
