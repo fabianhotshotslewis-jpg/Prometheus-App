@@ -2702,6 +2702,25 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         const vRow = carried.find((v) => v.length >= 3 && v !== wRow); if (vRow) out.variationsThisPeriod = vRow.length >= 4 ? vRow[1] : vRow[0] === vRow[0] && vRow.length === 3 ? vRow[1] : null;
         return hits >= 4 && out.amountDue != null ? out : null;
       }
+      // Simple summary-page format (e.g. Maggotty): "Total Value of Work", "Claim #2 $x", "claim #1 $y", "Amount Due".
+      function m2ExtractSummaryPage(rows) {
+        const allAmts = (txt) => (String(txt).replace(/\$/g, ' ').match(/-?\s?\d[\d, ]*\.\d{2}\b/g) || []).map((x) => parseFloat(x.replace(/[\s,]/g, ''))).filter((v) => isFinite(v));
+        const texts = rows.map((r) => (r.cells || []).join(' ').replace(/\s+/g, ' ').trim());
+        const out = { summaryFormat: true, sheetClaims: [] }; const claims = {};
+        texts.forEach((t) => {
+          const a = allAmts(t.replace(/^(claim\s*#\s*\d{1,3})/i, '$1 |')); if (!a.length) return;
+          let m;
+          if ((m = t.match(/^claim\s*#\s*(\d{1,3})\b/i))) { claims[parseInt(m[1], 10)] = a[a.length - 1]; }
+          else if (/^amount\s+due\b/i.test(t)) out.amountDue = a[a.length - 1];
+          else if (/^total\s+value\s+of\s+work/i.test(t)) { out.contractWorks = a[0]; out.claimedWorks = a.length > 1 ? a[a.length - 1] : null; }
+          else if (/^grand\s+total\b/i.test(t)) out.grandTotal = a[a.length - 1];
+          else if ((m = t.match(/^total\s+sheet\s+(\d+)\b/i)) && a.length >= 1) out.sheetClaims.push({ sheet: parseInt(m[1], 10), amount: a[0], claimed: a.length > 1 ? a[a.length - 1] : 0 });
+        });
+        const nums = Object.keys(claims).map(Number).sort((x, y) => y - x);
+        if (!nums.length || out.amountDue == null) return null;
+        out.claimNo = nums[0]; out.claimedToDate = claims[nums[0]]; out.prevClaimed = nums.length > 1 ? claims[nums[1]] : 0;
+        return out;
+      }
       async function ingestContractorClaimFile(file, project, mode) {
         ensureModule2ProjectData(project);
         const ext = (file.name.split('.').pop() || '').toLowerCase();
@@ -2768,7 +2787,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
 
         // A percentage sheet (columns "% Claim" / "Claim Total") read as quantities gives nonsense such as
         // 280,003,000%. If the rows carry percent figures, treat the file as a percentage claim whatever mode was picked.
-        try { project.activeClaim.coverSheet = m2ExtractCoverSheet(rows); if (project.activeClaim.coverSheet && file && file.name) project.activeClaim.coverSheet.file = file.name; } catch (e0) { project.activeClaim.coverSheet = null; }
+        try { project.activeClaim.coverSheet = m2ExtractCoverSheet(rows) || m2ExtractSummaryPage(rows); if (project.activeClaim.coverSheet && file && file.name) project.activeClaim.coverSheet.file = file.name; } catch (e0) { project.activeClaim.coverSheet = null; }
         let autoMode = null;
         if (!rows.some((r) => r.cm) && mode !== 'MODE_B') {
           const numCount = (r) => r.cells.filter((c) => c !== '' && !isNaN(parseNumericToken(String(c).replace(/%$/, '')))).length;
@@ -13486,6 +13505,24 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
             ${renderQsReviewCard(project, 'CLAIM')}
             ${(() => {
               const cv = claim.coverSheet; if (!cv) return '';
+              if (cv.summaryFormat) {
+                const mine = Number(ipc.totalContractorClaimedCum) || 0; const d1 = mine - cv.claimedToDate; const thisClaim = cv.claimedToDate - (cv.prevClaimed || 0);
+                const bqSum = Number(project.computed && project.computed.originalContractSum) || 0; const dg = cv.grandTotal != null && bqSum ? bqSum - cv.grandTotal : 0;
+                const ln2 = (l, v, cls) => `<div class="flex justify-between gap-3 text-[11px]"><span class="text-slate-300">${l}</span><span class="font-mono-num ${cls || 'text-white'}">${formatJMD(v)}</span></div>`;
+                return `<div class="prom-card p-3.5 border-l-4 border-l-cyan-400 flex flex-col gap-1.5">
+                  <div class="rounded-lg bg-emerald-500/10 border border-emerald-400/40 p-2.5">
+                    <div class="text-[10px] font-bold uppercase text-emerald-300">What THIS claim (No.${cv.claimNo}) is asking you to pay now</div>
+                    <div class="text-lg font-mono-num font-black text-white">${formatJMD(cv.amountDue)}</div>
+                    <div class="text-[11px] text-slate-300">Claim ${cv.claimNo} total to date ${formatJMD(cv.claimedToDate)} less Claim ${cv.claimNo - 1} ${formatJMD(cv.prevClaimed || 0)} = ${formatJMD(thisClaim)}${Math.abs(thisClaim - cv.amountDue) < 1 ? ' (contractor\'s arithmetic checks out).' : ' — but the contractor states ' + formatJMD(cv.amountDue) + ', which does not match.'}</div>
+                  </div>
+                  <div class="text-xs font-black uppercase text-cyan-300">Contractor's own summary vs what PROMETHEUS reads from the lines</div>
+                  ${ln2("Contractor's stated total claimed to date (Claim " + cv.claimNo + ")", cv.claimedToDate, 'text-amber-300 font-black')}
+                  ${ln2('PROMETHEUS adds up the line items to', mine, 'text-white font-black')}
+                  <div class="text-[11px] ${Math.abs(d1) < 1 ? 'text-emerald-300' : 'text-rose-300'} font-bold">${Math.abs(d1) < 1 ? 'Same as the contractor.' : 'PROMETHEUS is ' + (d1 > 0 ? 'HIGHER' : 'LOWER') + ' than the contractor by ' + formatJMD(Math.abs(d1)) + '.'}</div>
+                  ${Math.abs(d1) >= 1 ? '<div class="text-[11px] text-slate-400">PROMETHEUS works each line out as the % claimed × the BQ amount and matches claim lines to your BQ. A gap usually means (1) some claim lines have no matching BQ line, or (2) the contractor\'s own "claim total" on some lines does not equal their % × the amount. Use the discrepancy report to see the lines.</div>' : ''}
+                  ${cv.grandTotal != null ? ln2("Contractor's GRAND TOTAL (contract sum in this file)", cv.grandTotal) + ln2('Contract sum in PROMETHEUS (from your BQ)', bqSum) + (Math.abs(dg) >= 1 ? '<div class="text-[11px] text-rose-300 font-bold">The BQ in PROMETHEUS is ' + (dg > 0 ? 'HIGHER' : 'LOWER') + ' than the contractor\'s file by ' + formatJMD(Math.abs(dg)) + ' — the claim was priced on a slightly different schedule.</div>' : '') : ''}
+                </div>`;
+              }
               const claimedToDate = (cv.grossWorks || 0) + (cv.variations || 0) + (cv.materials || 0);
               const ln = (l, v, cls) => v == null ? '' : `<div class="flex justify-between gap-3 text-[11px]"><span class="text-slate-300">${l}</span><span class="font-mono-num ${cls || 'text-white'}">${formatJMD(v)}</span></div>`;
               const diff = cv.amountDue != null ? (Number(ipc.netPayableToContractor) || 0) - cv.amountDue : null;
@@ -16416,7 +16453,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-ze';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zf';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
