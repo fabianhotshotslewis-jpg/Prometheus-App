@@ -6424,6 +6424,27 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         };
       }
 
+      // A contractor's claim file is the BQ with three extra columns (Quantity Claimed / % / Amount Claimed).
+      // When one is uploaded as a BQ, drop those columns so only the priced bill is read.
+      function stripClaimColumnsFromRows(rows) {
+        if (!Array.isArray(rows) || !rows.some((r) => Array.isArray(r) && r.some((t) => /^amount\s*claimed$/i.test(String(t).trim())))) return rows;
+        const out = rows.map((r) => {
+          if (!Array.isArray(r) || r.length < 3) return r;
+          const k = r.length;
+          const isAmt = (t) => /^(-|[\d,]+(\.\d+)?)$/.test(String(t).trim());
+          if (/^\d+(\.\d+)?%$/.test(String(r[k - 3]).trim()) && String(r[k - 2]).trim() === '$' && isAmt(r[k - 1])) { const c = r.slice(0, k - 3); c.stripped = true; return c; }
+          const dollars = r.filter((t) => String(t).trim() === '$').length;
+          if (dollars >= 2 && String(r[k - 2]).trim() === '$' && isAmt(r[k - 1])) {
+            const firstD = r.findIndex((t) => String(t).trim() === '$');
+            const hasQty = r.slice(0, firstD).some((t) => /^\d+(\.\d+)?$/.test(String(t).trim()));
+            if (!hasQty) return r.slice(0, k - 2);
+          }
+          return r;
+        });
+        out.ocrPageCount = rows.ocrPageCount;
+        return out;
+      }
+
       async function parseBqFile(file) {
         const ext = (file.name.split('.').pop() || '').toLowerCase();
         const sheets = [];
@@ -6452,7 +6473,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           );
           ocrPageCount = pdfTokenRows.ocrPageCount || 0;
           if (pdfTokenRows.length > 0) {
-            sheets.push({ name: 'PDF_BQ', rows: pdfTokenRows });
+            sheets.push({ name: 'PDF_BQ', rows: stripClaimColumnsFromRows(pdfTokenRows) });
           }
         }
 
