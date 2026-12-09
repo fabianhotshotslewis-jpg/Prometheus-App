@@ -7173,7 +7173,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   <button type="submit" class="py-2.5 rounded-lg bg-cyan-500 text-slate-950 font-black uppercase cursor-pointer">Connect</button>
                 </form>
               </details>
-              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 8-Dec-zzf)</button>
+              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 8-Dec-zzg)</button>
               <div class="text-[11px] text-slate-400 border-t border-slate-800 pt-3 flex items-center justify-between">
                 <span>Jurisdiction: Jamaica GOJ / SMM2 (JMD)</span>
                 <span class="font-mono-num text-emerald-400">Phase 1 Sandbox</span>
@@ -12942,9 +12942,16 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
         const num = `IPC-${String(Math.max(1, parseInt(f.num, 10) || 0)).padStart(3, '0')}`;
         if ((project.certifiedCertificates || []).some((c) => c.ipcNumber === num) || (project.activeClaim && project.activeClaim.claimNumber === num && project.activeClaim.status === 'ADMIN_APPROVED_LOCKED')) return { error: num + ' is already on record.' };
         if (!f.date) return { error: 'Enter the valuation date.' };
-        const gross = Math.round((Number(f.gross) || 0) * 100) / 100; const netPay = Math.round((Number(f.net) || 0) * 100) / 100;
-        if (!(gross > 0)) return { error: 'Enter the gross certified to date (cumulative).' };
+        let gross = Math.round((Number(f.gross) || 0) * 100) / 100; const netPay = Math.round((Number(f.net) || 0) * 100) / 100;
         const gctRate = (Number(project.gctRate) || 0) / 100; const levyRate = project.levyEnabled ? 0.02 : 0;
+        // Only the payment is known (no certificate to hand): work the certified figure back from what was paid.
+        let grossEstimated = false;
+        if (!(gross > 0) && netPay > 0) {
+          const retR = (Number(project.retentionPct) || 0) / 100;
+          const prevGross = (project.certifiedCertificates || []).filter((c) => String(c.valuationDate) < String(f.date)).reduce((m, c) => Math.max(m, Number(c.grossCertified) || 0), 0);
+          gross = Math.round(((netPay / (1 + gctRate - levyRate)) / Math.max(0.01, 1 - retR) + prevGross) * 100) / 100; grossEstimated = true;
+        }
+        if (!(gross > 0)) return { error: 'Enter the net amount paid on this IPC, or the gross certified to date.' };
         const netEx = netPay > 0 ? Math.round((netPay / (1 + gctRate - levyRate)) * 100) / 100 : 0;
         const rec = {
           id: `${project.id}-cert-${Date.now().toString(36)}`, ipcNumber: num, valuationDate: f.date, periodLabel: 'Back-dated entry',
@@ -12955,6 +12962,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
           approvedAt: new Date(f.date + 'T12:00:00').toISOString(), approvedReason: f.note || 'Back-dated entry', sourceFileName: f.file || '',
           submittedDate: f.date, archivedAt: new Date().toISOString(), payoutStage: 'CERTIFIED_LOCKED', payments: [], manual: true, linesSnapshot: []
         };
+        if (grossEstimated) { rec.grossEstimated = true; rec.approvedReason = (f.note ? f.note + ' · ' : '') + 'Certified figure estimated from the payment (no certificate on file)'; }
         project.certifiedCertificates.push(rec); m2SortCerts(project);
         const prior = project.certifiedCertificates.filter((c) => c !== rec && String(c.valuationDate) < String(f.date)).reduce((m, c) => Math.max(m, Number(c.grossCertified) || 0), 0);
         rec.grossThisPeriod = Math.max(0, Math.round((gross - prior) * 100) / 100);
@@ -13003,8 +13011,11 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
               <label class="text-[10px] font-bold uppercase text-slate-400">IPC number<input name="num" type="number" min="1" required value="${m2NextIpcNumber(project)}" class="${inp}"/></label>
               <label class="text-[10px] font-bold uppercase text-slate-400">Valuation date<input name="date" type="date" required value="${today}" class="${inp}"/></label>
               <label class="text-[10px] font-bold uppercase text-slate-400">Claimed this IPC (J$)<input name="claimed" type="number" step="0.01" min="0" class="${inp}"/></label>
-              <label class="text-[10px] font-bold uppercase text-slate-400">Gross certified to date (J$) *<input name="gross" type="number" step="0.01" min="0" required class="${inp}"/></label>
-              <label class="text-[10px] font-bold uppercase text-slate-400">Net payable this IPC (J$)<input name="net" type="number" step="0.01" min="0" class="${inp}"/></label>
+              <label class="text-[10px] font-bold uppercase text-slate-400">Gross certified to date (J$) <span class="normal-case text-slate-500">(leave blank if you only know the payment)</span><input name="gross" type="number" step="0.01" min="0" class="${inp}"/></label>
+              <label class="text-[10px] font-bold uppercase text-slate-400">Net paid / payable this IPC (J$)<input name="net" type="number" step="0.01" min="0" class="${inp}"/></label>
+              <label class="text-[10px] font-bold uppercase text-slate-400">Date paid<input name="paidDate" type="date" class="${inp}"/></label>
+              <label class="text-[10px] font-bold uppercase text-slate-400">Voucher / reference<input name="voucher" type="text" class="${inp}"/></label>
+              <label class="text-[10px] font-bold uppercase text-slate-300 flex items-center gap-2 md:col-span-2"><input name="paid" type="checkbox" checked/> Already paid in full — record the payment now</label>
               <label class="text-[10px] font-bold uppercase text-slate-400">Claim file name<input name="file" type="text" class="${inp}"/></label>
               <label class="text-[10px] font-bold uppercase text-slate-400 md:col-span-1">Note<input name="note" type="text" class="${inp}"/></label>
               <button type="submit" class="px-3 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 text-white text-[11px] font-black uppercase cursor-pointer">Add to history</button>
@@ -16763,7 +16774,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zzf';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zzg';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -17135,7 +17146,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             <select id="siteProjectSel" class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-bold text-white">${state.projects.map((p) => `<option value="${p.id}" ${p.id === project.id ? 'selected' : ''}>${escapeHTML(p.name)}</option>`).join('')}</select>
             <button type="button" id="siteExit" class="px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer whitespace-nowrap">Full app</button>
           </div>
-          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 8-Dec-zzf<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
+          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 8-Dec-zzg<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
           <nav class="fixed bottom-0 inset-x-0 z-40 bg-slate-950/95 backdrop-blur border-t border-slate-800 grid grid-cols-4">${nav.map(([id, ic, lb]) => `<button type="button" data-site-tab="${id}" class="py-3 flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer ${tab === id ? 'text-emerald-300 border-t-2 border-emerald-400' : 'text-slate-400 border-t-2 border-transparent'}"><span class="text-xl leading-none">${ic}</span>${lb}</button>`).join('')}</nav>
         </div>`;
       }
@@ -19843,7 +19854,9 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.getElementById('m2BackdatedForm')?.addEventListener('submit', (e) => {
           e.preventDefault(); const project = getCurrentProject(); if (!project) return; const el = e.target.elements;
           const r = m2AddBackdatedIpc(project, { num: el.num.value, date: el.date.value, claimed: el.claimed.value, gross: el.gross.value, net: el.net.value, file: el.file.value.trim(), note: el.note.value.trim() });
-          if (r.error) { notify('⚠️ ' + r.error); return; } notify('📚 ' + r.rec.ipcNumber + ' added to history'); renderApp();
+          if (r.error) { notify('⚠️ ' + r.error); return; }
+          if (el.paid && el.paid.checked && Number(el.net.value) > 0) m2RecordPayment(project, r.rec.id, Math.round(Number(el.net.value) * 100) / 100, el.paidDate.value || el.date.value, (el.voucher.value || '').trim());
+          notify('📚 ' + r.rec.ipcNumber + ' added to history' + (r.rec.grossEstimated ? ' (certified figure estimated from the payment)' : '')); renderApp();
         });
         document.querySelectorAll('[data-m2hist-del]').forEach((b) => b.addEventListener('click', () => {
           const project = getCurrentProject(); if (!project) return; const id = b.getAttribute('data-m2hist-del'); const k = project.certifiedCertificates.findIndex((x) => x.id === id); if (k < 0) return; const c = project.certifiedCertificates[k];
