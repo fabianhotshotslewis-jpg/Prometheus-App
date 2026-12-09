@@ -7131,7 +7131,10 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   </div>
                 </div>
 
-                ${onPortfolio ? '' : `<select id="projectSwitchSelect" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white outline-none focus:border-emerald-400 max-w-[260px] sm:max-w-xs cursor-pointer">
+                ${onPortfolio ? `<select id="portfolioOpenSelect" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white outline-none focus:border-emerald-400 max-w-[260px] sm:max-w-xs cursor-pointer">
+                  <option value="">Open a project…</option>
+                  ${state.projects.map((p) => `<option value="${p.id}">${escapeHTML(p.contractRef)} — ${escapeHTML(p.name)}</option>`).join('')}
+                </select>` : `<select id="projectSwitchSelect" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white outline-none focus:border-emerald-400 max-w-[260px] sm:max-w-xs cursor-pointer">
                   ${state.projects
                     .map(
                       (p) => `
@@ -16592,7 +16595,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zo';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zp';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -17248,6 +17251,11 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         });
 
         // Header Controls
+        document.getElementById('portfolioOpenSelect')?.addEventListener('change', (e) => {
+          const pid = e.target.value; if (!pid || !(state.projects || []).some((p) => p.id === pid)) return;
+          state.activeProjectId = pid; state.sectionFilter = 'ALL'; state.activeTab = 'project_home';
+          persistState(); renderApp(); window.scrollTo(0, 0);
+        });
         document.getElementById('projectSwitchSelect')?.addEventListener('change', (e) => {
           state.activeProjectId = e.target.value;
           state.sectionFilter = 'ALL';
