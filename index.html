@@ -454,7 +454,8 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               renderApp();
             }
             __cloudSeenAt = Date.parse(data.updated_at) || 0;
-            if (!replace && !__sameProjects(remoteProjects, merged)) await cloudPush(true); // this device had newer work — send it up
+            const needSecPush = !!(state.security && state.security.isInitialized && state.security.pmPasswordHash && !(data.data.security && data.data.security.pmPasswordHash));
+            if (!replace && (!__sameProjects(remoteProjects, merged) || needSecPush)) await cloudPush(true); // this device had newer work — send it up
           } else {
             await cloudPush(true);
           }
@@ -489,7 +490,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             const toSend = __sameProjects(state.projects, merged) ? state.projects : merged;
             const { error } = await __sb.from('prometheus_workspaces').upsert({
               code,
-              data: { projects: toSend, activeProjectId: state.activeProjectId, deletedProjectIds: state.deletedProjectIds, refLibrary: state.refLibrary || [], payExtra: state.payExtra || [] },
+              data: { projects: toSend, activeProjectId: state.activeProjectId, deletedProjectIds: state.deletedProjectIds, refLibrary: state.refLibrary || [], payExtra: state.payExtra || [], security: (state.security && state.security.isInitialized && state.security.pmPasswordHash && state.security.adminPinHash) ? { pmPasswordHash: state.security.pmPasswordHash, adminPinHash: state.security.adminPinHash } : ((existing && existing.data && existing.data.security) || null) },
               updated_at: nowIso
             });
             if (error) throw error;
@@ -16734,7 +16735,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zzc';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zzd';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -17106,7 +17107,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             <select id="siteProjectSel" class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-bold text-white">${state.projects.map((p) => `<option value="${p.id}" ${p.id === project.id ? 'selected' : ''}>${escapeHTML(p.name)}</option>`).join('')}</select>
             <button type="button" id="siteExit" class="px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer whitespace-nowrap">Full app</button>
           </div>
-          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 8-Dec-zzc<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
+          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 8-Dec-zzd<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
           <nav class="fixed bottom-0 inset-x-0 z-40 bg-slate-950/95 backdrop-blur border-t border-slate-800 grid grid-cols-4">${nav.map(([id, ic, lb]) => `<button type="button" data-site-tab="${id}" class="py-3 flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer ${tab === id ? 'text-emerald-300 border-t-2 border-emerald-400' : 'text-slate-400 border-t-2 border-transparent'}"><span class="text-xl leading-none">${ic}</span>${lb}</button>`).join('')}</nav>
         </div>`;
       }
@@ -17340,9 +17341,16 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             if (Array.isArray(data.data.refLibrary)) state.refLibrary = data.data.refLibrary;
             if (Array.isArray(data.data.payExtra)) state.payExtra = data.data.payExtra;
             state.activeProjectId = state.projects.some((p) => p.id === data.data.activeProjectId) ? data.data.activeProjectId : (state.projects[0] && state.projects[0].id) || null;
+            let adopted = false;
+            const sec = data.data.security;
+            if (sec && sec.pmPasswordHash && sec.adminPinHash && !(state.security && state.security.isInitialized)) {
+              state.security.pmPasswordHash = sec.pmPasswordHash; state.security.adminPinHash = sec.adminPinHash;
+              state.security.isInitialized = true; adopted = true;
+            }
             persistState({ skipCloud: true });
             __cloudStatus = 'synced';
-            if (msg) msg.textContent = '✅ Connected — ' + state.projects.length + ' project(s) loaded.';
+            if (adopted) { renderApp(); const m2 = document.getElementById('gateCloudCodeMsg'); notify('✅ Connected — sign in with the same PM password you use on your computer'); return; }
+            if (msg) msg.textContent = '✅ Connected — ' + state.projects.length + ' project(s) loaded.' + ((state.security && state.security.isInitialized) ? '' : ' Your computer has not shared its sign-in yet: open PROMETHEUS on the computer once (wait a minute), then Connect again. Or set a password below.');
           } catch (err) { if (msg) msg.textContent = '⚠ Could not reach the cloud. Check your signal and try again.'; }
         });
         document.getElementById('firstRunSetupForm')?.addEventListener('submit', async (e) => {
