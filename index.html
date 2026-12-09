@@ -375,30 +375,86 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         el.className = `text-[10px] font-bold ${cls}`;
         el.textContent = label + (__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + window.__cloudErrMsg : '');
       }
-      async function cloudPull() {
+      // ---- Multi-device merge -------------------------------------------------------------------
+      // Each project carries updatedAt (set whenever its content changes on a device). Syncing never
+      // replaces the whole workspace: per project the newer copy wins, and the field records (diary,
+      // photos, instructions, progress feed) are combined from both devices so nothing entered on the
+      // phone is lost when the laptop saves.
+      const __projSnap = {};
+      function touchChangedProjects() {
+        (state.projects || []).forEach((p) => {
+          try {
+            const snap = JSON.stringify(p, (k, v) => (k === 'updatedAt' ? undefined : v));
+            if (__projSnap[p.id] === undefined) { __projSnap[p.id] = snap; if (!p.updatedAt) p.updatedAt = 1; }
+            else if (__projSnap[p.id] !== snap) { __projSnap[p.id] = snap; p.updatedAt = Date.now(); }
+          } catch (e) { /* ignore */ }
+        });
+      }
+      function markProjectsSeen(list) {
+        (list || []).forEach((p) => { try { __projSnap[p.id] = JSON.stringify(p, (k, v) => (k === 'updatedAt' ? undefined : v)); } catch (e) { /* ignore */ } });
+      }
+      const MERGE_LISTS = ['siteDiaryEntries', 'sitePhotoLog', 'siteInstructions', 'bqProgressFeed'];
+      function mergeWorkspaceProjects(localList, remoteList, deleted) {
+        const del = new Set(deleted || []);
+        const L = new Map((localList || []).map((p) => [p.id, p])); const R = new Map((remoteList || []).map((p) => [p.id, p]));
+        const order = []; (localList || []).forEach((p) => order.push(p.id)); (remoteList || []).forEach((p) => { if (!L.has(p.id)) order.push(p.id); });
+        const tsOf = (o) => { const m = String((o && o.id) || '').match(/(\d{12,})/); return m ? Number(m[1]) : 0; };
+        const out = [];
+        order.forEach((id) => {
+          if (del.has(id)) return;
+          const l = L.get(id); const r = R.get(id);
+          if (!l) { out.push(r); return; } if (!r) { out.push(l); return; }
+          const base = (r.updatedAt || 0) > (l.updatedAt || 0) ? r : l; const other = base === r ? l : r;
+          const m = JSON.parse(JSON.stringify(base));
+          MERGE_LISTS.forEach((k) => {
+            const A = Array.isArray(base[k]) ? base[k] : []; const B = Array.isArray(other[k]) ? other[k] : [];
+            if (!B.length) return;
+            const have = new Set(A.map((x) => x.id)); const extra = B.filter((x) => x && !have.has(x.id));
+            if (extra.length) m[k] = JSON.parse(JSON.stringify(A.concat(extra))).sort((x, y) => tsOf(y) - tsOf(x));
+          });
+          m.updatedAt = Math.max(l.updatedAt || 0, r.updatedAt || 0);
+          out.push(m);
+        });
+        return out;
+      }
+      let __cloudSeenAt = 0;
+      const __sameProjects = (a, b) => { try { return JSON.stringify(a) === JSON.stringify(b); } catch (e) { return false; } };
+      function __safeToRerender() {
+        const a = document.activeElement;
+        return !(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT')) && !state.adminModal;
+      }
+      async function cloudPull(opts) {
         if (!__sb) { __cloudStatus = 'unavailable'; cloudStatusBadge(); return; }
+        const replace = !!(opts && opts.replace); const light = !!(opts && opts.light);
         try {
-          const { data, error } = await __sb
-            .from('prometheus_workspaces')
-            .select('data')
-            .eq('code', getCloudCode())
-            .maybeSingle();
+          if (light && !replace) {
+            const probe = await __sb.from('prometheus_workspaces').select('updated_at').eq('code', getCloudCode()).maybeSingle();
+            if (probe.error) throw probe.error;
+            if (probe.data && Date.parse(probe.data.updated_at) === __cloudSeenAt) return;
+          }
+          const { data, error } = await __sb.from('prometheus_workspaces').select('data, updated_at').eq('code', getCloudCode()).maybeSingle();
           if (error) throw error;
           if (data && data.data && Array.isArray(data.data.projects) && data.data.projects.length > 0) {
             const remoteDeleted = Array.isArray(data.data.deletedProjectIds) ? data.data.deletedProjectIds : [];
             const mergedDeleted = Array.from(new Set([...(state.deletedProjectIds || []), ...remoteDeleted])).slice(-500);
-            const pulledProjects = data.data.projects.filter((p) => !mergedDeleted.includes(p.id));
-            const revivedCount = data.data.projects.length - pulledProjects.length;
+            const remoteProjects = data.data.projects.filter((p) => !mergedDeleted.includes(p.id));
             state.deletedProjectIds = mergedDeleted;
             if (Array.isArray(data.data.refLibrary)) { const have = new Set((state.refLibrary || []).map((r) => r.id)); state.refLibrary = (state.refLibrary || []).concat(data.data.refLibrary.filter((r) => !have.has(r.id))); }
             if (Array.isArray(data.data.payExtra)) { const haveX = new Set((state.payExtra || []).map((r) => r.id)); state.payExtra = (state.payExtra || []).concat(data.data.payExtra.filter((r) => !haveX.has(r.id))); }
-            state.projects = pulledProjects;
-            state.activeProjectId = state.projects.some((p) => p.id === data.data.activeProjectId)
-              ? data.data.activeProjectId
-              : (state.projects[0]?.id || null);
-            persistState({ skipCloud: true });
-            renderApp();
-            if (revivedCount > 0) await cloudPush(true); // write the cleaned-up list back so other stale tabs stop reviving it
+            const before = state.projects;
+            const merged = replace ? remoteProjects : mergeWorkspaceProjects(state.projects || [], remoteProjects, mergedDeleted);
+            const changed = !__sameProjects(before, merged);
+            if (changed) {
+              if (!replace && !__safeToRerender()) { return; } // try again at the next check, not while typing
+              state.projects = merged; markProjectsSeen(merged);
+              if (replace || !state.projects.some((p) => p.id === state.activeProjectId)) {
+                state.activeProjectId = state.projects.some((p) => p.id === data.data.activeProjectId) ? data.data.activeProjectId : (state.projects[0] && state.projects[0].id) || null;
+              }
+              persistState({ skipCloud: true });
+              renderApp();
+            }
+            __cloudSeenAt = Date.parse(data.updated_at) || 0;
+            if (!replace && !__sameProjects(remoteProjects, merged)) await cloudPush(true); // this device had newer work — send it up
           } else {
             await cloudPush(true);
           }
@@ -415,28 +471,29 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           cloudStatusBadge();
           try {
             const code = getCloudCode();
-            // Check for tombstones another tab/device may have written since our last pull,
-            // so this push can't resurrect a project someone else already deleted.
+            // Read what the cloud holds now and combine it with this device's work first, so a save from the
+            // laptop can never wipe what the phone just entered (and the other way round).
             const { data: existing } = await __sb.from('prometheus_workspaces').select('data').eq('code', code).maybeSingle();
             const remoteDeleted = existing && existing.data && Array.isArray(existing.data.deletedProjectIds) ? existing.data.deletedProjectIds : [];
             const mergedDeleted = Array.from(new Set([...(state.deletedProjectIds || []), ...remoteDeleted])).slice(-500);
             state.deletedProjectIds = mergedDeleted;
-            const keptProjects = (state.projects || []).filter((p) => !mergedDeleted.includes(p.id));
-            if (keptProjects.length > 0 && keptProjects.length !== state.projects.length) {
-              // Someone else deleted a project we still had loaded — drop it here too and reflect it on screen.
-              state.projects = keptProjects;
-              if (!state.projects.some((p) => p.id === state.activeProjectId)) {
-                state.activeProjectId = state.projects[0].id;
-              }
+            const remoteProjects = existing && existing.data && Array.isArray(existing.data.projects) ? existing.data.projects : [];
+            const merged = mergeWorkspaceProjects(state.projects || [], remoteProjects, mergedDeleted);
+            if (merged.length > 0 && !__sameProjects(state.projects, merged) && __safeToRerender()) {
+              state.projects = merged; markProjectsSeen(merged);
+              if (!state.projects.some((p) => p.id === state.activeProjectId)) state.activeProjectId = state.projects[0].id;
               persistState({ skipCloud: true });
               renderApp();
             }
+            const nowIso = new Date().toISOString();
+            const toSend = __sameProjects(state.projects, merged) ? state.projects : merged;
             const { error } = await __sb.from('prometheus_workspaces').upsert({
               code,
-              data: { projects: state.projects, activeProjectId: state.activeProjectId, deletedProjectIds: state.deletedProjectIds, refLibrary: state.refLibrary || [], payExtra: state.payExtra || [] },
-              updated_at: new Date().toISOString()
+              data: { projects: toSend, activeProjectId: state.activeProjectId, deletedProjectIds: state.deletedProjectIds, refLibrary: state.refLibrary || [], payExtra: state.payExtra || [] },
+              updated_at: nowIso
             });
             if (error) throw error;
+            __cloudSeenAt = Date.parse(nowIso);
             __cloudStatus = 'synced';
           } catch (err) {
             __cloudStatus = 'error'; window.__cloudErrMsg = String((err && (err.message || err.details || err.code)) || err).slice(0, 90);
@@ -447,6 +504,12 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         if (__cloudPushTimer) clearTimeout(__cloudPushTimer);
         __cloudPushTimer = setTimeout(doPush, 1200);
       }
+      // Keep devices in step: check for changes every 20 s, when the app comes back to the front, and when signal returns.
+      function __cloudAutoCheck() { if (state && state.security && state.security.isAuthenticated && !document.hidden) cloudPull({ light: true }); }
+      setInterval(__cloudAutoCheck, 20000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) __cloudAutoCheck(); });
+      window.addEventListener('online', __cloudAutoCheck);
+      window.addEventListener('focus', __cloudAutoCheck);
       const ADMIN_AUTO_RELOCK_SECONDS = 300; // 5-minute auto-relock timer
 
       /**
@@ -4608,6 +4671,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
 
       function persistState(opts) {
         let saved = true;
+        try { touchChangedProjects(); } catch (e) { /* ignore */ }
         try {
           localStorage.setItem(
             MODULE1_STORAGE_KEY,
@@ -16670,7 +16734,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zzb';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zzc';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -17042,7 +17106,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             <select id="siteProjectSel" class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-bold text-white">${state.projects.map((p) => `<option value="${p.id}" ${p.id === project.id ? 'selected' : ''}>${escapeHTML(p.name)}</option>`).join('')}</select>
             <button type="button" id="siteExit" class="px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer whitespace-nowrap">Full app</button>
           </div>
-          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 8-Dec-zzb<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
+          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 8-Dec-zzc<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
           <nav class="fixed bottom-0 inset-x-0 z-40 bg-slate-950/95 backdrop-blur border-t border-slate-800 grid grid-cols-4">${nav.map(([id, ic, lb]) => `<button type="button" data-site-tab="${id}" class="py-3 flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer ${tab === id ? 'text-emerald-300 border-t-2 border-emerald-400' : 'text-slate-400 border-t-2 border-transparent'}"><span class="text-xl leading-none">${ic}</span>${lb}</button>`).join('')}</nav>
         </div>`;
       }
@@ -17701,7 +17765,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           if (!code) return;
           setCloudCode(code);
           notify('Switched Cloud Sync Code — loading its projects…');
-          await cloudPull();
+          await cloudPull({ replace: true });
           renderApp();
         });
 
