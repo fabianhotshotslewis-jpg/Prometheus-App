@@ -9361,6 +9361,10 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         if (Array.isArray(v.psAllocations) && v.psAllocations.length) return v.psAllocations.filter((a) => a.psBqItemId === id).reduce((t, a) => t + (Number(a.amount) || 0), 0);
         return v.psBqItemId === id ? (Number(v.netAmount) || 0) : 0;
       }
+      function voClaimDupe(project, v) {
+        const t = 'Variation #' + v.no + (v.title ? ' — ' + v.title : '');
+        return (project.variationOrders || []).some((x) => x.status !== 'REJECTED' && x.title === t);
+      }
       function voPsRemaining(project, psItem, excludeVoId) {
         const vos = project.variationOrders || []; const orders = project.psExpenditureOrders || [];
         const drawn = orders.filter((o) => o.status === 'APPROVED_LOCKED' && o.psBqItemId === psItem.id).reduce((t, o) => t + (Number(o.instructedCost) || 0), 0)
@@ -9415,13 +9419,13 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         return `<div class="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"><div class="prom-card max-w-3xl w-full p-5 border-violet-400/60 flex flex-col gap-3 my-auto">
           <div class="flex items-center justify-between border-b border-slate-800 pb-2"><span class="text-xs font-black uppercase text-violet-300">⬆ Variations found in "${escapeHTML(pv.fileName)}"</span><button type="button" id="voClaimImportCancel" class="text-slate-400 hover:text-white text-sm font-bold cursor-pointer">✕</button></div>
           <div class="text-[11px] text-slate-300">Only the variation sections were read; the rest of the claim was ignored. Tick the ones to bring into the Variations register. Each is created as a draft <b>contractor-priced</b> variation, which you then review and approve. Nothing counts toward the contract value until it is approved.</div>
-          ${pv.vos.map((v, i) => { const dupe = (project.variationOrders || []).some((x) => x.contractorFile && x.contractorFile.name === pv.fileName && x.title === v.title); const ok = v.lines.length > 0; return `<label class="subcard rounded-lg border ${ok ? 'border-slate-700' : 'border-slate-800 opacity-70'} p-3 flex items-start gap-3 ${ok ? 'cursor-pointer' : ''}">
+          ${pv.vos.map((v, i) => { const dupe = voClaimDupe(project, v); const ok = v.lines.length > 0; return `<label class="subcard rounded-lg border ${ok ? 'border-slate-700' : 'border-slate-800 opacity-70'} p-3 flex items-start gap-3 ${ok ? 'cursor-pointer' : ''}">
             <input type="checkbox" data-voclaim-i="${i}" ${v.include ? 'checked' : ''} ${ok ? '' : 'disabled'} class="mt-1"/>
             <div class="flex-1 min-w-0"><div class="text-sm font-black text-white">Variation #${v.no}${v.title ? ' — ' + escapeHTML(v.title) : ''}</div>
               <div class="text-[11px] text-slate-300 mt-0.5">${ok ? v.lines.length + ' priced lines · <b class="text-emerald-300">' + formatJMD(v.total) + '</b>' : '<span class="text-amber-300">No priced amounts in this variation (quantities or amounts are blank), so there is nothing to import.</span>'}</div>
               ${ok && v.checks != null ? `<div class="text-[11px] ${v.checks ? 'text-emerald-300' : 'text-rose-300'}">${v.checks ? '✔ Lines add up to the contractor’s “carried to collection” total (' + formatJMD(v.pageTotal) + ').' : '⚠ Lines add up to ' + formatJMD(v.total) + ' but the contractor’s page totals say ' + formatJMD(v.pageTotal) + ' — check the lines after importing.'}</div>` : ''}
               ${ok ? fundSel(v, i) : ''}
-              ${dupe ? '<div class="text-[11px] text-amber-300">A variation from this file with the same title already exists — importing again will create a second copy.</div>' : ''}
+              ${dupe ? '<div class="text-[11px] text-amber-300">This variation is already in your register, so it is left unticked. Tick it only if you want a second copy.</div>' : ''}
               ${ok ? '<div class="text-[10px] text-slate-500 mt-1">' + v.lines.slice(0, 3).map((l) => escapeHTML(l.description.slice(0, 40)) + ' (' + formatJMD(l.amount) + ')').join(' · ') + (v.lines.length > 3 ? ' …' : '') + '</div>' : ''}</div></label>`; }).join('')}
           ${pv.vos.length ? '' : '<div class="text-xs text-amber-300">No “VARIATION #…” sections were found in this file.</div>'}
           <div class="flex justify-end gap-2"><button type="button" id="voClaimImportCancel2" class="px-3 py-1.5 rounded-lg border border-slate-700 text-xs font-bold text-slate-300 cursor-pointer">Cancel</button>
@@ -16651,7 +16655,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zu';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zv';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -18326,7 +18330,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             {
               const proj = getCurrentProject(); const ps = ((proj && proj.bqItems) || []).filter((i) => !i.isOmitted && i.poolCategory === 'PROVISIONAL_SUM');
               const pick = ps.find((i) => /variation|unforeseen|contingen|miscellan|general/i.test(String(i.description || ''))) || ps.slice().sort((a, b) => voPsRemaining(proj, b) - voPsRemaining(proj, a))[0];
-              state.voClaimImport = { fileName: file.name, vos: vos.map((v) => Object.assign(v, { include: v.lines.length > 0, fund: pick ? 'AUTO' : 'ADDITIONAL_FUNDS', fallback: pick ? pick.id : '' })) };
+              state.voClaimImport = { fileName: file.name, vos: vos.map((v) => Object.assign(v, { include: v.lines.length > 0 && !voClaimDupe(proj, v), fund: pick ? 'AUTO' : 'ADDITIONAL_FUNDS', fallback: pick ? pick.id : '' })) };
             }
             renderApp();
           } catch (err) { notify('⚠️ Could not read "' + file.name + '": ' + (err && err.message ? err.message : err)); }
