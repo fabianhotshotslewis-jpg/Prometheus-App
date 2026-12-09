@@ -2587,7 +2587,8 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         const amountOf = (cells) => {
           for (let i = cells.length - 1; i >= 0; i--) {
             const c = String(cells[i] || '').replace(/[|\])(\[\s]/g, '');
-            if (/^\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(c) || /^\d+\.\d{2}$/.test(c) || /^\d{4,}$/.test(c)) { const n = parseNumericToken(c); if (!isNaN(n) && n > 0) return n; }
+            // a plain decimal such as "2.44" (a dimension inside the description) is not an amount; real amounts are comma-formatted or 4+ digits
+            if (/^\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(c) || (/^\d+\.\d{2}$/.test(c) && parseFloat(c) >= 100 && i >= cells.length - 2) || /^\d{4,}$/.test(c)) { const n = parseNumericToken(c); if (!isNaN(n) && n > 0) return n; }
           }
           return null;
         };
@@ -2597,6 +2598,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           const amt = amountOf(cells);
           const txt = cells.filter((c) => /[A-Za-z]{3,}/.test(c)).join(' ').replace(/\b(sum|item|nr|ps)\b\]?/gi, ' ').trim();
           if (amt === null) { if (/[A-Za-z]{4,}/.test(txt) && !/camscanner|anchovy|invoice|salesperson|payment|subtotal|summary|page\s*\d|project:|national education|ref\.|description|emergency repair/i.test(txt)) pending.push(txt); else if (/subtotal|summary|total/i.test(txt)) pending = []; return; }
+          if (/carried\s*(to)?|general\s*summ|collection|\bf?tota[lh]\b/i.test(txt) && !/[A-Za-z]{4,}\s+[A-Za-z]{4,}\s+[A-Za-z]{4,}\s+[A-Za-z]{4,}/.test(txt)) { pending = []; return; }
           if (/subtotal|total|summary/i.test(txt) && !/[A-Za-z]{4,}\s+[A-Za-z]{4,}\s+[A-Za-z]{4,}/.test(txt.replace(/sub-?total|summary|total/gi, ''))) { pending = []; return; }
           const variants = [txt, (pending.slice(-1).join(' ') + ' ' + txt).trim(), (pending.slice(-3).join(' ') + ' ' + txt).trim()].filter((v) => letters(v).length >= 6);
           const desc = variants[variants.length - 1] || txt;
@@ -16462,7 +16464,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zi';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zj';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
