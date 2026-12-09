@@ -1374,6 +1374,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         voCreateModal: false,
         voInspectModalId: null,
         voUploadPreview: null,
+        voClaimImport: null,
         voUploadTargetId: null,
         voBreakdownModalId: null,
         psOrderModal: false,
@@ -9259,6 +9260,95 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         });
       }
 
+      // Finds the "VARIATION #n" sections inside a contractor claim (PDF or Excel) and reads their priced lines.
+      function voSectionsFromClaimRows(rows) {
+        const UNITS = 'm3|m2|m|kg|no\\.?|nr|nos|item|sum|lm|ls|sqm|cum|ft|each|set|pair|l\\.?s\\.?|t|ton|nr\\.?|sq\\.?\\s?ft|length|roll|lot';
+        const lineRe = new RegExp('^(\\d{1,3})?\\s*(.*?)\\s*(-|\\d+(?:\\.\\d+)?)\\s+(' + UNITS + ')\\s+(-?[\\d,]+\\.\\d{2})\\s+(-?[\\d,]+\\.\\d{2}|-)(?:\\s|$)', 'i');
+        const money = (t) => { const n = parseFloat(String(t).replace(/,/g, '')); return isFinite(n) ? n : 0; };
+        const secs = []; let cur = null; let pend = []; let pendUnit = ''; let exp = ''; let stop = false; let awaitTotal = false; let seq = 0;
+        const unitTail = new RegExp('\\s(m|m2|m3|kg|nr|no\\.?|nos|item|sum|lm|ls|each|set|length)$', 'i');
+        const isHeader = (t) => (/\b(quantity|description|previous|present|total work|amount \(jmd\)|to date|balance|works)\b/i.test(t) && !/\d{1,3},\d{3}/.test(t)) || /^item\b/i.test(t);
+        const fixUnit = (u) => { if (/^m$/i.test(u) && exp) { u += exp; } exp = ''; return u; };
+        const fallbackRe = /^(\d{1,3})\s+(-|\d+(?:\.\d+)?)\s+(-?[\d,]+\.\d{2})\s+(-?[\d,]+\.\d{2}|-)(?:\s|$)/;
+        rows.forEach((r) => {
+          if (stop) return;
+          const sheet = String(r.sheetName || '');
+          const cells = (r.cells || []).map((c) => String(c == null ? '' : c).trim());
+          const text = cells.join(' ').replace(/\$/g, ' ').replace(/\s+/g, ' ').trim();
+          if (!text) return;
+          const mm = text.match(/^variation\s*(?:#|no\.?|number)?\s*(\d+)\b/i) || (/variation/i.test(sheet) && !cur ? sheet.match(/variation\s*(?:#|no\.?)?\s*(\d+)/i) : null);
+          if (mm) {
+            const no = parseInt(mm[1], 10);
+            cur = secs.find((x) => x.no === no);
+            if (!cur) { cur = { no, lines: [], pageTotals: [], title: '', pkg: '', trade: '' }; secs.push(cur); }
+            pend = []; pendUnit = ''; exp = ''; return;
+          }
+          if (!cur) return;
+          if (/^collection\b/i.test(text)) { stop = true; return; }
+          if (cells.length === 1 && /^[23]$/.test(cells[0])) { exp = cells[0]; return; }
+          const cm = text.match(/^carried to collection\s+(-?[\d,]+\.\d{2})/i);
+          if (cm) { cur.pageTotals.push(money(cm[1])); pend = []; pendUnit = ''; return; }
+          if (/^carried to collection\s*$/i.test(text)) { awaitTotal = true; pend = []; pendUnit = ''; return; }
+          if (awaitTotal) {
+            awaitTotal = false;
+            const am = text.match(/^\$?\s*(-?[\d,]+\.\d{2})/);
+            if (am) { cur.pageTotals.push(money(am[1])); return; }
+          }
+          if (/^carried to/i.test(text) || isHeader(text)) return;
+          const lm = text.match(lineRe);
+          const fm = !lm && pendUnit ? text.match(fallbackRe) : null;
+          if (lm && (lm[3] === '-' || /^\d/.test(lm[3])) || fm) {
+            let ref; let desc; let qty; let unit; let rate; let amount;
+            if (lm && (lm[3] === '-' || /^\d/.test(lm[3]))) { ref = lm[1]; desc = (lm[2] || '').trim(); qty = lm[3] === '-' ? 0 : money(lm[3]); unit = fixUnit(lm[4]); rate = money(lm[5]); amount = lm[6] === '-' ? 0 : money(lm[6]); }
+            else { ref = fm[1]; desc = ''; qty = fm[2] === '-' ? 0 : money(fm[2]); unit = pendUnit; rate = money(fm[3]); amount = fm[4] === '-' ? 0 : money(fm[4]); }
+            if (desc.length < 24 && /^[a-z]/.test(desc) && pend.length) desc = (pend.pop() + ' ' + desc).trim();
+            else if (!desc && pend.length) desc = pend.pop();
+            pend = []; pendUnit = '';
+            if (amount > 0 || (qty > 0 && rate > 0)) cur.lines.push({ itemRef: ref || String(cur.lines.length + 1), description: desc, unit, qty, rate, amount: amount || voRound2(qty * rate), package: cur.pkg, trade: cur.trade });
+            return;
+          }
+          if (/\d{1,3},\d{3}/.test(text) || text.length < 3) return;
+          if (/\(cont'?d\)\s*$/i.test(text)) return;
+          const ut = text.match(unitTail);
+          if (ut) { pendUnit = fixUnit(ut[1]); pend.push(text.replace(unitTail, '').trim()); return; }
+          if (!cur.pkg) { cur.pkg = text; if (!cur.title) cur.title = text; return; }
+          if (/:\s*$/.test(text) || text.split(' ').length <= 3) { cur.trade = text.replace(/:\s*$/, ''); return; }
+          pend.push(text);
+        });
+        return secs.map((x) => {
+          const total = voRound2(x.lines.reduce((t, l) => t + l.amount, 0)); const page = voRound2(x.pageTotals.reduce((t, v) => t + v, 0));
+          return { no: x.no, title: x.title, lines: x.lines, total, pageTotal: page, checks: x.pageTotals.length ? Math.abs(total - page) < 1 : null };
+        }).sort((a, b) => a.no - b.no);
+      }
+      async function voSectionsFromClaimFile(file) {
+        const ext = (file.name.split('.').pop() || '').toLowerCase(); const rows = [];
+        if ((ext === 'xlsx' || ext === 'xls' || ext === 'csv') && typeof XLSX !== 'undefined') {
+          const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+          wb.SheetNames.forEach((sn) => XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, defval: '', raw: false }).forEach((r) => { if (Array.isArray(r) && r.some((c) => String(c ?? '').trim())) rows.push({ sheetName: sn, cells: r.map((c) => String(c ?? '').trim()) }); }));
+        } else if (ext === 'pdf') {
+          const pl = await extractPdfTextLines(file, (p) => notify('🔎 Scanned PDF — reading page ' + p.page + ' of ' + p.totalPages + ' with OCR…'));
+          pl.forEach((cells) => rows.push({ sheetName: 'PDF', cells }));
+        }
+        return voSectionsFromClaimRows(rows);
+      }
+      function renderVoClaimImportModal(project) {
+        const pv = state.voClaimImport; if (!pv) return '';
+        return `<div class="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"><div class="prom-card max-w-3xl w-full p-5 border-violet-400/60 flex flex-col gap-3 my-auto">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-2"><span class="text-xs font-black uppercase text-violet-300">⬆ Variations found in "${escapeHTML(pv.fileName)}"</span><button type="button" id="voClaimImportCancel" class="text-slate-400 hover:text-white text-sm font-bold cursor-pointer">✕</button></div>
+          <div class="text-[11px] text-slate-300">Only the variation sections were read; the rest of the claim was ignored. Tick the ones to bring into the Variations register. Each is created as a draft <b>contractor-priced</b> variation, which you then review and approve. Nothing counts toward the contract value until it is approved.</div>
+          ${pv.vos.map((v, i) => { const dupe = (project.variationOrders || []).some((x) => x.contractorFile && x.contractorFile.name === pv.fileName && x.title === v.title); const ok = v.lines.length > 0; return `<label class="subcard rounded-lg border ${ok ? 'border-slate-700' : 'border-slate-800 opacity-70'} p-3 flex items-start gap-3 ${ok ? 'cursor-pointer' : ''}">
+            <input type="checkbox" data-voclaim-i="${i}" ${v.include ? 'checked' : ''} ${ok ? '' : 'disabled'} class="mt-1"/>
+            <div class="flex-1 min-w-0"><div class="text-sm font-black text-white">Variation #${v.no}${v.title ? ' — ' + escapeHTML(v.title) : ''}</div>
+              <div class="text-[11px] text-slate-300 mt-0.5">${ok ? v.lines.length + ' priced lines · <b class="text-emerald-300">' + formatJMD(v.total) + '</b>' : '<span class="text-amber-300">No priced amounts in this variation (quantities or amounts are blank), so there is nothing to import.</span>'}</div>
+              ${ok && v.checks != null ? `<div class="text-[11px] ${v.checks ? 'text-emerald-300' : 'text-rose-300'}">${v.checks ? '✔ Lines add up to the contractor’s “carried to collection” total (' + formatJMD(v.pageTotal) + ').' : '⚠ Lines add up to ' + formatJMD(v.total) + ' but the contractor’s page totals say ' + formatJMD(v.pageTotal) + ' — check the lines after importing.'}</div>` : ''}
+              ${dupe ? '<div class="text-[11px] text-amber-300">A variation from this file with the same title already exists — importing again will create a second copy.</div>' : ''}
+              ${ok ? '<div class="text-[10px] text-slate-500 mt-1">' + v.lines.slice(0, 3).map((l) => escapeHTML(l.description.slice(0, 40)) + ' (' + formatJMD(l.amount) + ')').join(' · ') + (v.lines.length > 3 ? ' …' : '') + '</div>' : ''}</div></label>`; }).join('')}
+          ${pv.vos.length ? '' : '<div class="text-xs text-amber-300">No “VARIATION #…” sections were found in this file.</div>'}
+          <div class="flex justify-end gap-2"><button type="button" id="voClaimImportCancel2" class="px-3 py-1.5 rounded-lg border border-slate-700 text-xs font-bold text-slate-300 cursor-pointer">Cancel</button>
+          <button type="button" id="voClaimImportConfirm" class="px-3.5 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 text-white text-xs font-black uppercase cursor-pointer" ${pv.vos.some((v) => v.include) ? '' : 'disabled'}>Create selected variations</button></div>
+        </div></div>`;
+      }
+
       function renderVoUploadPreviewModal(project) {
         const pv = state.voUploadPreview;
         if (!pv) return '';
@@ -9548,6 +9638,10 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 <button type="button" id="newVoFromFileBtn" class="px-3.5 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 text-white text-xs font-black uppercase cursor-pointer">
                   ⬆ Upload Contractor Variation (Excel / PDF)
                 </button>
+                <button type="button" id="voFromClaimBtn" class="px-3.5 py-1.5 rounded-lg bg-violet-500/20 border border-violet-400/60 text-violet-200 hover:bg-violet-500/30 text-xs font-black uppercase cursor-pointer" title="Reads only the VARIATION sections out of a contractor claim">
+                  ⬆ Import Variations From a Claim
+                </button>
+                <input type="file" id="voClaimFileInput" accept=".xlsx,.xls,.csv,.pdf" class="hidden" />
                 <button type="button" id="openCreateVoModalBtn" class="px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase cursor-pointer">
                   + Issue Variation Order (Draft)
                 </button>
@@ -16473,7 +16567,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zl';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zm';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -16820,6 +16914,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           ${renderVoCreateModal(project)}
           ${renderVoInspectModal(project)}
           ${renderVoUploadPreviewModal(project)}
+          ${renderVoClaimImportModal(project)}
           ${renderVoBreakdownModal(project)}
           ${renderPsOrderModal(project)}
           ${renderM2Modals(project)}
@@ -18129,6 +18224,29 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             state.voUploadTargetId = btn.getAttribute('data-vo-upload-id');
             document.getElementById('voBreakdownFileInput')?.click();
           });
+        });
+        document.getElementById('voFromClaimBtn')?.addEventListener('click', () => document.getElementById('voClaimFileInput')?.click());
+        document.getElementById('voClaimFileInput')?.addEventListener('change', async (e) => {
+          const file = e.target.files && e.target.files[0]; e.target.value = ''; if (!file) return;
+          notify('Reading variations in ' + file.name + '…');
+          try {
+            const vos = await voSectionsFromClaimFile(file);
+            state.voClaimImport = { fileName: file.name, vos: vos.map((v) => Object.assign(v, { include: v.lines.length > 0 })) };
+            renderApp();
+          } catch (err) { notify('⚠️ Could not read "' + file.name + '": ' + (err && err.message ? err.message : err)); }
+        });
+        ['voClaimImportCancel', 'voClaimImportCancel2'].forEach((id) => document.getElementById(id)?.addEventListener('click', () => { state.voClaimImport = null; renderApp(); }));
+        document.querySelectorAll('[data-voclaim-i]').forEach((cb) => cb.addEventListener('change', () => { const v = state.voClaimImport && state.voClaimImport.vos[Number(cb.getAttribute('data-voclaim-i'))]; if (v) { v.include = cb.checked; renderApp(); } }));
+        document.getElementById('voClaimImportConfirm')?.addEventListener('click', () => {
+          const pv = state.voClaimImport; const project = getCurrentProject(); if (!pv || !project) return;
+          ensureModule3ProjectData(project); let made = 0; let tot = 0;
+          pv.vos.filter((v) => v.include && v.lines.length).forEach((v) => {
+            const items = v.lines.map((d, k) => ({ id: `voi-${Date.now()}-${v.no}-${k + 1}`, itemRef: String(d.itemRef), description: d.description, unit: d.unit, qty: d.qty, rate: d.rate, amount: d.amount, package: d.package, trade: d.trade, laborCost: 0, materialCost: 0, plantCost: 0, adjQty: 0, prevQty: 0, presentQty: 0, arithmeticOk: d.qty > 0 && d.rate > 0 ? Math.abs(d.qty * d.rate - d.amount) <= 1 : true }));
+            const vo = { id: `vo-${Date.now()}-${v.no}`, voNumber: `VO-${String((project.variationOrders || []).length + 1).padStart(3, '0')}`, pmiRef: 'Variation #' + v.no, title: 'Variation #' + v.no + (v.title ? ' — ' + v.title : ''), voType: 'ADD', fundingSource: 'ADDITIONAL_FUNDS', psBqItemId: '', status: 'CONTRACTOR_PRICED', omittedBqItemId: '', omittedAmount: 0, items, netAmount: 0, pmVerifiedPct: 0, createdAt: new Date().toISOString(), approvedAt: null, contractorFile: { name: pv.fileName, uploadedAt: new Date().toISOString(), lineCount: items.length } };
+            vo.netAmount = voNetFromLines(vo, items); project.variationOrders.push(vo); made += 1; tot += vo.netAmount;
+            appendImmutableAuditEntry(project, { projectSection: 'Module 3 / Variations', fieldChanged: vo.voNumber + ' imported from claim', oldValue: formatJMD(0), newValue: formatJMD(vo.netAmount) + ' (' + items.length + ' lines from ' + pv.fileName + ')', reasonNote: 'Variation breakdown read from contractor claim.' });
+          });
+          state.voClaimImport = null; persistState(); notify('✅ Created ' + made + ' variation(s) totalling ' + formatJMD(tot) + ' — review and approve them in the register'); renderApp();
         });
         document.getElementById('voBreakdownFileInput')?.addEventListener('change', async (e) => {
           const file = e.target.files && e.target.files[0];
