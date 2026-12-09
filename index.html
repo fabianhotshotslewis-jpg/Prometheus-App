@@ -7173,7 +7173,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   <button type="submit" class="py-2.5 rounded-lg bg-cyan-500 text-slate-950 font-black uppercase cursor-pointer">Connect</button>
                 </form>
               </details>
-              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 8-Dec-zzg)</button>
+              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 8-Dec-zzh)</button>
               <div class="text-[11px] text-slate-400 border-t border-slate-800 pt-3 flex items-center justify-between">
                 <span>Jurisdiction: Jamaica GOJ / SMM2 (JMD)</span>
                 <span class="font-mono-num text-emerald-400">Phase 1 Sandbox</span>
@@ -12943,7 +12943,8 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
         if ((project.certifiedCertificates || []).some((c) => c.ipcNumber === num) || (project.activeClaim && project.activeClaim.claimNumber === num && project.activeClaim.status === 'ADMIN_APPROVED_LOCKED')) return { error: num + ' is already on record.' };
         if (!f.date) return { error: 'Enter the valuation date.' };
         let gross = Math.round((Number(f.gross) || 0) * 100) / 100; const netPay = Math.round((Number(f.net) || 0) * 100) / 100;
-        const gctRate = (Number(project.gctRate) || 0) / 100; const levyRate = project.levyEnabled ? 0.02 : 0;
+        const gctRate = 0; // GCT is never added to a back-dated payment (it does not appear on the payment vouchers)
+        const levyRate = project.levyEnabled ? 0.02 : 0;
         // Only the payment is known (no certificate to hand): work the certified figure back from what was paid.
         let grossEstimated = false;
         if (!(gross > 0) && netPay > 0) {
@@ -13696,6 +13697,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                 return `<div class="prom-subcard p-3 border-l-4 border-l-cyan-400 flex flex-col gap-1.5">
                   <div class="text-sm font-black text-cyan-300">You are working on ${escapeHTML(claim.claimNumber)} · valuation date ${escapeHTML(String(claim.valuationDate || '—').slice(0, 10))} · ${claim.status === 'ADMIN_APPROVED_LOCKED' ? 'APPROVED &amp; LOCKED' : 'DRAFT / IN REVIEW'}</div>
                   <div class="text-[11px] text-slate-300">Earlier claims already saved: <b>${prevTxt}</b>. <b>Prev. Qty</b> is what those earlier claims certified. <b>Pres. / Total Qty / Claimed</b> belong to ${escapeHTML(claim.claimNumber)} only. Lines with nothing claimed on ${escapeHTML(claim.claimNumber)} yet: ${ipc.evaluatedLines.filter((l) => l.inClaim).length - thisCount}.</div>
+                  <label class="flex items-center gap-2 text-[11px] text-slate-200">Retention on this contract: <select id="m2RetSelect" class="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] text-white cursor-pointer">${Array.from(new Set([0, 5, 7.5, 10, 12.5, 15, 20, Number(project.retentionPct) || 0])).sort((a, b) => a - b).map((v) => `<option value="${v}" ${Number(project.retentionPct) === v ? 'selected' : ''}>${v}%</option>`).join('')}</select><span class="text-slate-500">applies to the open claim; saved earlier IPCs keep the retention they were certified with</span></label>
                   <label class="flex items-center gap-2 text-[11px] text-slate-200">GCT on this contract: <select id="m2GctSelect" class="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] text-white cursor-pointer"><option value="0" ${!(Number(project.gctRate) > 0) ? 'selected' : ''}>None (0%)</option><option value="15" ${Number(project.gctRate) === 15 ? 'selected' : ''}>15% GCT added to net payable</option></select></label>
                   <label class="flex items-center gap-2 text-[11px] text-slate-200 cursor-pointer"><input type="checkbox" id="m2ThisClaimOnlyChk" ${onlyThis ? 'checked' : ''}> Show only lines claimed on ${escapeHTML(claim.claimNumber)} (${thisCount})</label>
                 </div>`;
@@ -16774,7 +16776,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zzg';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zzh';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -17146,7 +17148,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             <select id="siteProjectSel" class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-bold text-white">${state.projects.map((p) => `<option value="${p.id}" ${p.id === project.id ? 'selected' : ''}>${escapeHTML(p.name)}</option>`).join('')}</select>
             <button type="button" id="siteExit" class="px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer whitespace-nowrap">Full app</button>
           </div>
-          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 8-Dec-zzg<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
+          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 8-Dec-zzh<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
           <nav class="fixed bottom-0 inset-x-0 z-40 bg-slate-950/95 backdrop-blur border-t border-slate-800 grid grid-cols-4">${nav.map(([id, ic, lb]) => `<button type="button" data-site-tab="${id}" class="py-3 flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer ${tab === id ? 'text-emerald-300 border-t-2 border-emerald-400' : 'text-slate-400 border-t-2 border-transparent'}"><span class="text-xl leading-none">${ic}</span>${lb}</button>`).join('')}</nav>
         </div>`;
       }
@@ -19924,6 +19926,12 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           renderApp();
         });
 
+        document.getElementById('m2RetSelect')?.addEventListener('change', (e) => {
+          const project = getCurrentProject(); if (!project) return; const old = project.retentionPct; const v = Number(e.target.value);
+          if (!isFinite(v) || v < 0 || v > 50) return; project.retentionPct = v;
+          appendImmutableAuditEntry(project, { projectSection: 'Claims & IPC • Retention', fieldChanged: 'Retention %', oldValue: String(old) + '%', newValue: v + '%', reasonNote: 'Retention changed by user.' });
+          persistState(); renderApp();
+        });
         document.getElementById('m2GctSelect')?.addEventListener('change', (e) => {
           const project = getCurrentProject(); if (!project) return; const old = project.gctRate; project.gctRate = Number(e.target.value) || 0; project.gctReviewed = true;
           appendImmutableAuditEntry(project, { projectSection: 'Claims & IPC • GCT', fieldChanged: 'GCT rate', oldValue: String(old) + '%', newValue: project.gctRate + '%', reasonNote: 'GCT setting changed by user.' });
