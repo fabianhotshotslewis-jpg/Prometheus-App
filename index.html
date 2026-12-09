@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="9-Dec-zzt">
+<meta name="prom-build" content="9-Dec-zzu">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -467,6 +467,8 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           MERGE_LISTS.forEach((k) => {
             const A = Array.isArray(base[k]) ? base[k] : []; const B = Array.isArray(other[k]) ? other[k] : [];
             if (!B.length) return;
+            const bById = new Map(B.map((x) => [x && x.id, x]));
+            (m[k] || []).forEach((x) => { const o = x && bById.get(x.id); if (o && o.cloudPath && !x.cloudPath) { x.cloudPath = o.cloudPath; x.hasFull = x.hasFull || o.hasFull; } });
             const have = new Set(A.map((x) => x.id)); const extra = B.filter((x) => x && !have.has(x.id));
             if (extra.length) m[k] = JSON.parse(JSON.stringify(A.concat(extra))).sort((x, y) => tsOf(y) - tsOf(x));
           });
@@ -7241,7 +7243,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   <button type="submit" class="py-2.5 rounded-lg bg-cyan-500 text-slate-950 font-black uppercase cursor-pointer">Connect</button>
                 </form>
               </details>
-              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 9-Dec-zzt)</button>
+              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 9-Dec-zzu)</button>
               <div class="text-[11px] text-slate-400 border-t border-slate-800 pt-3 flex items-center justify-between">
                 <span>Jurisdiction: Jamaica GOJ / SMM2 (JMD)</span>
                 <span class="font-mono-num text-emerald-400">Phase 1 Sandbox</span>
@@ -11909,7 +11911,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                           <div class="w-full h-36 rounded-lg bg-slate-950 border border-slate-800 overflow-hidden flex items-center justify-center">
                             ${
                               pho.imageDataUrl
-                                ? `<img src="${escapeHTML(pho.imageDataUrl)}" alt="${escapeHTML(pho.photoRef)}" onerror="this.style.display='none'" class="w-full h-full object-cover" />`
+                                ? `<img src="${escapeHTML(pho.imageDataUrl)}" data-photo-open="${escapeHTML(pho.id)}" title="Click to open the full photo" alt="${escapeHTML(pho.photoRef)}" onerror="this.style.display='none'" class="w-full h-full object-cover cursor-pointer" />`
                                 : `<svg viewBox="0 0 360 120" class="w-full h-full">
                                     <rect width="360" height="120" fill="#060d1b"/>
                                     <path d="M0 95 L90 45 L165 82 L245 35 L360 95 Z" fill="#0f2942" stroke="#22d3ee" stroke-width="1.5"/>
@@ -16957,7 +16959,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '9-Dec-zzt';
+      const APP_BUILD = '9-Dec-zzu';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -17266,6 +17268,88 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function siteItems(project) {
         return (project.bqItems || []).filter((i) => !(i.isOmitted || i.omitted) && i.poolCategory === 'PHYSICAL');
       }
+
+      // ===== SITE PHOTOS: full photos live in the phone's big photo store (IndexedDB) and upload to the cloud; the saved project keeps only a small preview =====
+      const PHOTO_BUCKET = 'site-photos';
+      let __photoDb = null, __photoSyncing = false, __photoErr = '';
+      function photoDb() {
+        return new Promise((res, rej) => {
+          if (__photoDb) return res(__photoDb);
+          if (!window.indexedDB) return rej(new Error('no indexedDB'));
+          const r = indexedDB.open('prom-photos', 1);
+          r.onupgradeneeded = () => { r.result.createObjectStore('full', { keyPath: 'id' }); };
+          r.onsuccess = () => { __photoDb = r.result; res(__photoDb); };
+          r.onerror = () => rej(r.error);
+        });
+      }
+      async function photoPutFull(id, dataUrl) {
+        const db = await photoDb();
+        return new Promise((res, rej) => { const tx = db.transaction('full', 'readwrite'); tx.objectStore('full').put({ id, dataUrl }); tx.oncomplete = () => res(true); tx.onerror = () => rej(tx.error); });
+      }
+      async function photoGetFull(id) {
+        try { const db = await photoDb(); return await new Promise((res) => { const q = db.transaction('full').objectStore('full').get(id); q.onsuccess = () => res(q.result ? q.result.dataUrl : ''); q.onerror = () => res(''); }); } catch (e) { return ''; }
+      }
+      function photoMakeThumb(dataUrl, maxDim, quality) {
+        return new Promise((res) => {
+          const img = new Image();
+          img.onload = () => { const sc = Math.min(1, maxDim / Math.max(img.width, img.height)); const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(img.width * sc)); cv.height = Math.max(1, Math.round(img.height * sc)); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); res(cv.toDataURL('image/jpeg', quality)); };
+          img.onerror = () => res(dataUrl);
+          img.src = dataUrl;
+        });
+      }
+      function photoPublicUrl(path) { return SUPABASE_URL + '/storage/v1/object/public/' + PHOTO_BUCKET + '/' + path; }
+      function photoPendingList() {
+        const out = [];
+        (state.projects || []).forEach((pr) => (pr.sitePhotoLog || []).forEach((r) => { if (r && r.hasFull && !r.cloudPath) out.push({ pr, r }); }));
+        return out;
+      }
+      async function photoSyncQueue(manual) {
+        if (__photoSyncing) return; if (!__sb || !navigator.onLine) { if (manual) notify('⚠️ No internet — photos stay safe on this phone and upload when you are back online.'); return; }
+        const todo = photoPendingList(); if (!todo.length) { if (manual) notify('✅ All photos are already in the cloud.'); return; }
+        __photoSyncing = true; __photoErr = ''; let done = 0;
+        for (const { r } of todo) {
+          try {
+            const full = await photoGetFull(r.id); if (!full) continue;
+            const blob = await (await fetch(full)).blob();
+            const path = getCloudCode() + '/' + r.id + '.jpg';
+            const up = await __sb.storage.from(PHOTO_BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: true });
+            if (up.error) { __photoErr = up.error.message || String(up.error); break; }
+            r.cloudPath = path; done++; persistState();
+          } catch (e) { __photoErr = (e && e.message) || String(e); break; }
+        }
+        __photoSyncing = false;
+        if (done) notify('☁ ' + done + ' photo' + (done === 1 ? '' : 's') + ' uploaded to the cloud.');
+        if (__photoErr) { if (/bucket|not found|policy|row-level|security/i.test(__photoErr)) { if (manual) notify('⚠️ Cloud photo storage is not set up yet (one-time step in Supabase). Photos are safe on this phone.'); } else if (manual) notify('⚠️ Photo upload stopped: ' + __photoErr); }
+        try { if (state.activeTab === 'site_mode') renderApp(); } catch (e) { /* ignore */ }
+      }
+      // Older photos that were stored whole inside the saved data are moved out so they stop filling the storage.
+      async function photoMigrateOld() {
+        let moved = 0;
+        for (const pr of (state.projects || [])) for (const r of (pr.sitePhotoLog || [])) {
+          if (r && !r.hasFull && r.imageDataUrl && r.imageDataUrl.length > 60000 && /^data:image/.test(r.imageDataUrl)) {
+            try { await photoPutFull(r.id, r.imageDataUrl); r.imageDataUrl = await photoMakeThumb(r.imageDataUrl, 420, 0.5); r.hasFull = true; moved++; } catch (e) { break; }
+          }
+        }
+        if (moved) { persistState(); try { renderApp(); } catch (e) { /* ignore */ } }
+      }
+      async function photoOpenFull(id) {
+        let rec = null; (state.projects || []).forEach((pr) => (pr.sitePhotoLog || []).forEach((r) => { if (r.id === id) rec = r; }));
+        if (!rec) return;
+        let url = '';
+        const full = await photoGetFull(id);
+        if (full) { try { url = URL.createObjectURL(await (await fetch(full)).blob()); } catch (e) { url = ''; } }
+        if (!url && rec.cloudPath) url = photoPublicUrl(rec.cloudPath);
+        if (!url) { if (rec.imageDataUrl) { try { url = URL.createObjectURL(await (await fetch(rec.imageDataUrl)).blob()); } catch (e) { /* ignore */ } } }
+        if (url) window.open(url, '_blank'); else notify('⚠️ The full photo is not on this device yet. Open the app on the phone that took it and upload it to the cloud.');
+      }
+      function photoCloudStatusHtml() {
+        const n = photoPendingList().length;
+        return `<div class="prom-card p-3 flex flex-col gap-2"><div class="text-xs ${n ? 'text-amber-300' : 'text-emerald-300'} font-bold">${n ? '☁ ' + n + ' photo' + (n === 1 ? '' : 's') + ' waiting to upload to the cloud' : '☁ All photos are in the cloud'}</div>${n ? '<button type="button" id="sitePhotoUploadNow" class="py-2.5 rounded-xl bg-emerald-500 text-slate-950 text-sm font-black uppercase cursor-pointer">Upload photos to cloud now</button>' : ''}${__photoErr ? '<div class="text-[11px] text-rose-300">' + escapeHTML(/bucket|not found|policy|row-level|security/i.test(__photoErr) ? 'Cloud photo storage is not set up yet. Photos are safe on this phone. See the setup note.' : __photoErr) + '</div>' : ''}</div>`;
+      }
+      document.addEventListener('click', (e) => { const t = e.target.closest && e.target.closest('[data-photo-open]'); if (t) photoOpenFull(t.getAttribute('data-photo-open')); });
+      setTimeout(() => { photoMigrateOld().then(() => photoSyncQueue(false)); }, 3000);
+      setInterval(() => photoSyncQueue(false), 90000);
+      window.addEventListener('online', () => photoSyncQueue(false));
       // Shrinks a phone photo (often 4-8 MB) to a small JPEG so many photos fit in the saved data.
       function siteShrinkImage(file, maxDim, quality) {
         return new Promise((resolve, reject) => {
@@ -17362,7 +17446,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
                 <button type="button" id="sitePhotoSave" class="${btnBig} bg-emerald-500 text-slate-950">Save photo</button>
                 <button type="button" id="sitePhotoDiscard" class="py-2 text-sm font-bold text-slate-400 cursor-pointer">Discard</button>` : ''}
             </div>
-            ${photos.length ? `<div class="grid grid-cols-3 gap-1.5">${photos.map((p) => `<img src="${escapeHTML(p.imageDataUrl)}" class="w-full aspect-square object-cover rounded-lg border border-slate-800" alt="${escapeHTML(p.caption || p.photoRef)}" />`).join('')}</div>` : ''}`;
+            ${photos.length ? `<div class="grid grid-cols-3 gap-1.5">${photos.map((p) => `<img src="${escapeHTML(p.imageDataUrl)}" data-photo-open="${escapeHTML(p.id)}" class="w-full aspect-square object-cover rounded-lg border border-slate-800 cursor-pointer" alt="${escapeHTML(p.caption || p.photoRef)}" />`).join('')}</div>` : ''}${photoCloudStatusHtml()}`;
         } else if (tab === 'si') {
           const sis = (project.siteInstructions || []).slice(0, 8); const last = (project.siteInstructions || [])[0] || {};
           body = `
@@ -17407,7 +17491,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             <select id="siteProjectSel" class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-bold text-white">${state.projects.map((p) => `<option value="${p.id}" ${p.id === project.id ? 'selected' : ''}>${escapeHTML(p.name)}</option>`).join('')}</select>
             <button type="button" id="siteExit" class="px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer whitespace-nowrap">Full app</button>
           </div>
-          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 9-Dec-zzt<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
+          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 9-Dec-zzu<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
           <nav class="fixed bottom-0 inset-x-0 z-40 bg-slate-950/95 backdrop-blur border-t border-slate-800 grid grid-cols-4">${nav.map(([id, ic, lb]) => `<button type="button" data-site-tab="${id}" class="py-3 flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer ${tab === id ? 'text-emerald-300 border-t-2 border-emerald-400' : 'text-slate-400 border-t-2 border-transparent'}"><span class="text-xl leading-none">${ic}</span>${lb}</button>`).join('')}</nav>
         </div>`;
       }
@@ -17449,15 +17533,20 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         $('sitePhotoGallery')?.addEventListener('change', takePhoto);
         ['sitePhotoSection:section', 'sitePhotoLoc:loc', 'sitePhotoCaption:caption'].forEach((pair) => { const [id, key] = pair.split(':'); $(id)?.addEventListener('input', (e) => { if (state.sitePhotoDraft) state.sitePhotoDraft[key] = e.target.value; }); $(id)?.addEventListener('change', (e) => { if (state.sitePhotoDraft) state.sitePhotoDraft[key] = e.target.value; }); });
         $('sitePhotoDiscard')?.addEventListener('click', () => { state.sitePhotoDraft = null; renderApp(); });
-        $('sitePhotoSave')?.addEventListener('click', () => {
+        $('sitePhotoSave')?.addEventListener('click', async () => {
           const d = state.sitePhotoDraft; if (!d) return; ensureModule4ProjectData(project);
           const photoRef = `PHO-${String(project.sitePhotoLog.length + 1).padStart(3, '0')}`;
-          const rec = { id: `pho-${Date.now()}`, photoRef, date: siteToday(), sectionTag: d.section || 'General', gridLocation: d.loc || 'On site', inspector: siteInspector(), caption: d.caption || '', imageDataUrl: d.url, verifiedLocked: false };
+          const id = `pho-${Date.now()}`;
+          let thumb = d.url, hasFull = false;
+          try { await photoPutFull(id, d.url); thumb = await photoMakeThumb(d.url, 420, 0.5); hasFull = true; } catch (e) { thumb = await photoMakeThumb(d.url, 640, 0.5); }
+          const rec = { id, photoRef, date: siteToday(), sectionTag: d.section || 'General', gridLocation: d.loc || 'On site', inspector: siteInspector(), caption: d.caption || '', imageDataUrl: thumb, hasFull, verifiedLocked: false };
           project.sitePhotoLog.unshift(rec);
           const ok = persistState();
-          if (!ok) { project.sitePhotoLog.shift(); notify('⚠️ Phone storage is full — photo NOT saved. Free space or ask me to move photos to the cloud.'); return; }
-          state.sitePhotoDraft = null; notify(`📸 ${photoRef} saved`); renderApp();
+          if (!ok) { project.sitePhotoLog.shift(); notify('⚠️ Could not save the photo record — storage is full. Free some space on the phone.'); return; }
+          state.sitePhotoDraft = null; notify(`📸 ${photoRef} saved` + (hasFull ? ' — uploads to the cloud when online' : '')); renderApp();
+          if (hasFull) photoSyncQueue(false);
         });
+        $('sitePhotoUploadNow')?.addEventListener('click', () => photoSyncQueue(true));
         // Site instructions
         $('siteSiToggle')?.addEventListener('click', () => { state.siteSiForm = !state.siteSiForm; renderApp(); });
         $('siteSiSave')?.addEventListener('click', () => {
