@@ -7919,18 +7919,21 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               ${kpi('Programme', schedRows.length ? `${schBehind} behind · ${schSlip} slipping · ${schOk} ok` : 'No schedules loaded', schedRows.length ? `${schedRows.length} of ${projects.length} scheduled · planned ${schPlan.toFixed(0)}% vs verified ${schAct.toFixed(0)}%` : 'Load a contractor schedule in each project', schBehind ? '#f43f5e' : schSlip ? '#fbbf24' : '#34d399')}
             </div>
             ${(() => {
+              const seenKey = {};
               const rows = port.projectRows.map((r) => {
-                const p = r.project; const gs = Number(p.generalSummaryContractSum) || 0; const tv = Number(p.payTracker && p.payTracker.contractValue) || 0;
+                const p = r.project;
+                const key = String(p.name || '').trim().toLowerCase().replace(/\s+/g, ' ') + '|' + Math.round(r.originalContractSum);
+                const dup = !!seenKey[key]; seenKey[key] = true; const gs = Number(p.generalSummaryContractSum) || 0; const tv = Number(p.payTracker && p.payTracker.contractValue) || 0;
                 const n = (p.bqItems || []).filter((x) => !x.omitted).length; const fl = [];
-                if (!n) fl.push('No BQ imported'); if (!(r.adjustedContractSum > 0)) fl.push('Value is zero');
+                if (dup) fl.push('DUPLICATE of an earlier project with the same name and value'); if (!n) fl.push('No BQ imported'); if (!(r.adjustedContractSum > 0)) fl.push('Value is zero');
                 if (gs > 0 && Math.abs(r.originalContractSum - gs) / gs > 0.01) fl.push('BQ total differs from General Summary (' + formatJMD(gs) + ')');
                 if (tv > 0 && r.originalContractSum > 0 && Math.abs(tv - r.originalContractSum) / r.originalContractSum > 0.05) fl.push('Payment Tracker value differs (' + formatJMD(tv) + ')');
-                return { p, orig: r.originalContractSum, adj: r.adjustedContractSum, n, fl };
+                return { p, orig: r.originalContractSum, adj: r.adjustedContractSum, n, fl, dup, own: (p.certifiedCertificates || []).length + ' cert · ' + (p.variationOrders || []).length + ' VO · ' + (p.siteDiaryEntries || []).length + ' diary' };
               }).sort((x, y) => y.adj - x.adj);
               const tot = rows.reduce((a, x) => a + x.adj, 0); const bad = rows.filter((x) => x.fl.length).length;
               return `<details class="prom-card p-3"${bad ? ' open' : ''}><summary class="cursor-pointer text-xs font-bold text-slate-300">Where the total contract value comes from (${rows.length} projects)${bad ? ` <span class="text-amber-400">· ${bad} to check</span>` : ''}</summary>
-                <div class="overflow-x-auto mt-2"><table class="w-full text-xs"><thead><tr class="text-[10px] uppercase text-slate-400"><th class="text-left py-1">Project</th><th class="text-right">Original (BQ)</th><th class="text-right">Adjusted (with VOs)</th><th class="text-right">Share</th><th class="text-right">BQ lines</th><th class="text-left pl-3">Check</th></tr></thead><tbody class="font-mono-num divide-y divide-slate-800/70">
-                ${rows.map((x) => `<tr><td class="py-1.5 font-sans text-white">${escapeHTML(x.p.name)}</td><td class="text-right">${formatJMD(x.orig)}</td><td class="text-right text-white font-bold">${formatJMD(x.adj)}</td><td class="text-right text-slate-400">${tot ? (x.adj / tot * 100).toFixed(1) : 0}%</td><td class="text-right text-slate-400">${x.n}</td><td class="pl-3 font-sans ${x.fl.length ? 'text-amber-300' : 'text-emerald-400'}">${x.fl.length ? escapeHTML(x.fl.join('; ')) : 'OK'}</td></tr>`).join('')}
+                <div class="overflow-x-auto mt-2"><table class="w-full text-xs"><thead><tr class="text-[10px] uppercase text-slate-400"><th class="text-left py-1">Project</th><th class="text-right">Original (BQ)</th><th class="text-right">Adjusted (with VOs)</th><th class="text-right">Share</th><th class="text-right">BQ lines</th><th class="text-left pl-3">Holds</th><th class="text-left pl-3">Check</th></tr></thead><tbody class="font-mono-num divide-y divide-slate-800/70">
+                ${rows.map((x) => `<tr><td class="py-1.5 font-sans text-white">${escapeHTML(x.p.name)}</td><td class="text-right">${formatJMD(x.orig)}</td><td class="text-right text-white font-bold">${formatJMD(x.adj)}</td><td class="text-right text-slate-400">${tot ? (x.adj / tot * 100).toFixed(1) : 0}%</td><td class="text-right text-slate-400">${x.n}</td><td class="pl-3 font-sans text-slate-400 whitespace-nowrap">${x.own}</td><td class="pl-3 font-sans ${x.fl.length ? 'text-amber-300' : 'text-emerald-400'}">${x.fl.length ? escapeHTML(x.fl.join('; ')) : 'OK'}${x.dup ? ` <button type="button" data-delete-project="${escapeHTML(x.p.id)}" class="ml-2 px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-black uppercase cursor-pointer">Remove this duplicate</button>` : ''}</td></tr>`).join('')}
                 </tbody></table></div></details>`;
             })()}
             ${
@@ -16413,7 +16416,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zd';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-ze';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
