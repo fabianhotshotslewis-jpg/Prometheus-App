@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="9-Dec-zzv">
+<meta name="prom-build" content="9-Dec-zzw">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7243,7 +7243,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   <button type="submit" class="py-2.5 rounded-lg bg-cyan-500 text-slate-950 font-black uppercase cursor-pointer">Connect</button>
                 </form>
               </details>
-              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 9-Dec-zzv)</button>
+              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 9-Dec-zzw)</button>
               <div class="text-[11px] text-slate-400 border-t border-slate-800 pt-3 flex items-center justify-between">
                 <span>Jurisdiction: Jamaica GOJ / SMM2 (JMD)</span>
                 <span class="font-mono-num text-emerald-400">Phase 1 Sandbox</span>
@@ -11648,6 +11648,10 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
         ];
 
         let subPanelHtml = '';
+        const phSec = state.photoSection || ''; const phAll = photos.filter((p) => !phSec || p.sectionTag === phSec);
+        const phSize = 12; const phPages = Math.max(1, Math.ceil(phAll.length / phSize)); if ((state.photoPage || 0) > phPages - 1) state.photoPage = phPages - 1;
+        const phItems = phAll.slice((state.photoPage || 0) * phSize, ((state.photoPage || 0) + 1) * phSize);
+        const phSections = Array.from(new Set(photos.map((p) => p.sectionTag).filter(Boolean)));
 
         if (state.module4SubTab === 'site_instructions') {
           subPanelHtml = `
@@ -11886,11 +11890,12 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                 </button>
               </div>
 
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              ${photos.length > 6 ? `<div class="flex flex-wrap items-center gap-2"><label class="text-[11px] font-bold uppercase text-slate-400">Section</label><select id="photoSectionFilter" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white"><option value="">All sections (${photos.length})</option>${phSections.map((x) => `<option value="${escapeHTML(x)}" ${x === phSec ? 'selected' : ''}>${escapeHTML(x)}</option>`).join('')}</select></div>` : ''}
+              <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
                 ${
-                  photos.length === 0
-                    ? `<div class="col-span-2 p-6 text-center text-xs text-slate-400">No site photos logged yet.</div>`
-                    : photos
+                  phAll.length === 0
+                    ? `<div class="col-span-full p-6 text-center text-xs text-slate-400">No site photos logged yet.</div>`
+                    : phItems
                         .map(
                           (pho) => `
                         <div class="prom-subcard p-3 flex flex-col gap-2 border-l-4 ${
@@ -11931,6 +11936,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                         .join('')
                 }
               </div>
+              ${photoPagerHtml('photoPage', state.photoPage || 0, phPages, phAll.length)}
             </div>
           `;
         } else if (state.module4SubTab === 'ncr_backcharges') {
@@ -16959,7 +16965,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '9-Dec-zzv';
+      const APP_BUILD = '9-Dec-zzw';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -17332,16 +17338,69 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         }
         if (moved) { persistState(); try { renderApp(); } catch (e) { /* ignore */ } }
       }
-      async function photoOpenFull(id) {
-        let rec = null; (state.projects || []).forEach((pr) => (pr.sitePhotoLog || []).forEach((r) => { if (r.id === id) rec = r; }));
-        if (!rec) return;
-        let url = '';
-        const full = await photoGetFull(id);
-        if (full) { try { url = URL.createObjectURL(await (await fetch(full)).blob()); } catch (e) { url = ''; } }
-        if (!url && rec.cloudPath) url = photoPublicUrl(rec.cloudPath);
-        if (!url) { if (rec.imageDataUrl) { try { url = URL.createObjectURL(await (await fetch(rec.imageDataUrl)).blob()); } catch (e) { /* ignore */ } } }
-        if (url) window.open(url, '_blank'); else notify('⚠️ The full photo is not on this device yet. Open the app on the phone that took it and upload it to the cloud.');
+      let __lbBlob = '';
+      function photoLbClose() {
+        const ov = document.getElementById('promLightbox'); if (ov) ov.remove();
+        if (__lbBlob) { try { URL.revokeObjectURL(__lbBlob); } catch (e) { /* ignore */ } __lbBlob = ''; }
+        document.removeEventListener('keydown', photoLbKey);
+        if (history.state && history.state.promLb) { try { history.back(); } catch (e) { /* ignore */ } }
       }
+      function photoLbKey(e) { if (e.key === 'Escape') photoLbClose(); else if (e.key === 'ArrowLeft') photoLbStep(-1); else if (e.key === 'ArrowRight') photoLbStep(1); }
+      let __lbList = [], __lbIdx = 0;
+      async function photoLbShow() {
+        const rec = __lbList[__lbIdx]; if (!rec) return;
+        const img = document.getElementById('lbImg'); if (!img) return;
+        if (__lbBlob) { try { URL.revokeObjectURL(__lbBlob); } catch (e) { /* ignore */ } __lbBlob = ''; }
+        const my = rec.id; img.style.maxWidth = '100%'; img.style.maxHeight = '100%'; img.style.cursor = 'zoom-in'; img.dataset.zoom = '';
+        img.src = rec.imageDataUrl || '';
+        document.getElementById('lbTitle').textContent = (rec.photoRef || '') + ' · ' + (rec.date || '') + (rec.sectionTag ? ' · ' + rec.sectionTag : '') + (rec.caption ? ' — ' + rec.caption : '') + '   (' + (__lbIdx + 1) + ' of ' + __lbList.length + ')';
+        document.getElementById('lbPrev').style.display = __lbIdx > 0 ? 'block' : 'none';
+        document.getElementById('lbNext').style.display = __lbIdx < __lbList.length - 1 ? 'block' : 'none';
+        let src = '';
+        const full = await photoGetFull(rec.id);
+        if (full) { try { src = URL.createObjectURL(await (await fetch(full)).blob()); __lbBlob = src; } catch (e) { src = ''; } }
+        if (!src && rec.cloudPath) src = photoPublicUrl(rec.cloudPath);
+        if (src && __lbList[__lbIdx] && __lbList[__lbIdx].id === my) img.src = src;
+        const dl = document.getElementById('lbDl'); if (dl) { dl.href = src || rec.imageDataUrl || '#'; dl.download = (rec.photoRef || 'photo') + '.jpg'; }
+      }
+      function photoLbStep(d) { const n = __lbIdx + d; if (n < 0 || n >= __lbList.length) return; __lbIdx = n; photoLbShow(); }
+      function photoOpenFull(id) {
+        let list = null, rec = null;
+        (state.projects || []).forEach((pr) => { const l = (pr.sitePhotoLog || []).filter((r) => r.imageDataUrl); const f = l.find((r) => r.id === id); if (f) { list = l; rec = f; } });
+        if (!rec) return;
+        __lbList = list; __lbIdx = list.indexOf(rec);
+        const old = document.getElementById('promLightbox'); if (old) old.remove();
+        const ov = document.createElement('div'); ov.id = 'promLightbox';
+        ov.setAttribute('style', 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:100000;background:#05070d;display:flex;flex-direction:column;');
+        const nb = 'position:absolute;top:50%;transform:translateY(-50%);background:rgba(15,23,42,.85);color:#fff;border:2px solid #ffffff;border-radius:999px;width:46px;height:46px;font-size:26px;font-weight:800;cursor:pointer;z-index:2;';
+        ov.innerHTML = '<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;padding-top:max(10px,env(safe-area-inset-top));background:#0f172a;color:#ffffff;font:700 13px Inter,sans-serif;"><span id="lbTitle" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span><a id="lbDl" target="_blank" style="color:#bfdbfe;text-decoration:underline;font-size:12px;white-space:nowrap;">Save</a><button type="button" id="lbClose" style="background:#ef4444;color:#ffffff;border:0;border-radius:999px;padding:9px 18px;font-weight:800;font-size:14px;cursor:pointer;white-space:nowrap;">✕ Close</button></div>'
+          + '<div id="lbStage" style="flex:1;overflow:auto;display:flex;position:relative;touch-action:pan-x pan-y pinch-zoom;"><img id="lbImg" alt="" style="margin:auto;max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in;" /></div>'
+          + '<button type="button" id="lbPrev" style="' + nb + 'left:10px;">‹</button><button type="button" id="lbNext" style="' + nb + 'right:10px;">›</button>';
+        document.body.appendChild(ov);
+        try { history.pushState({ promLb: 1 }, ''); } catch (e) { /* ignore */ }
+        document.getElementById('lbClose').addEventListener('click', photoLbClose);
+        document.getElementById('lbPrev').addEventListener('click', () => photoLbStep(-1));
+        document.getElementById('lbNext').addEventListener('click', () => photoLbStep(1));
+        document.getElementById('lbStage').addEventListener('click', (e) => { if (e.target.id === 'lbStage') photoLbClose(); });
+        document.getElementById('lbImg').addEventListener('click', (e) => {
+          const im = e.target; const z = im.dataset.zoom === '1';
+          im.dataset.zoom = z ? '' : '1'; im.style.maxWidth = z ? '100%' : 'none'; im.style.maxHeight = z ? '100%' : 'none'; im.style.cursor = z ? 'zoom-in' : 'zoom-out';
+          if (!z) im.style.width = 'auto';
+        });
+        document.addEventListener('keydown', photoLbKey);
+        photoLbShow();
+      }
+      window.addEventListener('popstate', () => { const ov = document.getElementById('promLightbox'); if (ov) { ov.remove(); document.removeEventListener('keydown', photoLbKey); if (__lbBlob) { try { URL.revokeObjectURL(__lbBlob); } catch (e) { /* ignore */ } __lbBlob = ''; } } });
+      function photoPagerHtml(key, page, pages, total) {
+        if (pages <= 1) return `<div class="text-[11px] text-slate-400 text-center">${total} photo${total === 1 ? '' : 's'}</div>`;
+        const b = (dir, lbl, dis) => `<button type="button" data-photo-pager="${key}:${dir}" ${dis ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg ${dis ? 'bg-slate-800 text-slate-500' : 'bg-emerald-500 text-slate-950 cursor-pointer'} text-xs font-black">${lbl}</button>`;
+        return `<div class="flex items-center justify-center gap-3">${b(-1, '‹ Newer', page <= 0)}<span class="text-[11px] text-slate-300 font-bold">Page ${page + 1} of ${pages} · ${total} photos</span>${b(1, 'Older ›', page >= pages - 1)}</div>`;
+      }
+      document.addEventListener('click', (e) => {
+        const t = e.target.closest && e.target.closest('[data-photo-pager]'); if (!t || t.disabled) return;
+        const [k, d] = t.getAttribute('data-photo-pager').split(':'); state[k] = Math.max(0, (state[k] || 0) + Number(d)); renderApp();
+      });
+      document.addEventListener('change', (e) => { if (e.target && e.target.id === 'photoSectionFilter') { state.photoSection = e.target.value; state.photoPage = 0; renderApp(); } });
       function photoCloudStatusHtml() {
         const n = photoPendingList().length;
         return `<div class="prom-card p-3 flex flex-col gap-2"><div class="text-xs ${n ? 'text-amber-300' : 'text-emerald-300'} font-bold">${n ? '☁ ' + n + ' photo' + (n === 1 ? '' : 's') + ' waiting to upload to the cloud' : '☁ All photos are in the cloud'}</div>${n ? '<button type="button" id="sitePhotoUploadNow" class="py-2.5 rounded-xl bg-emerald-500 text-slate-950 text-sm font-black uppercase cursor-pointer">Upload photos to cloud now</button>' : ''}${__photoErr ? '<div class="text-[11px] text-rose-300">' + escapeHTML(/bucket|not found|policy|row-level|security/i.test(__photoErr) ? 'Cloud photo storage is not set up yet. Photos are safe on this phone. See the setup note.' : __photoErr) + '</div>' : ''}</div>`;
@@ -17433,7 +17492,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             </div>
             ${recent.length ? `<div class="prom-card p-3 flex flex-col gap-1.5"><div class="text-[11px] font-bold uppercase text-slate-400">Latest updates</div>${recent.map((e) => `<div class="text-xs text-slate-300">${escapeHTML(e.feedRef)} · [${escapeHTML(e.bqItemCode)}] ${escapeHTML(String(e.description || '').slice(0, 40))} · <b class="text-emerald-300">${e.previousPct}% → ${e.verifiedPct}%</b></div>`).join('')}</div>` : ''}`;
         } else if (tab === 'photo') {
-          const d = state.sitePhotoDraft; const photos = (project.sitePhotoLog || []).filter((p) => p.imageDataUrl).slice(0, 9);
+          const d = state.sitePhotoDraft; const photosAll = (project.sitePhotoLog || []).filter((p) => p.imageDataUrl); const spPages = Math.max(1, Math.ceil(photosAll.length / 12)); if ((state.sitePhotoPage || 0) > spPages - 1) state.sitePhotoPage = spPages - 1; const photos = photosAll.slice((state.sitePhotoPage || 0) * 12, ((state.sitePhotoPage || 0) + 1) * 12);
           body = `
             <div class="prom-card p-4 flex flex-col gap-3">
               <div class="text-sm font-black uppercase text-white">Site photo</div>
@@ -17446,7 +17505,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
                 <button type="button" id="sitePhotoSave" class="${btnBig} bg-emerald-500 text-slate-950">Save photo</button>
                 <button type="button" id="sitePhotoDiscard" class="py-2 text-sm font-bold text-slate-400 cursor-pointer">Discard</button>` : ''}
             </div>
-            ${photos.length ? `<div class="grid grid-cols-3 gap-1.5">${photos.map((p) => `<img src="${escapeHTML(p.imageDataUrl)}" data-photo-open="${escapeHTML(p.id)}" class="w-full aspect-square object-cover rounded-lg border border-slate-800 cursor-pointer" alt="${escapeHTML(p.caption || p.photoRef)}" />`).join('')}</div>` : ''}${photoCloudStatusHtml()}`;
+            ${photos.length ? `<div class="grid grid-cols-3 gap-1.5">${photos.map((p) => `<img src="${escapeHTML(p.imageDataUrl)}" data-photo-open="${escapeHTML(p.id)}" class="w-full aspect-square object-cover rounded-lg border border-slate-800 cursor-pointer" alt="${escapeHTML(p.caption || p.photoRef)}" />`).join('')}</div>${photoPagerHtml('sitePhotoPage', state.sitePhotoPage || 0, spPages, photosAll.length)}` : ''}${photoCloudStatusHtml()}`;
         } else if (tab === 'si') {
           const sis = (project.siteInstructions || []).slice(0, 8); const last = (project.siteInstructions || [])[0] || {};
           body = `
@@ -17491,7 +17550,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             <select id="siteProjectSel" class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-bold text-white">${state.projects.map((p) => `<option value="${p.id}" ${p.id === project.id ? 'selected' : ''}>${escapeHTML(p.name)}</option>`).join('')}</select>
             <button type="button" id="siteExit" class="px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer whitespace-nowrap">Full app</button>
           </div>
-          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 9-Dec-zzv<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
+          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 9-Dec-zzw<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
           <nav class="fixed bottom-0 inset-x-0 z-40 bg-slate-950/95 backdrop-blur border-t border-slate-800 grid grid-cols-4">${nav.map(([id, ic, lb]) => `<button type="button" data-site-tab="${id}" class="py-3 flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer ${tab === id ? 'text-emerald-300 border-t-2 border-emerald-400' : 'text-slate-400 border-t-2 border-transparent'}"><span class="text-xl leading-none">${ic}</span>${lb}</button>`).join('')}</nav>
         </div>`;
       }
