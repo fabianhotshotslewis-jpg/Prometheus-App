@@ -766,7 +766,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             String(item.billSection || 'Unassigned Bill / Section').trim() || 'Unassigned Bill / Section';
 
           if (item.poolCategory === 'PROVISIONAL_SUM') {
-            if (!/provisional/i.test(nativeSecName) && !item.sourceSection) {
+            if (!/^\s*provisional\s+sums?\s*$/i.test(nativeSecName) && !item.sourceSection) {
               item.sourceSection = nativeSecName;
             }
             item.billSection = 'Provisional Sums';
@@ -777,7 +777,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             sec.shadowAmount += amt;
             item.weightPct = 0;
           } else if (item.poolCategory === 'CONTINGENCY') {
-            if (!/contingenc/i.test(nativeSecName) && !item.sourceSection) {
+            if (!/^\s*contingenc(y|ies)\s*$/i.test(nativeSecName) && !item.sourceSection) {
               item.sourceSection = nativeSecName;
             }
             item.billSection = 'Contingency';
@@ -3722,6 +3722,44 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         };
       }
 
+      function bqDiscrepancyReportHtml(project) {
+        const c = project.computed || {}; const secs = c.sections || [];
+        const M = (v) => 'J$' + (Number(v) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const items = (project.bqItems || []).filter((i) => !i.isOmitted);
+        const psBySource = {};
+        items.filter((i) => i.poolCategory === 'PROVISIONAL_SUM').forEach((i) => { const k = i.sourceSection || ''; psBySource[k] = (psBySource[k] || 0) + (Number(i.amount) || 0); });
+        const allItems = items.reduce((a, i) => a + (Number(i.amount) || 0), 0);
+        const gsSum = Number(project.generalSummaryContractSum) || 0;
+        const rows = secs.filter((x) => x.generalSummaryStatedAmount > 0).map((x) => {
+          const incl = (Number(x.parsedTotalAmount) || 0) + (psBySource[x.sectionName] || 0);
+          const d = Math.round((incl - x.generalSummaryStatedAmount) * 100) / 100;
+          return `<tr><td>${escapeHTML(x.sectionName)}</td><td class="num">${M(x.generalSummaryStatedAmount)}</td><td class="num">${M(incl)}</td><td class="num" style="${Math.abs(d) > 1 ? 'font-weight:bold;color:#b91c1c' : ''}">${Math.abs(d) > 1 ? (d > 0 ? '+' : '-') + M(Math.abs(d)) : 'agrees'}</td></tr>`;
+        }).join('');
+        const det = (project.bqDiscrepancy && project.bqDiscrepancy.details) || [];
+        const parts = det.map((d) => {
+          const pg = d.page;
+          const itemRows = pg && pg.items.length ? pg.items.map((it) => `<tr><td>${escapeHTML(it.code)}</td><td>${escapeHTML(it.description)}</td><td>${escapeHTML(it.unit || '')}</td><td class="num">${it.qty === '' ? '' : Number(it.qty).toLocaleString('en-US')}</td><td class="num">${it.rate === '' ? '' : Number(it.rate).toLocaleString('en-US')}</td><td class="num">${M(it.amount)}</td></tr>`).join('') : '';
+          const sumRows = (d.summaryLines || []).map((l) => `<tr><td>${escapeHTML(l.label)}</td><td class="num">${M(l.amount)}</td></tr>`).join('');
+          return `<h2>${escapeHTML(d.section)}</h2>
+            <p>The General Summary states <b>${M(d.generalSummaryAmount)}</b>. The priced lines on the "${escapeHTML(d.sheetName || d.section)}" sheet add up to <b>${M(d.itemsTotal)}</b>, which is <b>${M(d.excess)}</b> more.</p>
+            ${pg ? `<p><b>Cause:</b> one page on that sheet (sheet row ${pg.sheetRow}) is priced and totals <b>${M(pg.total)}</b> ("Total taken to ${escapeHTML(pg.takenTo)}"), exactly the difference. The sheet's own Summary page, which feeds the General Summary, does not list it.</p>
+            <table><thead><tr><th>Item</th><th>Description</th><th>Unit</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead><tbody>${itemRows}<tr><td colspan="5"><b>Page total</b></td><td class="num"><b>${M(pg.total)}</b></td></tr></tbody></table>` : '<p>The page responsible could not be isolated automatically; the difference is shown above.</p>'}
+            ${sumRows ? `<p style="margin-top:12px"><b>What the sheet's own Summary page collects:</b></p><table><thead><tr><th>Summary line</th><th>Amount</th></tr></thead><tbody>${sumRows}</tbody></table>` : ''}`;
+        }).join('');
+        return `<h1>BQ discrepancy report</h1>
+          <div class="meta-box"><b>Project:</b> ${escapeHTML(project.name || '')}<br><b>Contract ref:</b> ${escapeHTML(project.contractRef || '')}<br><b>Contractor:</b> ${escapeHTML(project.contractorName || '')}<br><b>BQ file:</b> ${escapeHTML((project.bqDiscrepancy && project.bqDiscrepancy.file) || project.revisionCode || '')}<br><b>Prepared:</b> ${new Date().toLocaleDateString('en-GB')} · ${escapeHTML(state.security && state.security.pmName ? state.security.pmName : 'Project Manager')}</div>
+          <h2>Summary of the issue</h2>
+          <p>The contract sum on the General Summary is <b>${M(gsSum)}</b>. The sum of every priced line in the Bill of Quantities is <b>${M(allItems)}</b>. The difference is <b style="color:#b91c1c">${M(allItems - gsSum)}</b>.</p>
+          <h2>Bill by bill (provisional sums counted in their own bill)</h2>
+          <table><thead><tr><th>Bill</th><th>General Summary</th><th>Priced lines</th><th>Difference</th></tr></thead><tbody>${rows}</tbody></table>
+          ${parts}
+          <h2>Decision needed from the QS</h2>
+          <p>Please confirm which of the following is correct:</p>
+          <p>☐ <b>The page above is NOT part of the contract.</b> The contract sum stays ${M(gsSum)} and the page will be omitted from the BQ in PROMETHEUS.</p>
+          <p>☐ <b>The page above IS part of the contract</b> and was left out of the summary by mistake. The contract sum should be ${M(allItems)} and the General Summary needs correcting.</p>
+          <p style="margin-top:24px">QS name: ______________________ &nbsp; Signature: ______________________ &nbsp; Date: ______________</p>
+          <p style="color:#64748b;font-size:10px">Until this is confirmed, PROMETHEUS keeps ${M(gsSum)} as the contract sum and caps progress at 100%.</p>`;
+      }
       function openPrintPdfWindow(title, bodyInnerHtml, fileSlug) {
         const docHtml = `<!DOCTYPE html>
 <html>
@@ -6206,6 +6244,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         // Clean internal parser flags before returning
         extracted = extracted.map(({ _hasExplicitQtyOrRate, _hasExplicitUnit, ...cleanItem }) => cleanItem);
         const reconcileNotes = [];
+        const reconcileDetail = [];
         try {
           const normL = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
           const gsSheetR = sheets.find((sh) => /general\s*summary/i.test(sh.name));
@@ -6225,7 +6264,38 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
                   extracted.push({ id: `bq-${Date.now()}-ps${extracted.length}`, billSection: sec, subHeading: '', itemCode: 'PS', description: desc, unit: 'Sum', contractQty: 1, rate: Math.round(diff * 100) / 100, amount: Math.round(diff * 100) / 100, poolCategory: pc, poolType: getPoolGroup(pc), pmVerifiedPct: 0, isOmitted: false });
                   reconcileNotes.push(sec + ': recovered a provisional sum of ' + Math.round(diff).toLocaleString() + ' that sat on the summary page.');
                 } else reconcileNotes.push(sec + ': the items add up to ' + Math.round(sum).toLocaleString() + ' but the General Summary says ' + Math.round(g.amt).toLocaleString() + '.');
-              } else if (diff < -1) reconcileNotes.push(sec + ': the items add up to ' + Math.round(sum).toLocaleString() + ' which is ' + Math.round(-diff).toLocaleString() + ' MORE than the General Summary (' + Math.round(g.amt).toLocaleString() + '). Check the source BQ for a page left out of its summary.');
+              } else if (diff < -1) {
+                const sh2 = sheets.find((x) => { const nn = normL(x.name); return nn.length >= 4 && (nn === key || key.includes(nn) || nn.includes(key)); });
+                const detail = { section: sec, sheetName: sh2 ? sh2.name : '', generalSummaryAmount: Math.round(g.amt * 100) / 100, itemsTotal: Math.round(sum * 100) / 100, excess: Math.round(-diff * 100) / 100, page: null, summaryLines: [] };
+                try {
+                  if (sh2) {
+                    const nm = (c) => { const v = parseNumericToken(c); return isNaN(v) ? null : v; };
+                    const pages = []; let cur = []; let sumStart = -1;
+                    sh2.rows.forEach((r, ri) => {
+                      const cells = r.filter(Boolean); const t = cells.join(' ');
+                      if (/^summary$/i.test(cells[0] || '') && cells.length === 1) sumStart = ri;
+                      if (/total\s+taken\s+to\s+(collection|summary|grand\s+summary)/i.test(t)) { const ns = cells.map(nm).filter((v) => v !== null); pages.push({ total: ns[ns.length - 1], to: (t.match(/to\s+(collection|grand\s+summary|summary)/i) || [])[1] || '', items: cur, row: ri + 1 }); cur = []; return; }
+                      const ns = cells.map(nm).filter((v) => v !== null);
+                      if (cells.length >= 3 && /^[A-Za-z0-9]{1,3}$/.test(cells[0]) && ns.length >= 1) {
+                        const desc = cells.filter((c) => nm(c) === null && c !== cells[0]).sort((a1, b1) => b1.length - a1.length)[0] || '';
+                        cur.push({ code: cells[0], description: desc.replace(/\s+/g, ' ').slice(0, 150), unit: cells.find((c) => nm(c) === null && c !== cells[0] && c !== desc && c.length <= 6) || '', qty: ns.length >= 3 ? ns[0] : (ns.length === 2 ? 1 : ''), rate: ns.length >= 2 ? ns[ns.length - 2] : '', amount: ns[ns.length - 1] });
+                      }
+                    });
+                    const cand = pages.find((pg2) => /collection|summary/i.test(pg2.to) && !/grand/i.test(pg2.to) && Math.abs((pg2.total || 0) - (-diff)) < 1);
+                    if (cand) detail.page = { total: cand.total, takenTo: cand.to, sheetRow: cand.row, items: cand.items.filter((it) => Number(it.amount) > 0) };
+                    if (sumStart >= 0) {
+                      for (let ri = sumStart + 1; ri < sh2.rows.length; ri++) {
+                        const cells = sh2.rows[ri].filter(Boolean); if (!cells.length) continue; const t = cells.join(' ');
+                        const ns = cells.map(nm).filter((v) => v !== null);
+                        if (/total\s+taken\s+to\s+grand/i.test(t)) { detail.summaryLines.push({ label: 'Total taken to Grand Summary', amount: ns[ns.length - 1] }); break; }
+                        if (ns.length) detail.summaryLines.push({ label: cells.filter((c) => nm(c) === null).join(' ').slice(0, 80), amount: ns[ns.length - 1] });
+                      }
+                    }
+                  }
+                } catch (e2) { /* evidence is best-effort */ }
+                reconcileDetail.push(detail);
+                reconcileNotes.push(sec + ': the items add up to ' + Math.round(sum).toLocaleString() + ' which is ' + Math.round(-diff).toLocaleString() + ' MORE than the General Summary (' + Math.round(g.amt).toLocaleString() + '). Check the source BQ for a page left out of its summary.');
+              }
             });
           }
         } catch (e1) { /* reconciliation is advisory */ }
@@ -6237,7 +6307,8 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           generalSummaryBenchmark,
           generalSummaryContractSum,
           skippedRollupRows,
-          reconcileNotes
+          reconcileNotes,
+          reconcileDetail
         };
       }
 
@@ -8098,7 +8169,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       function renderTwoPoolSummaryCards(project) {
         const c = project.computed;
         const poolWarn = c.poolMismatch
-          ? `<div class="mb-2 rounded-lg border border-rose-500/60 bg-rose-950/40 p-3 text-xs text-rose-200"><strong>⚠ BQ totals do not agree — progress % is not reliable.</strong> The physical items add up to ${formatJMD(c.physicalItemsSum)}, but the contract sum on file (${formatJMD(c.originalContractSum)}) less Provisional Sums (${formatJMD(c.provisionalSumsTotal)}) and Contingency (${formatJMD(c.contingencyTotal)}) leaves a physical pool of only ${formatJMD(c.physicalPoolTotal)}. Check the contract sum read from the General Summary, or whether Provisional Sums / Contingency items were tagged wrongly, then correct it in the BQ section. The progress shown is capped at 100% until this is fixed.</div>`
+          ? `<div class="mb-2 rounded-lg border border-rose-500/60 bg-rose-950/40 p-3 text-xs text-rose-200"><strong>⚠ BQ totals do not agree — progress % is not reliable.</strong> The physical items add up to ${formatJMD(c.physicalItemsSum)}, but the contract sum on file (${formatJMD(c.originalContractSum)}) less Provisional Sums (${formatJMD(c.provisionalSumsTotal)}) and Contingency (${formatJMD(c.contingencyTotal)}) leaves a physical pool of only ${formatJMD(c.physicalPoolTotal)}. Check the contract sum read from the General Summary, or whether Provisional Sums / Contingency items were tagged wrongly, then correct it in the BQ section. The progress shown is capped at 100% until this is fixed.<div class="mt-2"><button type="button" id="bqDiscrepancyPdfBtn" class="px-3 py-1.5 rounded-lg bg-white text-rose-700 border border-rose-300 text-xs font-black uppercase cursor-pointer">📄 Discrepancy report for the QS (PDF)</button></div></div>`
           : '';
         const hasGs = c.generalSummaryContractSum > 0;
         const exactMatch = hasGs && Math.abs(c.generalSummaryVariance) < 1;
@@ -16371,7 +16442,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-y';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-z';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -17334,6 +17405,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             project.generalSummaryBenchmark = parsed.generalSummaryBenchmark || [];
             project.generalSummaryContractSum = parsed.generalSummaryContractSum || 0;
             project.revisionCode = `Rev 0 (${file.name})`;
+            project.bqDiscrepancy = { file: file.name, at: new Date().toISOString(), details: parsed.reconcileDetail || [], notes: parsed.reconcileNotes || [] };
             state.sectionFilter = 'ALL';
             state.revisionSummary = null;
             recalculateTwoPoolMetrics(project);
@@ -17784,6 +17856,10 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         };
         document.getElementById('closeNewProjectModalBtn')?.addEventListener('click', closeNewProj);
         document.getElementById('closeNewProjectModalBtn2')?.addEventListener('click', closeNewProj);
+        document.getElementById('bqDiscrepancyPdfBtn')?.addEventListener('click', () => {
+          const project = getCurrentProject(); if (!project) return;
+          openPrintPdfWindow('BQ Discrepancy Report', bqDiscrepancyReportHtml(project), 'BQ_Discrepancy_Report_' + String(project.name || 'project').replace(/[^A-Za-z0-9]+/g, '_').slice(0, 40));
+        });
 
         document.getElementById('createNewProjectForm')?.addEventListener('submit', (e) => {
           e.preventDefault();
