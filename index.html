@@ -86,7 +86,7 @@ html body .prom-tabs{scrollbar-width:none}
 html body .prom-tabs::-webkit-scrollbar{display:none}
 html body [data-module1-tab="module2_claims"]{--tc:#8b5cf6}
 html body [data-module1-tab="module3_variations"]{--tc:#f59e0b}
-html body [data-module1-tab="module3_additional"]{--tc:#14b8a6}
+html body [data-module1-tab="module3_additional"]{--tc:#ec4899}
 html body [data-module1-tab="module4_field_ops"]{--tc:#0ea5e9}
 html body [data-module1-tab="module5_executive"]{--tc:#f43f5e}
 html body [data-module1-tab="module6_qs_eng"]{--tc:#14b8a6}
@@ -199,6 +199,35 @@ html[data-skin="sand"] body .prom-subcard{background:#f6eedd;border-color:#e0d4b
 html[data-skin="sand"] body :is([class*=" bg-slate-950"],[class^="bg-slate-950"],[class*=" bg-slate-900"],[class^="bg-slate-900"]){background-color:#fffaf0 !important}
 html[data-skin="sand"] body :is([class*=" bg-slate-800"],[class^="bg-slate-800"],[class*=" bg-slate-700"],[class^="bg-slate-700"]){background-color:#f1e7d2 !important}
 html[data-skin="sand"] body :is([class*=" border-slate-700"],[class^="border-slate-700"],[class*=" border-slate-800"],[class^="border-slate-800"],[class*=" border-slate-600"],[class^="border-slate-600"]){border-color:#dccfb5 !important}
+
+/* ---------------- AURORA (modern dark) ---------------- */
+html[data-skin="aurora"] body{background-color:#090912 !important;
+  background-image:radial-gradient(900px 500px at 8% -10%,rgba(124,92,255,.22),transparent 60%),radial-gradient(800px 480px at 100% 0%,rgba(255,92,168,.14),transparent 55%),radial-gradient(700px 500px at 50% 110%,rgba(56,189,248,.10),transparent 60%) !important;background-attachment:fixed !important}
+html[data-skin="aurora"] body[data-module="m1"]{--accent:#8b7bff;--accent2:#ff6bb5;--accent-ink:#ffffff;--glow:139,123,255}
+html[data-skin="aurora"] body header{background:rgba(14,14,28,.92) !important;border-bottom:1px solid rgba(255,255,255,.08) !important}
+html[data-skin="aurora"] body .prom-card{background:linear-gradient(180deg,#14142a,#101022);border:1px solid rgba(255,255,255,.08);border-radius:1.25rem;
+  box-shadow:0 18px 40px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.06)}
+html[data-skin="aurora"] body .prom-subcard{background:#0e0e1f;border:1px solid rgba(255,255,255,.07);border-radius:1rem}
+html[data-skin="aurora"] body .prom-subcard:hover{border-color:rgba(139,123,255,.55)}
+html[data-skin="aurora"] body [class*="bg-slate-950/"]{background-color:#0c0c1c !important}
+html[data-skin="aurora"] body [class*="bg-slate-900/"]{background-color:#12122a !important}
+html[data-skin="aurora"] body [class*="bg-slate-800/"]{background-color:#1b1b38 !important}
+html[data-skin="aurora"] body [class*="bg-black/"]{background-color:#05050c !important}
+html[data-skin="aurora"] body button,html[data-skin="aurora"] body input,html[data-skin="aurora"] body select{border-radius:.75rem}
+html[data-skin="aurora"] body [data-module1-tab].prom-tab-on{border-bottom-width:3px}
+
+/* ---------------- DAYLIGHT (modern light) ---------------- */
+html[data-skin="daylight"] body{background-color:#f4f5fb !important;
+  background-image:radial-gradient(900px 420px at 0% -10%,rgba(99,102,241,.12),transparent 60%),radial-gradient(700px 420px at 100% 0%,rgba(236,72,153,.08),transparent 60%) !important;background-attachment:fixed !important}
+html[data-skin="daylight"] body[data-module="m1"]{--accent:#4f46e5;--accent2:#9333ea;--accent-ink:#ffffff;--glow:79,70,229}
+html[data-skin="daylight"] body header{background:#ffffff !important;border-bottom:1px solid #e6e8f2 !important;box-shadow:0 4px 18px rgba(30,41,90,.06)}
+html[data-skin="daylight"] body .prom-card{background:#ffffff;border:1px solid #e8eaf3;border-radius:1.25rem;box-shadow:0 12px 32px rgba(30,41,90,.08)}
+html[data-skin="daylight"] body .prom-subcard{background:#f7f8fd;border:1px solid #e8eaf3;border-radius:1rem}
+html[data-skin="daylight"] body .prom-subcard:hover{border-color:#a5b4fc}
+html[data-skin="daylight"] body :is([class*=" bg-slate-950"],[class^="bg-slate-950"],[class*=" bg-slate-900"],[class^="bg-slate-900"]){background-color:#ffffff !important}
+html[data-skin="daylight"] body :is([class*=" bg-slate-800"],[class^="bg-slate-800"],[class*=" bg-slate-700"],[class^="bg-slate-700"]){background-color:#eef0fa !important}
+html[data-skin="daylight"] body :is([class*=" border-slate-700"],[class^="border-slate-700"],[class*=" border-slate-800"],[class^="border-slate-800"],[class*=" border-slate-600"],[class^="border-slate-600"]){border-color:#e1e4f2 !important}
+html[data-skin="daylight"] body button,html[data-skin="daylight"] body input,html[data-skin="daylight"] body select{border-radius:.75rem}
 #themeMenu{position:fixed;right:14px;bottom:56px;z-index:71;display:none;min-width:190px;padding:6px;border-radius:14px;background:#111a30;border:1px solid rgba(148,163,184,.35);box-shadow:0 12px 30px rgba(0,0,0,.45);font:600 12px Inter,sans-serif}
 #themeMenu.open{display:block}
 #themeMenu button{display:flex;align-items:center;gap:9px;width:100%;padding:8px 10px;border:0;border-radius:9px;background:transparent;color:#e2e8f0;font:inherit;text-align:left;cursor:pointer}
@@ -7181,7 +7210,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   <button type="submit" class="py-2.5 rounded-lg bg-cyan-500 text-slate-950 font-black uppercase cursor-pointer">Connect</button>
                 </form>
               </details>
-              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 9-Dec-zzm)</button>
+              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 9-Dec-zzn)</button>
               <div class="text-[11px] text-slate-400 border-t border-slate-800 pt-3 flex items-center justify-between">
                 <span>Jurisdiction: Jamaica GOJ / SMM2 (JMD)</span>
                 <span class="font-mono-num text-emerald-400">Phase 1 Sandbox</span>
@@ -9723,7 +9752,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         const all = (project.variationOrders || []).filter((v) => v.kind === 'ADDITIONAL_WORK' && v.status !== 'REJECTED');
         const approved = all.filter((v) => v.status === 'APPROVED_LOCKED');
         const sum = (a) => a.reduce((t, v) => t + (Number(v.netAmount) || 0), 0);
-        const banner = `<div class="rounded-xl p-3.5 mb-3 text-xs" style="background:#0d9488;border:2px solid #5eead4;color:#ffffff;">
+        const banner = `<div class="rounded-xl p-3.5 mb-3 text-xs" style="background:linear-gradient(135deg,#4f46e5,#c026d3);border:0;color:#ffffff;border-radius:1rem;box-shadow:0 10px 26px rgba(79,70,229,.35);">
           <div class="font-black uppercase mb-1" style="color:#ffffff;font-size:13px;">🧰 Additional Works — paid from the existing budget</div>
           <div style="color:#ffffff;">Extra work the contractor has done and invoiced that is <strong>taken from provisional sums or contingency</strong>. It does <strong>not</strong> change the contract sum (only a Variation funded by Additional Funds does that).</div>
           <div class="mt-1.5 font-mono-num" style="color:#fef08a;font-weight:800;">Logged: ${formatJMD(sum(all))} (${all.length}) · Approved: ${formatJMD(sum(approved))} (${approved.length})</div>
@@ -16809,6 +16838,8 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
+        { id: 'aurora', base: 'dark', name: 'Aurora (modern dark)', dot: '#8b7bff' },
+        { id: 'daylight', base: 'light', name: 'Daylight (modern light)', dot: '#4f46e5' },
         { id: 'dark', base: 'dark', name: 'Business Dark', dot: '#0b1020' },
         { id: 'light', base: 'light', name: 'Business Light', dot: '#eef1f6' },
         { id: 'ocean', base: 'dark', name: 'Ocean (teal)', dot: '#14b8a6' },
@@ -16816,14 +16847,14 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         { id: 'sand', base: 'light', name: 'Sand (cream)', dot: '#d9c8a3' }
       ];
       function getSavedTheme() {
-        try { const t = localStorage.getItem(THEME_KEY); return THEMES.some((x) => x.id === t) ? t : 'dark'; } catch (err) { return 'dark'; }
+        try { const t = localStorage.getItem(THEME_KEY); if (!localStorage.getItem('prom_skin_v2')) { localStorage.setItem('prom_skin_v2', '1'); localStorage.setItem(THEME_KEY, 'aurora'); return 'aurora'; } return THEMES.some((x) => x.id === t) ? t : 'aurora'; } catch (err) { return 'aurora'; }
       }
       function applyTheme(id) {
         const th = THEMES.find((x) => x.id === id) || THEMES[0];
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 9-Dec-zzm';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 9-Dec-zzn';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -17195,7 +17226,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             <select id="siteProjectSel" class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-bold text-white">${state.projects.map((p) => `<option value="${p.id}" ${p.id === project.id ? 'selected' : ''}>${escapeHTML(p.name)}</option>`).join('')}</select>
             <button type="button" id="siteExit" class="px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer whitespace-nowrap">Full app</button>
           </div>
-          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 9-Dec-zzm<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
+          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 9-Dec-zzn<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
           <nav class="fixed bottom-0 inset-x-0 z-40 bg-slate-950/95 backdrop-blur border-t border-slate-800 grid grid-cols-4">${nav.map(([id, ic, lb]) => `<button type="button" data-site-tab="${id}" class="py-3 flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer ${tab === id ? 'text-emerald-300 border-t-2 border-emerald-400' : 'text-slate-400 border-t-2 border-transparent'}"><span class="text-xl leading-none">${ic}</span>${lb}</button>`).join('')}</nav>
         </div>`;
       }
