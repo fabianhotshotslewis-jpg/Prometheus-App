@@ -9870,6 +9870,12 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                                         ${fundingSourceBadge(vo.fundingSource || 'CONTINGENCY')}
                                       </div>
                                       <h3 class="text-sm font-bold text-white mt-0.5">${escapeHTML(vo.title)}</h3>
+                                      ${vo.status !== 'REJECTED' ? `<div class="flex flex-wrap items-center gap-2 text-[11px] mt-1"><span class="text-slate-400 font-bold uppercase text-[10px]">Paid from</span>
+                                        <select data-vo-fund-id="${vo.id}" class="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100 max-w-full">
+                                          ${psBqItems.map((it) => `<option value="PS:${escapeHTML(it.id)}" ${vo.fundingSource === 'PROVISIONAL_SUMS' && vo.psBqItemId === it.id ? 'selected' : ''}>Provisional sum ${escapeHTML(it.itemCode || '')} — ${escapeHTML(String(it.description || '').slice(0, 50))}</option>`).join('')}
+                                          ${vo.fundingSource === 'PROVISIONAL_SUMS' && !psBqItems.some((it) => it.id === vo.psBqItemId) ? '<option value="PS:" selected>Provisional sums (no line chosen)</option>' : ''}
+                                          <option value="CONTINGENCY" ${vo.fundingSource === 'CONTINGENCY' ? 'selected' : ''}>Contingency</option>
+                                          <option value="ADDITIONAL_FUNDS" ${vo.fundingSource === 'ADDITIONAL_FUNDS' ? 'selected' : ''}>Additional funds (raises contract value)</option></select></div>` : ''}
                                     </div>
 
                                     <div class="text-right font-mono-num">
@@ -9880,8 +9886,8 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
 
                                   <!-- Strict BQ-Only AI Rate Benchmarking Summary Strip -->
                                   <div class="prom-subcard p-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                                    <div class="flex flex-wrap items-center gap-2">
-                                      <span class="font-bold text-slate-300">Strict BQ-Only AI Audit:</span>
+                                    <details class="flex-1 min-w-[200px]"><summary class="cursor-pointer font-bold text-slate-400">Rate check${inflationCount + doubleBillCount > 0 ? ` <span class="text-rose-300">· ${inflationCount + doubleBillCount} flag(s)</span>` : ' <span class="text-emerald-300">· no flags</span>'} <span class="text-slate-500 font-normal">(${benchmarks.length} lines — click to see)</span></summary>
+                                    <div class="flex flex-wrap items-center gap-2 mt-2">
                                       ${benchmarks
                                         .map((b) => {
                                           const cls = b.audit.rateClass;
@@ -9904,7 +9910,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                                           ? `<span class="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-400/50 text-rose-300 font-bold text-[10px]">⚠️ ${doubleBillCount} Double-Bill Overlap</span>`
                                           : ''
                                       }
-                                    </div>
+                                    </div></details>
 
                                     <div class="flex flex-wrap items-center gap-1.5">
                                       <button type="button" data-inspect-vo-id="${vo.id}" class="px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] font-bold text-slate-200 cursor-pointer">
@@ -16595,7 +16601,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zq';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zr';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -18450,6 +18456,22 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         });
 
         // Approve & Issue VO (1-Click with Admin PIN Gate)
+        document.querySelectorAll('[data-vo-fund-id]').forEach((sel) => {
+          sel.addEventListener('change', () => {
+            const project = getCurrentProject(); if (!project) return;
+            const vo = (project.variationOrders || []).find((v) => v.id === sel.getAttribute('data-vo-fund-id')); if (!vo) return;
+            const val = sel.value; const newSrc = /^PS:/.test(val) ? 'PROVISIONAL_SUMS' : val; const newPs = /^PS:/.test(val) ? val.slice(3) : '';
+            const apply = (reason) => {
+              const old = (vo.fundingSource || 'CONTINGENCY') + (vo.psBqItemId ? ' (' + vo.psBqItemId + ')' : '');
+              vo.fundingSource = newSrc; vo.psBqItemId = newPs;
+              appendImmutableAuditEntry(project, { projectSection: 'Module 3 / Variations', fieldChanged: vo.voNumber + ' paid from', oldValue: old, newValue: newSrc + (newPs ? ' (' + newPs + ')' : ''), reasonNote: reason || 'Funding source changed.' });
+              persistState(); renderApp();
+            };
+            if (vo.status === 'APPROVED_LOCKED') {
+              openAdminPinGate({ title: 'Change what ' + vo.voNumber + ' is paid from?', description: 'This variation is approved. Moving it between a provisional sum, contingency and additional funds changes the adjusted contract sum. Confirm with the Master Access Password.', defaultReason: 'Funding source of ' + vo.voNumber + ' changed', onAuthorized: apply, onCancel: () => renderApp() });
+            } else apply('Funding source set before approval.');
+          });
+        });
         document.querySelectorAll('[data-approve-vo-id]').forEach((btn) => {
           btn.addEventListener('click', () => {
             const project = getCurrentProject();
