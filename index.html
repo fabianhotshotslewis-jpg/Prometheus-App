@@ -216,6 +216,33 @@ html[data-skin="aurora"] body [class*="bg-black/"]{background-color:#05050c !imp
 html[data-skin="aurora"] body button,html[data-skin="aurora"] body input,html[data-skin="aurora"] body select{border-radius:.75rem}
 html[data-skin="aurora"] body [data-module1-tab].prom-tab-on{border-bottom-width:3px}
 
+/* ---------------- EMERALD (modern green dark) ---------------- */
+html[data-skin="emerald"] body{background-color:#06120d !important;
+  background-image:radial-gradient(900px 500px at 5% -10%,rgba(16,185,129,.22),transparent 60%),radial-gradient(800px 480px at 100% 0%,rgba(132,204,22,.12),transparent 55%) !important;background-attachment:fixed !important}
+html[data-skin="emerald"] body[data-module="m1"]{--accent:#10b981;--accent2:#a3e635;--accent-ink:#03140c;--glow:16,185,129}
+html[data-skin="emerald"] body header{background:rgba(8,24,17,.94) !important;border-bottom:1px solid rgba(255,255,255,.08) !important}
+html[data-skin="emerald"] body .prom-card{background:linear-gradient(180deg,#0e2419,#0b1d15);border:1px solid rgba(255,255,255,.08);border-radius:1.25rem;box-shadow:0 18px 40px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.06)}
+html[data-skin="emerald"] body .prom-subcard{background:#091a12;border:1px solid rgba(255,255,255,.07);border-radius:1rem}
+html[data-skin="emerald"] body .prom-subcard:hover{border-color:rgba(52,211,153,.6)}
+html[data-skin="emerald"] body [class*="bg-slate-950/"]{background-color:#08170f !important}
+html[data-skin="emerald"] body [class*="bg-slate-900/"]{background-color:#0d2218 !important}
+html[data-skin="emerald"] body [class*="bg-slate-800/"]{background-color:#153326 !important}
+html[data-skin="emerald"] body [class*="bg-black/"]{background-color:#030a06 !important}
+html[data-skin="emerald"] body button,html[data-skin="emerald"] body input,html[data-skin="emerald"] body select{border-radius:.75rem}
+
+/* ---------------- MINT (modern green light) ---------------- */
+html[data-skin="mint"] body{background-color:#f1f8f4 !important;
+  background-image:radial-gradient(900px 420px at 0% -10%,rgba(16,185,129,.16),transparent 60%),radial-gradient(700px 420px at 100% 0%,rgba(132,204,22,.10),transparent 60%) !important;background-attachment:fixed !important}
+html[data-skin="mint"] body[data-module="m1"]{--accent:#059669;--accent2:#65a30d;--accent-ink:#ffffff;--glow:5,150,105}
+html[data-skin="mint"] body header{background:#ffffff !important;border-bottom:1px solid #dcebe3 !important;box-shadow:0 4px 18px rgba(6,78,59,.07)}
+html[data-skin="mint"] body .prom-card{background:#ffffff;border:1px solid #dcebe3;border-radius:1.25rem;box-shadow:0 12px 32px rgba(6,78,59,.09)}
+html[data-skin="mint"] body .prom-subcard{background:#f4faf6;border:1px solid #dcebe3;border-radius:1rem}
+html[data-skin="mint"] body .prom-subcard:hover{border-color:#6ee7b7}
+html[data-skin="mint"] body :is([class*=" bg-slate-950"],[class^="bg-slate-950"],[class*=" bg-slate-900"],[class^="bg-slate-900"]){background-color:#ffffff !important}
+html[data-skin="mint"] body :is([class*=" bg-slate-800"],[class^="bg-slate-800"],[class*=" bg-slate-700"],[class^="bg-slate-700"]){background-color:#e8f4ed !important}
+html[data-skin="mint"] body :is([class*=" border-slate-700"],[class^="border-slate-700"],[class*=" border-slate-800"],[class^="border-slate-800"],[class*=" border-slate-600"],[class^="border-slate-600"]){border-color:#d3e6da !important}
+html[data-skin="mint"] body button,html[data-skin="mint"] body input,html[data-skin="mint"] body select{border-radius:.75rem}
+
 /* ---------------- DAYLIGHT (modern light) ---------------- */
 html[data-skin="daylight"] body{background-color:#f4f5fb !important;
   background-image:radial-gradient(900px 420px at 0% -10%,rgba(99,102,241,.12),transparent 60%),radial-gradient(700px 420px at 100% 0%,rgba(236,72,153,.08),transparent 60%) !important;background-attachment:fixed !important}
@@ -7210,7 +7237,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   <button type="submit" class="py-2.5 rounded-lg bg-cyan-500 text-slate-950 font-black uppercase cursor-pointer">Connect</button>
                 </form>
               </details>
-              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 9-Dec-zzn)</button>
+              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 9-Dec-zzo)</button>
               <div class="text-[11px] text-slate-400 border-t border-slate-800 pt-3 flex items-center justify-between">
                 <span>Jurisdiction: Jamaica GOJ / SMM2 (JMD)</span>
                 <span class="font-mono-num text-emerald-400">Phase 1 Sandbox</span>
@@ -9361,10 +9388,101 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         });
         return out;
       }
+      // General reader for a contractor INVOICE / priced list (scanned or typed): ITEM | DESCRIPTION | QTY | UNIT | RATE | $.
+      // Works from the right end of each row (amount, rate, unit, qty) so OCR noise in the middle does not matter, builds the
+      // description from the lines above the figures, and checks each section against its printed "Carried to ..." total.
+      function voParseInvoiceRows(rawSheets) {
+        const out = { lines: [], notes: [], headerSeen: false, reconciled: 0 };
+        const fmt = (n) => (Math.round(n * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const UNITS = /^(m|m2|m3|lm|nr|no|nos|item|sum|ls|kg|t|ton|ea|each|set|pair|ft|sf|sy|cy|day|days|hr|hrs|lot|roll|length|sqm|cum)$/i;
+        const noise = /camscanner|page\s*\d+\s*of\s*\d+|build\s+management|technology\s*&|logistics|^\W*$/i;
+        const amtRe = /(-?\d{1,3}(?:,\d{3})*\.\d{2})\s*$/;
+        let inTable = false, pending = [], pkg = '', secSum = 0, secCount = 0, allSum = 0, lastUnit = '';
+        const money = (t) => parseFloat(String(t).replace(/,/g, ''));
+        (rawSheets || []).forEach((sh) => {
+          if (!/^(PDF_BQ|TEXT_BQ)$/.test(String(sh.name || ''))) return;
+          (sh.rows || []).forEach((r) => {
+            let t = (Array.isArray(r) ? r.join(' ') : String(r)).replace(/\s+/g, ' ').trim();
+            t = t.replace(/(\d),\s+(\d{3})/g, '$1,$2').replace(/[|{}\[\]_—]+/g, ' ').replace(/\s+/g, ' ').trim();
+            if (!t) return;
+            if (/item/i.test(t) && /descri/i.test(t) && !/\d{1,3},\d{3}/.test(t)) { inTable = true; out.headerSeen = true; pending = []; return; }
+            if (!inTable || noise.test(t)) return;
+            const am = t.match(amtRe);
+            const head = am ? t.slice(0, am.index).trim() : t;
+            const isTotal = /\bcarried\b|\bsub-?\s*total\b|\bgrand\b|t[o0]ta[lh1i]\b/i.test(head);
+            if (isTotal && am) {
+              const printed = money(am[1]);
+              if (/\bcarried\b|\bsub-?\s*total\b/i.test(head)) {
+                if (secCount > 0) {
+                  if (Math.abs(secSum - printed) <= 1) out.reconciled++;
+                  else out.notes.push('Printed section total ' + fmt(printed) + ' but the lines above add to ' + fmt(secSum) + ' (difference ' + fmt(secSum - printed) + '). Check the invoice.');
+                }
+                secSum = 0; secCount = 0;
+              } else {
+                if (Math.abs(allSum - printed) <= 1) out.reconciled++;
+                else out.notes.push('Invoice total printed ' + fmt(printed) + ' but the lines add to ' + fmt(allSum) + ' (difference ' + fmt(allSum - printed) + ').');
+                inTable = false;
+              }
+              pending = []; return;
+            }
+            if (!am) {
+              const wt = t.split(' ').filter(Boolean); if (wt.length > 1 && wt.filter((w) => w.replace(/[^A-Za-z0-9]/g, '').length >= 3).length / wt.length < 0.45) return;
+              const letters = t.replace(/[^A-Za-z]/g, '');
+              if (letters.length >= 4 && t === t.toUpperCase() && !/\d/.test(t)) { pkg = t.replace(/\s+/g, ' '); pending = []; secCount = 0; return; }
+              if (letters.length >= 3) pending.push(t);
+              return;
+            }
+            const amount = money(am[1]);
+            if (!(amount > 0) && !(amount < 0)) return;
+            const toks = head.split(' ').filter(Boolean);
+            const num = (x) => { const c = String(x).replace(/[^\d.,]/g, '').replace(/,/g, ''); return /^\d+(\.\d+)?$/.test(c) ? parseFloat(c) : NaN; };
+            let rate = NaN, unit = '', qty = NaN;
+            if (toks.length && /^\d[\d,]*(\.\d+)?$/.test(toks[toks.length - 1])) { rate = num(toks.pop()); }
+            if (toks.length) {
+              const u = toks[toks.length - 1].replace(/^\d(?=[A-Za-z])/, '').replace(/[^A-Za-z0-9]/g, '');
+              if (UNITS.test(u)) { unit = u; toks.pop(); }
+            }
+            if (toks.length && !isNaN(rate)) {
+              const q = num(toks[toks.length - 1]);
+              if (!isNaN(q) && /\d/.test(toks[toks.length - 1]) && (/^[\d.,]+[^A-Za-z]{0,2}$/.test(toks[toks.length - 1]))) { qty = q; toks.pop(); }
+            }
+            if (isNaN(rate) || rate <= 0 || rate > Math.abs(amount) * 1.001) { rate = Math.abs(amount); qty = 1; unit = unit || 'Sum'; }
+            if (!isNaN(rate) && rate > 0) {
+              const dq = amount / rate;
+              if (isNaN(qty) || Math.abs(qty * rate - amount) > 1) qty = Math.round(dq * 1000) / 1000;
+            }
+            let parts = pending.concat([toks.join(' ')]).filter((x) => x && x.trim());
+            pending = [];
+            let ref = '';
+            if (parts.length) {
+              const m = parts[0].match(/^(\d{1,3}|[§SsOo])\s+(?=\S)/);
+              if (m && (/^\d+$/.test(m[1]) ? parseInt(m[1], 10) === secCount + 1 : true)) { ref = /^\d+$/.test(m[1]) ? m[1] : String(secCount + 1); parts[0] = parts[0].slice(m[0].length); }
+            }
+            const desc = parts.join(' ').replace(/\s+/g, ' ').replace(/^[\s\-–.,:;]+/, '').trim();
+            if (!unit) unit = lastUnit || 'Item'; else lastUnit = unit;
+            unit = /^m$/i.test(unit) ? 'm' : unit;
+            secCount++; secSum += amount; allSum += amount;
+            out.lines.push({ itemRef: ref || String(secCount), description: desc || '(no description read)', unit, qty, rate, amount, package: pkg });
+          });
+        });
+        return out;
+      }
+
       async function voLinesFromFile(file) {
         const parsed = await parseBqFile(file); try { if (parsed && parsed.reconcileNotes && parsed.reconcileNotes.length) { state.bqReconcileNotes = parsed.reconcileNotes.slice(); setTimeout(() => notify('📋 BQ check: ' + parsed.reconcileNotes.join(' ')), 300); } } catch (eN) { /* advisory */ }
         const rows = (parsed.items || []).filter((i) => i.poolCategory !== 'CONTINGENCY');
         let direct = voParseClaimLike(parsed.rawSheets);
+        // A contractor invoice (ITEM | DESCRIPTION | QTY | UNIT | RATE | $), typed or scanned
+        try {
+          const inv = voParseInvoiceRows(parsed.rawSheets);
+          if (inv.headerSeen && inv.lines.length >= 2 && (rows.length < 3 || inv.reconciled >= 1 || inv.lines.length >= rows.length)) {
+            if (inv.notes.length) { state.bqReconcileNotes = inv.notes.slice(); setTimeout(() => notify('⚠️ ' + inv.notes.join(' ')), 600); }
+            return inv.lines.map((d, k) => ({
+              id: `voi-${Date.now()}-${k + 1}`, itemRef: String(d.itemRef), description: d.description, unit: d.unit, qty: d.qty, rate: d.rate, amount: d.amount,
+              package: d.package, trade: '', laborCost: 0, materialCost: 0, plantCost: 0, adjQty: 0, prevQty: 0, presentQty: 0, arithmeticOk: true
+            }));
+          }
+        } catch (eInv) { /* fall through to the BQ reader */ }
         // A claim-style sheet carries a %Claim column: the contractor is only claiming against the lines that have a percentage,
         // so only those lines come in, valued at what is being claimed (not at the full contract amount).
         if (direct.filter((d) => d.pct > 0 || d.claim > 0).length >= 3) {
@@ -16840,6 +16958,8 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       const THEMES = [
         { id: 'aurora', base: 'dark', name: 'Aurora (modern dark)', dot: '#8b7bff' },
         { id: 'daylight', base: 'light', name: 'Daylight (modern light)', dot: '#4f46e5' },
+        { id: 'emerald', base: 'dark', name: 'Emerald (green dark)', dot: '#10b981' },
+        { id: 'mint', base: 'light', name: 'Mint (green light)', dot: '#059669' },
         { id: 'dark', base: 'dark', name: 'Business Dark', dot: '#0b1020' },
         { id: 'light', base: 'light', name: 'Business Light', dot: '#eef1f6' },
         { id: 'ocean', base: 'dark', name: 'Ocean (teal)', dot: '#14b8a6' },
@@ -16854,7 +16974,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 9-Dec-zzn';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 9-Dec-zzo';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -17226,7 +17346,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             <select id="siteProjectSel" class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-bold text-white">${state.projects.map((p) => `<option value="${p.id}" ${p.id === project.id ? 'selected' : ''}>${escapeHTML(p.name)}</option>`).join('')}</select>
             <button type="button" id="siteExit" class="px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer whitespace-nowrap">Full app</button>
           </div>
-          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 9-Dec-zzn<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
+          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 9-Dec-zzo<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
           <nav class="fixed bottom-0 inset-x-0 z-40 bg-slate-950/95 backdrop-blur border-t border-slate-800 grid grid-cols-4">${nav.map(([id, ic, lb]) => `<button type="button" data-site-tab="${id}" class="py-3 flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer ${tab === id ? 'text-emerald-300 border-t-2 border-emerald-400' : 'text-slate-400 border-t-2 border-transparent'}"><span class="text-xl leading-none">${ic}</span>${lb}</button>`).join('')}</nav>
         </div>`;
       }
