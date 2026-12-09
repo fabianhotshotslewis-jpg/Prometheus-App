@@ -3224,6 +3224,8 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             effectiveCertifiedPct = Math.round(overallPhysicalPct * 100) / 100;
           }
 
+          // Never certify more than the contractor applied for (PM overrides excepted).
+          if (!isShadow && !pmOverride && !prelimOverride && effectiveCertifiedPct > claimedPct) effectiveCertifiedPct = Math.max(0, Math.round(claimedPct * 100) / 100);
           const pmCertifiedQty = Math.round(((line.contractQty * effectiveCertifiedPct) / 100) * 1000) / 1000;
           const pmCertifiedCumAmt = Math.round(((line.contractAmount * effectiveCertifiedPct) / 100) * 100) / 100;
           const pmCertifiedPrevAmt =
@@ -7522,7 +7524,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       function ptShare(c) { const net = Number(c.netPayableTotal) || 0; const paid = (Array.isArray(c.payments) && c.payments.length) ? c.payments.reduce((a, x) => a + (Number(x.amount) || 0), 0) : 0; return net > 0 ? Math.min(1, paid / net) : 0; }
       function ptAutoClaims(p) {
         const out = []; let prev = 0;
-        (p.certifiedCertificates || []).forEach((c) => { const cum = Number(c.grossCertified) || 0; const ce = ptR(cum - prev); const share = ptShare(c); out.push({ date: String(c.valuationDate || c.approvedAt || '').slice(0, 10), claimed: c.claimedPeriod != null ? Number(c.claimedPeriod) : null, certified: ce, status: c.payoutStage === 'PAID' ? 'Paid' : (share > 0 ? 'Part paid' : 'Certified'), paid: c.payoutStage === 'PAID' ? ce : (share > 0 ? ptR(ce * share) : null) }); prev = cum; });
+        (p.certifiedCertificates || []).forEach((c) => { const cum = Number(c.grossCertified) || 0; const ce = ptR(cum - prev); const share = ptShare(c); out.push({ date: String(c.valuationDate || c.approvedAt || '').slice(0, 10), claimed: c.claimedPeriod != null ? Number(c.claimedPeriod) : null, certified: (c.claimedPeriod != null && ce > Number(c.claimedPeriod) + 0.5) ? Number(c.claimedPeriod) : ce, status: c.payoutStage === 'PAID' ? 'Paid' : (share > 0 ? 'Part paid' : 'Certified'), paid: c.payoutStage === 'PAID' ? ce : (share > 0 ? ptR(ce * share) : null) }); prev = cum; });
         const a = p.activeClaim;
         if (a && a.claimNumber && !(p.certifiedCertificates || []).some((c) => c.ipcNumber === a.claimNumber)) {
           try {
@@ -16460,7 +16462,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zh';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zi';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
