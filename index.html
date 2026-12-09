@@ -70,7 +70,12 @@ html body .prom-subcard{background:#0e1529;border:1px solid rgba(100,116,180,.22
 html body .prom-subcard:hover{border-color:rgba(var(--glow),.55);transform:translateY(-1px)}
 html body .bg-emerald-500{background-image:linear-gradient(135deg,var(--accent),var(--accent2));background-color:var(--accent);color:var(--accent-ink);box-shadow:0 4px 14px rgba(var(--glow),.35)}
 html body .hover\:bg-emerald-400:hover{filter:brightness(1.12)}
-html body [data-module1-tab]{border-bottom:3px solid var(--tc);border-radius:.6rem}
+html body [data-module1-tab]{border-bottom:2px solid transparent;border-radius:0;background:transparent!important;background-image:none!important;box-shadow:none!important;color:#94a3b8!important;white-space:nowrap}
+html body [data-module1-tab]:hover{color:#e2e8f0!important;border-bottom-color:rgba(148,163,184,.35)}
+html body [data-module1-tab].prom-tab-on{color:#fff!important;border-bottom-color:var(--tc,var(--accent))}
+html body [data-module1-tab].prom-tab-on .prom-tab-dot{background:var(--tc,var(--accent))}
+html body .prom-tabs{scrollbar-width:none}
+html body .prom-tabs::-webkit-scrollbar{display:none}
 html body [data-module1-tab="module2_claims"]{--tc:#8b5cf6}
 html body [data-module1-tab="module3_variations"]{--tc:#f59e0b}
 html body [data-module1-tab="module4_field_ops"]{--tc:#0ea5e9}
@@ -7121,45 +7126,45 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               </div>
             </div>
 
-            ${onPortfolio ? '' : `<div class="max-w-[1600px] mx-auto mt-2 pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
-              <nav class="flex flex-wrap items-center gap-1.5">
+            ${onPortfolio ? '' : `<div class="max-w-[1600px] mx-auto mt-2 pt-1 border-t border-slate-800/80 flex items-center justify-between gap-3">
+              <nav class="prom-tabs flex flex-nowrap items-stretch gap-1 overflow-x-auto min-w-0">
                 ${[
-                  { id: 'home', label: '← All projects' },
-                  { id: 'project_home', label: '📋 Overview' },
-                  { id: 'bq_baseline', label: 'Bill of Quantities', alert: highCount > 0 },
+                  { id: 'home', label: '← Projects' },
+                  { id: 'project_home', label: 'Overview' },
+                  { id: 'bq_baseline', label: 'BQ', alert: highCount > 0 },
                   {
                     id: 'module2_claims',
-                    label: `Module 2: Claims & IPC (${computeModule2Certificate(project).redFlags.length} Flags)`,
+                    label: 'Claims & IPC', badge: computeModule2Certificate(project).redFlags.length || '',
                     alert: computeModule2Certificate(project).redFlags.length > 0 || (state.security.currentRole === 'QS' && qsAwaitingCounts(project).claimAwaiting > 0)
                   },
                   {
                     id: 'module3_variations',
-                    label: `Module 3: Variations (${(project.variationOrders || []).length})`,
+                    label: 'Variations', badge: (project.variationOrders || []).length || '',
                     alert: computeModule3Summary(project).alertLevel !== 'NORMAL' || (state.security.currentRole === 'QS' && qsAwaitingCounts(project).voAwaiting > 0)
                   },
                   {
                     id: 'module4_field_ops',
-                    label: `Module 4: Field Ops & Site Diary (${(project.siteDiaryEntries || []).length})`,
+                    label: 'Site & Field', badge: (project.siteDiaryEntries || []).length || '',
                     alert: computeModule4Summary(project).openCriticalSnags > 0 || computeModule4Summary(project).openNcrs > 0
                   },
                   {
                     id: 'module5_executive',
-                    label: `Module 5: Executive (${computeModule5Portfolio(state.projects, state.m5AgingThresholdDays).overdueCertificatesCount} Overdue)`,
+                    label: 'Executive', badge: computeModule5Portfolio(state.projects, state.m5AgingThresholdDays).overdueCertificatesCount || '',
                     alert: computeModule5Portfolio(state.projects, state.m5AgingThresholdDays).overdueCertificatesCount > 0
                   },
                   {
                     id: 'module6_qs_eng',
-                    label: `Module 6: QS & Engineering (${computeModule6Summary(project).pendingCount} Pending)`,
+                    label: 'QS & Engineering', badge: computeModule6Summary(project).pendingCount || '',
                     alert: computeModule6Summary(project).pendingCount > 0 || computeModule6Summary(project).referralCount > 0
                   },
                   {
                     id: 'module8_schedule',
-                    label: `Schedule & Programme${(project.schedule && project.schedule.tasks && project.schedule.tasks.length) ? ' (' + project.schedule.tasks.length + ')' : ''}`,
+                    label: 'Schedule', badge: (project.schedule && project.schedule.tasks && project.schedule.tasks.length) || '',
                     alert: false
                   },
                   {
                     id: 'module7_procurement',
-                    label: `Module 7: Procurement (${computeModule7Summary(project).receivedCount} New)`,
+                    label: 'Procurement', badge: computeModule7Summary(project).receivedCount || '',
                     alert: computeModule7Summary(project).receivedCount > 0
                   }
                 ]
@@ -7179,20 +7184,16 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   })
                   .map(
                     (tab) => `
-                  <button type="button" data-module1-tab="${tab.id}" class="px-3 py-1 rounded-lg font-bold text-xs cursor-pointer transition ${
-                      (tab.id === 'bq_baseline' ? BQ_TAB_GROUP.includes(state.activeTab) : state.activeTab === tab.id)
-                        ? 'bg-emerald-500 text-slate-950'
-                        : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
-                    }">
-                    ${escapeHTML(tab.label)} ${tab.alert && !(tab.id === 'bq_baseline' ? BQ_TAB_GROUP.includes(state.activeTab) : state.activeTab === tab.id) ? '<span class="text-rose-400">●</span>' : ''}
+                  <button type="button" data-module1-tab="${tab.id}" class="prom-tab ${(tab.id === 'bq_baseline' ? BQ_TAB_GROUP.includes(state.activeTab) : state.activeTab === tab.id) ? 'prom-tab-on' : ''} px-3 py-2 font-semibold text-xs cursor-pointer transition inline-flex items-center gap-1.5">
+                    ${escapeHTML(tab.label)}${tab.badge ? `<span class="font-mono-num text-[10px] px-1.5 rounded-full ${tab.alert ? 'bg-rose-500/20 text-rose-300' : 'bg-slate-800 text-slate-400'}">${tab.badge}</span>` : (tab.alert ? '<span class="prom-tab-dot w-1.5 h-1.5 rounded-full bg-rose-400"></span>' : '')}
                   </button>
                 `
                   )
                   .join('')}
               </nav>
 
-              <div class="text-[11px] font-mono-num text-slate-400">
-                Ret: <strong class="text-white">${project.retentionPct}%</strong> • Levy: <strong class="text-white">${project.levyEnabled ? '2%' : 'OFF'}</strong> • GCT: <strong class="text-white">${project.gctRate}%</strong>
+              <div class="shrink-0 hidden md:block text-[10px] font-mono-num text-slate-500 px-2 py-1 rounded-md border border-slate-800" title="Retention • Levy • GCT">
+                Ret <strong class="text-slate-300">${project.retentionPct}%</strong> · Levy <strong class="text-slate-300">${project.levyEnabled ? '2%' : 'off'}</strong>${Number(project.gctRate) > 0 ? ` · GCT <strong class="text-slate-300">${project.gctRate}%</strong>` : ''}
               </div>
             </div>`}
           </header>
@@ -16397,7 +16398,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zb';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zc';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
