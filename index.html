@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="9-Dec-zzx">
+<meta name="prom-build" content="9-Dec-zzy">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7243,7 +7243,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   <button type="submit" class="py-2.5 rounded-lg bg-cyan-500 text-slate-950 font-black uppercase cursor-pointer">Connect</button>
                 </form>
               </details>
-              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 9-Dec-zzx)</button>
+              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 9-Dec-zzy)</button>
               <div class="text-[11px] text-slate-400 border-t border-slate-800 pt-3 flex items-center justify-between">
                 <span>Jurisdiction: Jamaica GOJ / SMM2 (JMD)</span>
                 <span class="font-mono-num text-emerald-400">Phase 1 Sandbox</span>
@@ -7718,13 +7718,13 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       function ptShare(c) { const net = Number(c.netPayableTotal) || 0; const paid = (Array.isArray(c.payments) && c.payments.length) ? c.payments.reduce((a, x) => a + (Number(x.amount) || 0), 0) : 0; return net > 0 ? Math.min(1, paid / net) : 0; }
       function ptAutoClaims(p) {
         const out = []; let prev = 0;
-        (p.certifiedCertificates || []).forEach((c) => { const cum = Number(c.grossCertified) || 0; const ce = ptR(cum - prev); const share = ptShare(c); out.push({ date: String(c.valuationDate || c.approvedAt || '').slice(0, 10), claimed: c.claimedPeriod != null ? Number(c.claimedPeriod) : null, certified: (c.claimedPeriod != null && ce > Number(c.claimedPeriod) + 0.5) ? Number(c.claimedPeriod) : ce, status: c.payoutStage === 'PAID' ? 'Paid' : (share > 0 ? 'Part paid' : 'Certified'), paid: c.payoutStage === 'PAID' ? ce : (share > 0 ? ptR(ce * share) : null) }); prev = cum; });
+        (p.certifiedCertificates || []).forEach((c) => { const cum = Number(c.grossCertified) || 0; const ce = ptR(cum - prev); const share = ptShare(c); out.push({ date: String(c.valuationDate || c.approvedAt || '').slice(0, 10), claimed: c.claimedPeriod != null ? Number(c.claimedPeriod) : null, certified: (c.claimedPeriod != null && ce > Number(c.claimedPeriod) + 0.5) ? Number(c.claimedPeriod) : ce, extra: (c.claimedPeriod != null && ce > Number(c.claimedPeriod) + 0.5) ? ptR(ce - Number(c.claimedPeriod)) : 0, status: c.payoutStage === 'PAID' ? 'Paid' : (share > 0 ? 'Part paid' : 'Certified'), paid: c.payoutStage === 'PAID' ? ce : (share > 0 ? ptR(ce * share) : null) }); prev = cum; });
         const a = p.activeClaim;
         if (a && a.claimNumber && !(p.certifiedCertificates || []).some((c) => c.ipcNumber === a.claimNumber)) {
           try {
             const m2 = computeModule2Certificate(p); const locked = a.status === 'ADMIN_APPROVED_LOCKED';
             const claimedThis = Math.max(0, ptR((Number(m2.totalContractorClaimedCum) || 0) - prev));
-            out.push({ date: String(a.valuationDate || '').slice(0, 10), claimed: claimedThis || null, certified: locked ? ptR((Number(m2.grossCertifiedToDate) || 0) - prev) : null, status: locked ? (a.payoutStage === 'PAID' ? 'Paid' : (ptShare({ netPayableTotal: m2.netPayableToContractor, payments: a.payments }) > 0 ? 'Part paid' : 'Certified')) : (claimedThis ? 'Reviewing' : 'Received'), paid: locked ? (a.payoutStage === 'PAID' ? ptR((Number(m2.grossCertifiedToDate) || 0) - prev) : (ptShare({ netPayableTotal: m2.netPayableToContractor, payments: a.payments }) > 0 ? ptR(((Number(m2.grossCertifiedToDate) || 0) - prev) * ptShare({ netPayableTotal: m2.netPayableToContractor, payments: a.payments })) : null)) : null });
+            out.push({ date: String(a.valuationDate || '').slice(0, 10), claimed: claimedThis || null, certified: locked ? ((claimedThis > 0 && ptR((Number(m2.grossCertifiedToDate) || 0) - prev) > claimedThis + 0.5) ? claimedThis : ptR((Number(m2.grossCertifiedToDate) || 0) - prev)) : null, extra: (locked && claimedThis > 0 && ptR((Number(m2.grossCertifiedToDate) || 0) - prev) > claimedThis + 0.5) ? ptR((Number(m2.grossCertifiedToDate) || 0) - prev - claimedThis) : 0, status: locked ? (a.payoutStage === 'PAID' ? 'Paid' : (ptShare({ netPayableTotal: m2.netPayableToContractor, payments: a.payments }) > 0 ? 'Part paid' : 'Certified')) : (claimedThis ? 'Reviewing' : 'Received'), paid: locked ? (a.payoutStage === 'PAID' ? ptR((Number(m2.grossCertifiedToDate) || 0) - prev) : (ptShare({ netPayableTotal: m2.netPayableToContractor, payments: a.payments }) > 0 ? ptR(((Number(m2.grossCertifiedToDate) || 0) - prev) * ptShare({ netPayableTotal: m2.netPayableToContractor, payments: a.payments })) : null)) : null });
           } catch (e) { /* no active claim data */ }
         }
         return out;
@@ -7747,9 +7747,9 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           if (!r && hid.includes(i)) return;
           if (!r) {
             const twin = t.claims.find((x) => x.ai == null && x.date && x.date === a.date && ((ptNum(x.certified) != null && a.certified != null && Math.abs(ptNum(x.certified) - a.certified) < 1) || (ptNum(x.claimed) != null && a.claimed != null && Math.abs(ptNum(x.claimed) - a.claimed) < 1)));
-            if (twin) { twin.ai = i; twin.locked = true; } else t.claims.push({ ai: i, date: a.date, claimed: a.claimed, certified: a.certified, status: a.status, locked: false });
+            if (twin) { twin.ai = i; twin.locked = true; } else t.claims.push({ ai: i, date: a.date, claimed: a.claimed, certified: a.certified, extra: a.extra || 0, status: a.status, locked: false });
           }
-          else if (!r.locked) { r.date = a.date; if (a.claimed != null) r.claimed = a.claimed; r.certified = a.certified; r.status = a.status; r.dateFix = ''; }
+          else if (!r.locked) { r.date = a.date; if (a.claimed != null) r.claimed = a.claimed; r.certified = a.certified; r.extra = a.extra || 0; r.status = a.status; r.dateFix = ''; }
         });
         t.claims.forEach((r) => { if (r.ai != null && auto[r.ai]) r.autoPaid = auto[r.ai].paid; });
         for (let i = t.claims.length - 1; i >= 0; i--) if (t.claims[i].ai != null && t.claims[i].ai >= auto.length && !t.claims[i].locked) t.claims.splice(i, 1);
@@ -7791,6 +7791,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           if (cl != null && ce != null && ce > cl + 0.5) f('bad', `Claim ${n}: certified ${ptM(ce)} is MORE than claimed ${ptM(cl)} (over by ${ptM(ce - cl)}).`);
           if (ce != null && ptNum(r.paid) != null && ptNum(r.paid) > ce + 0.5) f('bad', `Claim ${n}: paid out ${ptM(ptNum(r.paid))} is MORE than certified ${ptM(ce)}.`);
           else if (ce != null && ptNum(r.paid) != null && ptNum(r.paid) < ce - 0.5) f('info', `Claim ${n}: part paid — ${ptM(ptNum(r.paid))} of ${ptM(ce)} certified; ${ptM(ce - ptNum(r.paid))} still to be paid.`);
+          if (Number(r.extra) > 0.5) f('info', `Claim ${n}: the certificate in Claims & IPC is ${ptM(Number(r.extra))} higher than the contractor claimed (approved variations / materials on site that were not in the claim). The tracker counts only the claimed amount.`);
           if (r.dateFix) f('warn', `Claim ${n}: the date was typed as text ("${r.dateFix}") and was converted to ${r.date}. Check it, or retype the date to clear this.`);
           else if (r.date && !ptIsoOk(r.date)) f('warn', `Claim ${n}: the date "${r.date}" is not a real date.`);
           else if (!r.date && (cl != null || ce != null)) f('warn', `Claim ${n}: no date entered.`);
@@ -13142,6 +13143,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
           netPayableTotal: ipc.netPayableToContractor,
           claimedCum: ipc.totalContractorClaimedCum,
           claimedPeriod: ipc.totalContractorClaimedPres,
+          certParts: { measured: ipc.totalPmCertifiedCum, variations: ipc.certifiedVariationsCum, materials: ipc.certifiedMosCum },
           approvedAt: claim.approvedAt,
           approvedReason: claim.approvedReason || '',
           sourceFileName: claim.sourceFileName || '',
@@ -17000,7 +17002,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '9-Dec-zzx';
+      const APP_BUILD = '9-Dec-zzy';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -17585,7 +17587,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             <select id="siteProjectSel" class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-bold text-white">${state.projects.map((p) => `<option value="${p.id}" ${p.id === project.id ? 'selected' : ''}>${escapeHTML(p.name)}</option>`).join('')}</select>
             <button type="button" id="siteExit" class="px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer whitespace-nowrap">Full app</button>
           </div>
-          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 9-Dec-zzx<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
+          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 9-Dec-zzy<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
           <nav class="fixed bottom-0 inset-x-0 z-40 bg-slate-950/95 backdrop-blur border-t border-slate-800 grid grid-cols-4">${nav.map(([id, ic, lb]) => `<button type="button" data-site-tab="${id}" class="py-3 flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer ${tab === id ? 'text-emerald-300 border-t-2 border-emerald-400' : 'text-slate-400 border-t-2 border-transparent'}"><span class="text-xl leading-none">${ic}</span>${lb}</button>`).join('')}</nav>
         </div>`;
       }
