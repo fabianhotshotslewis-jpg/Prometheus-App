@@ -9970,6 +9970,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                                       <button type="button" data-inspect-vo-id="${vo.id}" class="px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] font-bold text-slate-200 cursor-pointer">
                                         🔍 Inspect BQ Benchmark
                                       </button>
+                                      ${vo.status === 'APPROVED_LOCKED' ? `<button type="button" data-withdraw-vo-id="${vo.id}" class="px-2.5 py-1 rounded bg-slate-900 hover:bg-rose-950 border border-rose-500/50 text-[10px] font-bold text-rose-300 cursor-pointer">↩ Withdraw (password)</button>` : ''}
                                       ${
                                         vo.status !== 'APPROVED_LOCKED' && vo.status !== 'REJECTED'
                                           ? `
@@ -16655,7 +16656,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zv';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zw';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -18359,6 +18360,10 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           try {
             const lines = await voLinesFromFile(file);
             if (lines.length === 0) { notify('⚠️ No priced lines found in "' + file.name + '".'); return; }
+            if (lines.length > 60) {
+              let secs = []; try { secs = await voSectionsFromClaimFile(file); } catch (e2) { secs = []; }
+              if (secs.length) { notify('⚠️ "' + file.name + '" looks like a whole claim (' + lines.length + ' lines). Nothing was added. Use “Import Variations From a Claim” — it reads only the variation sections.'); return; }
+            }
             state.voUploadPreview = { voId: state.voUploadTargetId, fileName: file.name, lines };
             renderApp();
           } catch (err) {
@@ -18499,6 +18504,14 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         });
 
         // Reject VO (1-Click)
+        document.querySelectorAll('[data-withdraw-vo-id]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const project = getCurrentProject(); if (!project) return;
+            const vo = (project.variationOrders || []).find((v) => v.id === btn.getAttribute('data-withdraw-vo-id')); if (!vo) return;
+            openAdminPinGate({ title: 'Withdraw ' + vo.voNumber + '?', description: vo.voNumber + ' (' + formatJMD(vo.netAmount) + ') will be marked Rejected and stop counting toward the contract sum, provisional sums and the Payment Tracker. The record stays in the audit log. Confirm with the Master Access Password.', defaultReason: 'Withdrew ' + vo.voNumber,
+              onAuthorized: (reason) => { appendImmutableAuditEntry(project, { projectSection: 'Module 3 / Variations', fieldChanged: vo.voNumber + ' status', oldValue: vo.status, newValue: 'REJECTED', reasonNote: reason || 'Variation withdrawn.' }); vo.status = 'REJECTED'; persistState(); renderApp(); } });
+          });
+        });
         document.querySelectorAll('[data-reject-vo-id]').forEach((btn) => {
           btn.addEventListener('click', () => {
             const project = getCurrentProject();
