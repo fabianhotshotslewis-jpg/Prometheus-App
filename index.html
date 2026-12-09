@@ -13365,9 +13365,9 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                 const cs = (project.certifiedCertificates || []).slice().sort((x, y) => String(x.valuationDate || '').localeCompare(String(y.valuationDate || '')));
                 const priorG = cs.reduce((m, c) => Math.max(m, Number(c.grossCertified) || 0), 0);
                 const savedCur = cs.some((c) => c.ipcNumber === claim.claimNumber);
-                const row = (no, date, file, cl, claimedCum, cert, gross, net, status, cur) => `<tr class="border-t border-slate-700/60 ${cur ? 'font-bold' : ''}"><td class="py-1.5 px-2 font-mono-num text-cyan-300">${escapeHTML(no)}${cur ? ' ◀ open' : ''}</td><td class="px-2">${escapeHTML(String(date || '').slice(0, 10))}</td><td class="px-2 max-w-[14rem] truncate" title="${escapeHTML(file || '')}">${escapeHTML(file || '—')}</td><td class="px-2 text-right">${cl != null ? formatJMD(cl) : '—'}</td><td class="px-2 text-right">${claimedCum != null ? formatJMD(claimedCum) : '—'}</td><td class="px-2 text-right">${formatJMD(cert)}</td><td class="px-2 text-right">${formatJMD(gross)}</td><td class="px-2 text-right">${formatJMD(net)}</td><td class="px-2">${escapeHTML(status)}</td></tr>`;
+                const row = (no, date, file, cl, claimedCum, cert, gross, net, status, cur) => `<tr class="border-t border-slate-700/60 ${cur ? 'font-bold' : ''}"><td class="py-1.5 px-2 font-mono-num text-cyan-300">${escapeHTML(no)}${cur ? ' ◀ open' : ''}</td><td class="px-2">${escapeHTML(String(date || '').slice(0, 10))}</td><td class="px-2 max-w-[14rem] truncate" title="${escapeHTML(file || '')}">${escapeHTML(file || '—')}</td><td class="px-2 text-right">${cl != null ? formatJMD(cl) : '—'}</td><td class="px-2 text-right">${claimedCum != null ? formatJMD(claimedCum) : '—'}</td><td class="px-2 text-right">${cert != null ? formatJMD(cert) : '—'}</td><td class="px-2 text-right">${gross != null ? formatJMD(gross) : '—'}</td><td class="px-2 text-right">${net != null ? formatJMD(net) : '—'}</td><td class="px-2">${escapeHTML(status)}</td></tr>`;
                 const rowsS = cs.map((c) => row(c.ipcNumber, c.valuationDate, c.sourceFileName || (c.manual ? 'back-dated entry' : ''), c.claimedPeriod, c.claimedCum, c.grossThisPeriod, c.grossCertified, c.netPayableTotal, 'Saved · ' + (c.payoutStage === 'PAID' ? 'PAID' : 'unpaid/part'), false)).join('');
-                const curRow = savedCur ? '' : row(claim.claimNumber, claim.valuationDate, claim.sourceFileName, ipc.totalContractorClaimedPres, ipc.totalContractorClaimedCum, Math.max(0, (Number(ipc.grossCertifiedToDate) || 0) - priorG), ipc.grossCertifiedToDate, ipc.netPayableToContractor, claim.status === 'ADMIN_APPROVED_LOCKED' ? 'Approved, not yet saved' : (claim.sourceFileName ? 'Draft — not approved' : 'Empty'), true);
+                const curRow = savedCur ? '' : row(claim.claimNumber, claim.valuationDate, claim.sourceFileName, ipc.totalContractorClaimedPres, ipc.totalContractorClaimedCum, claim.status === 'ADMIN_APPROVED_LOCKED' ? Math.max(0, (Number(ipc.grossCertifiedToDate) || 0) - priorG) : null, claim.status === 'ADMIN_APPROVED_LOCKED' ? ipc.grossCertifiedToDate : null, claim.status === 'ADMIN_APPROVED_LOCKED' ? ipc.netPayableToContractor : null, claim.status === 'ADMIN_APPROVED_LOCKED' ? 'Approved, not yet saved' : (claim.sourceFileName ? 'Draft — not approved' : 'Empty'), true);
                 return `<div class="prom-subcard p-3 flex flex-col gap-2">
                   <div class="text-sm font-black text-cyan-300">All claims on this project at a glance</div>
                   <div class="text-[11px] text-slate-300">Contractor claim files are <b>to-date</b> valuations, so a new upload replaces the open claim's figures. A claim is only kept as its own record once it is <b>approved &amp; locked</b> and saved to history. Two uploads without approving in between leave just the second one.</div>
@@ -13548,14 +13548,6 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                 ${diff != null ? `<div class="text-[11px] ${Math.abs(diff) < 1 ? 'text-emerald-300' : 'text-rose-300'}">PROMETHEUS net payable below is ${formatJMD(ipc.netPayableToContractor)} — ${Math.abs(diff) < 1 ? 'same as the contractor.' : (diff > 0 ? 'MORE' : 'LESS') + ' than the contractor by ' + formatJMD(Math.abs(diff)) + ' (PM-verified progress, variations not yet approved, and the prior-certified base all affect this).'}</div>` : ''}
                 <div class="text-[10px] text-slate-400">The "Contractor Claimed (Cum.)" card below only adds up the BQ bill lines. Variations and materials on site are shown here from the cover sheet and are not in that card.</div>
               </div>`;
-            })()}
-            ${(() => {
-              const over = (ipc.adjustmentNotes || []).filter((n) => (Number(n.adjustmentAmt) || 0) > 0.5);
-              const gap = (Number(ipc.totalPmCertifiedCum) || 0) - (Number(ipc.totalContractorClaimedCum) || 0);
-              if (!(gap > 1) || !over.length) return '';
-              const top = over.slice().sort((a, b) => b.adjustmentAmt - a.adjustmentAmt).slice(0, 5);
-              return `<div class="prom-card p-3 border-l-4 border-l-rose-500 text-[11px] text-slate-200"><div class="text-xs font-black uppercase text-rose-300">PM certified is MORE than the contractor claimed — ${formatJMD(gap)}</div>
-                <div class="mt-1">The "certified" figure follows the PM-verified progress saved on the BQ lines, not the contractor's claim. On ${over.length} line(s) the verified progress is higher than what was claimed, so you would certify work the contractor has not asked to be paid for yet. Largest: ${top.map((n) => escapeHTML(n.billSection.slice(0, 28)) + ' [' + escapeHTML(String(n.itemCode)) + '] +' + formatJMD(n.adjustmentAmt)).join('; ')}. Check those lines' PM-verified % before approving.</div></div>`;
             })()}
             <!-- Module 2 Top KPI Summary Strip -->
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
@@ -16468,7 +16460,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zg';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zh';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
