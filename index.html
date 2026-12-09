@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="9-Dec-zzzz">
+<meta name="prom-build" content="9-Dec-zzzzz">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -17003,7 +17003,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '9-Dec-zzzz';
+      const APP_BUILD = '9-Dec-zzzzz';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -17535,12 +17535,12 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             <div class="prom-card p-4 flex flex-col gap-3">
               <div class="text-sm font-black uppercase text-white">Site photo</div>
               <label class="${btnBig} bg-emerald-500 text-slate-950 text-center block">📷 Take photo<input type="file" id="sitePhotoInput" accept="image/*" capture="environment" class="hidden" /></label>
-              <label class="py-3 rounded-2xl bg-slate-900 border border-slate-700 text-slate-200 text-center text-sm font-bold block cursor-pointer">Choose from gallery<input type="file" id="sitePhotoGallery" accept="image/*" class="hidden" /></label>
-              ${d ? `<img src="${d.url}" class="w-full rounded-xl border border-slate-700" alt="preview" />
+              <label class="py-3 rounded-2xl bg-slate-900 border border-slate-700 text-slate-200 text-center text-sm font-bold block cursor-pointer">Choose from gallery (pick many)<input type="file" id="sitePhotoGallery" accept="image/*" multiple class="hidden" /></label>
+              ${d ? `<div class="text-xs font-bold text-emerald-300">${d.urls.length} photo${d.urls.length === 1 ? '' : 's'} ready — add more with the buttons above, or save them all together</div><div class="grid grid-cols-3 gap-1.5">${d.urls.map((u, i) => `<div class="relative"><img src="${u}" class="w-full aspect-square object-cover rounded-lg border border-slate-700" alt="preview" /><button type="button" data-draft-rm="${i}" class="absolute top-1 right-1 w-6 h-6 rounded-full bg-rose-600 text-white text-xs font-black cursor-pointer">✕</button></div>`).join('')}</div>
                 <div><label class="${lbl}">Section</label><select id="sitePhotoSection" class="${inp}">${secs.map((s) => `<option value="${escapeHTML(s)}" ${d.section === s ? 'selected' : ''}>${escapeHTML(s)}</option>`).join('')}</select></div>
                 <div><label class="${lbl}">Location on site</label><input type="text" id="sitePhotoLoc" value="${escapeHTML(d.loc || '')}" placeholder="e.g. Block 2, north wall" class="${inp}" /></div>
-                <div><label class="${lbl}">What does it show?</label><textarea id="sitePhotoCaption" rows="2" class="${inp}">${escapeHTML(d.caption || '')}</textarea></div>
-                <button type="button" id="sitePhotoSave" class="${btnBig} bg-emerald-500 text-slate-950">Save photo</button>
+                <div><label class="${lbl}">What does it show? <span class="normal-case text-slate-500">(applies to all in this batch)</span></label><textarea id="sitePhotoCaption" rows="2" class="${inp}">${escapeHTML(d.caption || '')}</textarea></div>
+                <button type="button" id="sitePhotoSave" class="${btnBig} bg-emerald-500 text-slate-950">Save ${d.urls.length} photo${d.urls.length === 1 ? '' : 's'}</button>
                 <button type="button" id="sitePhotoDiscard" class="py-2 text-sm font-bold text-slate-400 cursor-pointer">Discard</button>` : ''}
             </div>
             ${photos.length ? `<div class="grid grid-cols-3 gap-1.5">${photos.map((p) => `<img src="${escapeHTML(p.imageDataUrl)}" data-photo-open="${escapeHTML(p.id)}" class="w-full aspect-square object-cover rounded-lg border border-slate-800 cursor-pointer" alt="${escapeHTML(p.caption || p.photoRef)}" />`).join('')}</div>${photoPagerHtml('sitePhotoPage', state.sitePhotoPage || 0, spPages, photosAll.length)}` : ''}${photoCloudStatusHtml()}`;
@@ -17618,30 +17618,43 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         });
         // Photos
         const takePhoto = async (e) => {
-          const file = e.target.files && e.target.files[0]; e.target.value = ''; if (!file) return;
-          notify('Preparing photo…');
-          try {
-            const url = await siteShrinkImage(file, 2560, 0.88);
-            state.sitePhotoDraft = { url, section: ((project.computed?.sections || [])[0] || {}).sectionName || 'General', loc: '', caption: '' };
-            renderApp();
-          } catch (err) { notify('⚠️ ' + (err && err.message ? err.message : err)); }
+          const files = Array.from(e.target.files || []); e.target.value = ''; if (!files.length) return;
+          const prev = state.sitePhotoDraft;
+          const urls = prev ? prev.urls.slice() : [];
+          let bad = 0;
+          for (let i = 0; i < files.length; i++) {
+            notify(`Preparing photo ${i + 1} of ${files.length}…`);
+            try { urls.push(await siteShrinkImage(files[i], 2560, 0.88)); } catch (err) { bad++; }
+          }
+          if (!urls.length) { notify('⚠️ Could not read the photo(s).'); return; }
+          state.sitePhotoDraft = prev ? Object.assign({}, prev, { urls }) : { urls, section: ((project.computed?.sections || [])[0] || {}).sectionName || 'General', loc: '', caption: '' };
+          if (bad) notify(`⚠️ ${bad} photo(s) could not be read`);
+          renderApp();
         };
         $('sitePhotoInput')?.addEventListener('change', takePhoto);
         $('sitePhotoGallery')?.addEventListener('change', takePhoto);
         ['sitePhotoSection:section', 'sitePhotoLoc:loc', 'sitePhotoCaption:caption'].forEach((pair) => { const [id, key] = pair.split(':'); $(id)?.addEventListener('input', (e) => { if (state.sitePhotoDraft) state.sitePhotoDraft[key] = e.target.value; }); $(id)?.addEventListener('change', (e) => { if (state.sitePhotoDraft) state.sitePhotoDraft[key] = e.target.value; }); });
+        document.querySelectorAll('[data-draft-rm]').forEach((b) => b.addEventListener('click', () => { const d = state.sitePhotoDraft; if (!d) return; d.urls.splice(Number(b.getAttribute('data-draft-rm')), 1); if (!d.urls.length) state.sitePhotoDraft = null; renderApp(); }));
         $('sitePhotoDiscard')?.addEventListener('click', () => { state.sitePhotoDraft = null; renderApp(); });
         $('sitePhotoSave')?.addEventListener('click', async () => {
-          const d = state.sitePhotoDraft; if (!d) return; ensureModule4ProjectData(project);
-          const photoRef = `PHO-${String(project.sitePhotoLog.length + 1).padStart(3, '0')}`;
-          const id = `pho-${Date.now()}`;
-          let thumb = d.url, hasFull = false;
-          try { await photoPutFull(id, d.url); thumb = await photoMakeThumb(d.url, 480, 0.55); hasFull = true; } catch (e) { thumb = await photoMakeThumb(d.url, 640, 0.5); }
-          const rec = { id, photoRef, date: siteToday(), sectionTag: d.section || 'General', gridLocation: d.loc || 'On site', inspector: siteInspector(), caption: d.caption || '', imageDataUrl: thumb, hasFull, verifiedLocked: false };
-          project.sitePhotoLog.unshift(rec);
+          const d = state.sitePhotoDraft; if (!d || !d.urls || !d.urls.length) return; ensureModule4ProjectData(project);
+          const btn = $('sitePhotoSave'); if (btn) btn.disabled = true;
+          const added = []; let anyFull = false;
+          for (let i = 0; i < d.urls.length; i++) {
+            notify(`Saving photo ${i + 1} of ${d.urls.length}…`);
+            const url = d.urls[i];
+            const photoRef = `PHO-${String(project.sitePhotoLog.length + added.length + 1).padStart(3, '0')}`;
+            const id = `pho-${Date.now()}-${i}`;
+            let thumb = url, hasFull = false;
+            try { await photoPutFull(id, url); thumb = await photoMakeThumb(url, 480, 0.55); hasFull = true; } catch (er) { thumb = await photoMakeThumb(url, 640, 0.5); }
+            if (hasFull) anyFull = true;
+            added.push({ id, photoRef, date: siteToday(), sectionTag: d.section || 'General', gridLocation: d.loc || 'On site', inspector: siteInspector(), caption: d.caption || '', imageDataUrl: thumb, hasFull, verifiedLocked: false });
+          }
+          added.slice().reverse().forEach((r) => project.sitePhotoLog.unshift(r));
           const ok = persistState();
-          if (!ok) { project.sitePhotoLog.shift(); notify('⚠️ Could not save the photo record — storage is full. Free some space on the phone.'); return; }
-          state.sitePhotoDraft = null; notify(`📸 ${photoRef} saved` + (hasFull ? ' — uploads to the cloud when online' : '')); renderApp();
-          if (hasFull) photoSyncQueue(false);
+          if (!ok) { added.forEach((r) => { const k = project.sitePhotoLog.indexOf(r); if (k >= 0) project.sitePhotoLog.splice(k, 1); }); notify('⚠️ Could not save the photo records — storage is full. Free some space on the phone.'); if (btn) btn.disabled = false; return; }
+          state.sitePhotoDraft = null; notify(`📸 ${added.length} photo${added.length === 1 ? '' : 's'} saved` + (anyFull ? ' — uploading to the cloud when online' : '')); renderApp();
+          if (anyFull) photoSyncQueue(false);
         });
         $('sitePhotoUploadNow')?.addEventListener('click', () => photoSyncQueue(true));
         // Site instructions
