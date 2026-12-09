@@ -8171,54 +8171,23 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       function renderTwoPoolSummaryCards(project) {
         const c = project.computed;
         const poolWarn = c.poolMismatch
-          ? `<div class="mb-2 rounded-lg border border-rose-500/60 bg-rose-950/40 p-3 text-xs text-rose-200"><strong>⚠ BQ totals do not agree — progress % is not reliable.</strong> The physical items add up to ${formatJMD(c.physicalItemsSum)}, but the contract sum on file (${formatJMD(c.originalContractSum)}) less Provisional Sums (${formatJMD(c.provisionalSumsTotal)}) and Contingency (${formatJMD(c.contingencyTotal)}) leaves a physical pool of only ${formatJMD(c.physicalPoolTotal)}. Check the contract sum read from the General Summary, or whether Provisional Sums / Contingency items were tagged wrongly, then correct it in the BQ section. The progress shown is capped at 100% until this is fixed.<div class="mt-2"><button type="button" id="bqDiscrepancyPdfBtn" class="px-3 py-1.5 rounded-lg bg-white text-rose-700 border border-rose-300 text-xs font-black uppercase cursor-pointer">📄 Discrepancy report for the QS (PDF)</button></div></div>`
+          ? `<div class="mb-2 rounded-lg border border-rose-500/40 bg-rose-950/30 px-3 py-2 text-xs text-rose-200 flex flex-wrap items-center justify-between gap-2">
+              <span>⚠ <strong>BQ totals do not agree</strong> by ${formatJMD(Math.abs((Number(c.physicalItemsSum) || 0) - (Number(c.physicalPoolTotal) || 0)))} — progress is capped at 100% until this is fixed.</span>
+              <span class="flex items-center gap-2"><button type="button" id="bqDiscrepancyPdfBtn" class="px-2.5 py-1 rounded-lg bg-white text-rose-700 border border-rose-300 text-[11px] font-black cursor-pointer">📄 Report for the QS</button>
+              <details class="text-[11px] text-rose-200/80"><summary class="cursor-pointer">Why?</summary><div class="mt-1 max-w-xl">The physical items add up to ${formatJMD(c.physicalItemsSum)}, but the contract sum (${formatJMD(c.originalContractSum)}) less Provisional Sums (${formatJMD(c.provisionalSumsTotal)}) and Contingency (${formatJMD(c.contingencyTotal)}) leaves a pool of only ${formatJMD(c.physicalPoolTotal)}. Check the General Summary figure, or a page left out of a bill's summary.</div></details></span>
+            </div>`
           : '';
         const hasGs = c.generalSummaryContractSum > 0;
         const exactMatch = hasGs && Math.abs(c.generalSummaryVariance) < 1;
         const collapsed = !!state.financialSummaryCollapsed;
+        const stat = (label, value, color, sub) => `<div class="min-w-0"><div class="text-[10px] font-bold uppercase tracking-wider ${color}">${label}</div><div class="text-sm sm:text-base font-mono-num font-black text-white mt-0.5 truncate">${value}</div>${sub || ''}</div>`;
         const cardsHtml = `
-            <div class="prom-card p-3.5 border-l-4 border-l-cyan-400">
-              <div class="flex items-center justify-between gap-1">
-                <span class="text-[10px] font-bold uppercase tracking-wider text-cyan-400">Total Contract Value</span>
-              </div>
-              <div class="text-base sm:text-lg font-mono-num font-black text-white mt-1">${formatJMD(c.originalContractSum)}</div>
-              <div class="text-[11px] text-slate-400 mt-0.5">
-                ${
-                  hasGs
-                    ? 'Matches General Summary — the signed contract figure'
-                    : 'Physical Pool + Prov. Sums + Contingency'
-                }
-              </div>
-            </div>
-
-            <div class="prom-card p-3.5 border-l-4 border-l-emerald-400">
-              <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">True Physical Pool (Works Value)</div>
-              <div class="text-base sm:text-lg font-mono-num font-black text-white mt-1">${formatJMD(c.physicalPoolTotal)}</div>
-              <div class="text-[11px] text-slate-400 mt-0.5">Contract Value − Prov. Sums − Contingency</div>
-            </div>
-
-            <div class="prom-card p-3.5 border-l-4 border-l-amber-400">
-              <div class="text-[10px] font-bold uppercase tracking-wider text-amber-300">Provisional Sums Total (Added Up)</div>
-              <div class="text-base sm:text-lg font-mono-num font-black text-white mt-1">${formatJMD(c.provisionalSumsTotal)}</div>
-              <div class="text-[11px] text-slate-400 mt-0.5">Placed in Provisional Sums Section</div>
-            </div>
-
-            <div class="prom-card p-3.5 border-l-4 border-l-orange-400">
-              <div class="text-[10px] font-bold uppercase tracking-wider text-orange-300">Contingency Total (Added Up)</div>
-              <div class="text-base sm:text-lg font-mono-num font-black text-white mt-1">${formatJMD(c.contingencyTotal)}</div>
-              <div class="text-[11px] text-slate-400 mt-0.5">Placed in Contingency Section</div>
-            </div>
-
-            <div class="prom-card p-3.5 border-l-4 border-l-violet-400">
-              <div class="flex items-center justify-between">
-                <span class="text-[10px] font-bold uppercase tracking-wider text-violet-300">True Physical Progress</span>
-                <span class="font-mono-num text-xs font-black text-emerald-300">${c.truePhysicalProgressPct.toFixed(2)}%</span>
-              </div>
-              <div class="text-base sm:text-lg font-mono-num font-black text-white mt-1">${formatJMD(c.physicalValueCompleted)}</div>
-              <div class="w-full h-1.5 rounded-full bg-slate-900 overflow-hidden mt-1.5">
-                <div class="h-full bg-emerald-400" style="width: ${Math.min(100, c.truePhysicalProgressPct)}%;"></div>
-              </div>
-              <div class="text-[11px] text-slate-400 mt-1">Value of work verified to date, out of ${formatJMD(c.physicalPoolTotal)}</div>
+            <div class="prom-card px-4 pt-4 pb-3 grid grid-cols-2 lg:grid-cols-5 gap-x-5 gap-y-3 col-span-full">
+              ${stat('Contract value', formatJMD(c.originalContractSum), 'text-cyan-400')}
+              ${stat('Physical pool', formatJMD(c.physicalPoolTotal), 'text-emerald-400')}
+              ${stat('Provisional sums', formatJMD(c.provisionalSumsTotal), 'text-amber-300')}
+              ${stat('Contingency', formatJMD(c.contingencyTotal), 'text-orange-300')}
+              ${stat('True progress', formatJMD(c.physicalValueCompleted) + ' <span class="text-emerald-300 text-xs">' + c.truePhysicalProgressPct.toFixed(2) + '%</span>', 'text-violet-300', '<div class="w-full h-1 rounded-full bg-slate-900 overflow-hidden mt-1"><div class="h-full bg-emerald-400" style="width: ' + Math.min(100, c.truePhysicalProgressPct) + '%;"></div></div>')}
             </div>
         `;
         return `
@@ -8232,7 +8201,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             ${
               collapsed
                 ? ''
-                : `<div class="px-3.5 pb-3.5">${poolWarn}<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">${cardsHtml}</div></div>`
+                : `<div class="px-3.5 pb-3">${poolWarn}<div class="grid grid-cols-1 gap-3">${cardsHtml}</div></div>`
             }
           </section>
         `;
@@ -8289,37 +8258,37 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         return `
           <div class="flex flex-col gap-3">
             <!-- Top Action & Filter Toolbar -->
-            <div class="prom-card p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2 px-1">
               <div class="flex flex-wrap items-center gap-2">
-                <span class="px-2.5 py-1 rounded-lg text-xs font-mono-num font-black ${
+                <span class="px-2.5 py-1 rounded-full text-[11px] font-mono-num font-black ${
                   project.baselineLocked
-                    ? 'bg-emerald-500/15 border border-emerald-400/50 text-emerald-300'
-                    : 'bg-amber-500/20 border border-amber-400/50 text-amber-300'
-                }">
-                  ${project.baselineLocked ? `🔒 BASELINE LOCKED (${escapeHTML(project.revisionCode)})` : `🔓 DRAFT BASELINE (${escapeHTML(project.revisionCode)})`}
+                    ? 'bg-emerald-500/15 border border-emerald-400/40 text-emerald-300'
+                    : 'bg-amber-500/15 border border-amber-400/40 text-amber-300'
+                }" title="${escapeHTML(project.revisionCode || '')}">
+                  ${project.baselineLocked ? '🔒 Baseline locked' : '🔓 Draft baseline'}
                 </span>
-
-                <button type="button" id="toggleBaselineLockBtn" class="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black uppercase cursor-pointer">
+                <button type="button" id="openBqImportBtn" class="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-black cursor-pointer">
+                  📥 Upload BQ
+                </button>
+                <details class="relative" id="bqMoreMenu">
+                  <summary class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold cursor-pointer list-none select-none">⋯ More</summary>
+                  <div class="absolute left-0 z-30 mt-1 w-64 rounded-lg border border-slate-700 bg-slate-950 shadow-xl p-1 flex flex-col">
+                    <button type="button" id="toggleBaselineLockBtn" class="w-full text-left px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-800 rounded cursor-pointer">
                   ${project.baselineLocked ? 'Unlock Baseline (Admin PIN)' : 'Lock Baseline (Admin PIN)'}
                 </button>
-
-                <button type="button" id="openBqImportBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-cyan-500/50 text-cyan-300 text-xs font-bold cursor-pointer">
-                  📥 Upload BQ (.xlsx / .csv / .pdf)
-                </button>
-                <button type="button" id="exportBqBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-emerald-500/50 text-emerald-300 text-xs font-bold cursor-pointer">
+                    <button type="button" id="exportBqBtn" class="w-full text-left px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-800 rounded cursor-pointer">
                   📤 Export BQ (Excel)
                 </button>
-                <button type="button" id="bqCheckReportBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-rose-500/50 text-rose-300 text-xs font-bold cursor-pointer" title="Compares every bill with the General Summary and writes a report for the QS">
+                    <button type="button" id="bqCheckReportBtn" class="w-full text-left px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-800 rounded cursor-pointer" title="Compares every bill with the General Summary and writes a report for the QS">
                   📄 BQ check report (PDF)
                 </button>
-
-                ${project.headingsRefreshed === 'v3' ? '' : `<button type="button" id="openBqHeadingsBtn" title="Reads the same BQ file again and only adds the Substructure / Superstructure headings to the items already loaded. Nothing else changes." class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-400/60 text-amber-300 text-xs font-bold cursor-pointer">
+                    ${project.headingsRefreshed === 'v3' ? '' : `<button type="button" id="openBqHeadingsBtn" title="Reads the same BQ file again and only adds the Substructure / Superstructure headings to the items already loaded. Nothing else changes." class="w-full text-left px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-800 rounded cursor-pointer px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-400/60 text-amber-300 text-xs font-bold cursor-pointer">
                   🏷 Refresh headings &amp; wording from BQ file
                 </button>`}
+                  </div>
+                </details>
               </div>
-
               <div class="flex flex-wrap items-center gap-1.5">
-
                 <select id="bqPoolFilterSelect" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-xs font-bold text-slate-200 cursor-pointer">
                   <option value="ALL" ${state.poolFilter === 'ALL' ? 'selected' : ''}>All Pool Types</option>
                   <option value="PHYSICAL" ${state.poolFilter === 'PHYSICAL' ? 'selected' : ''}>True Physical Pool</option>
@@ -8327,18 +8296,17 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   <option value="CONTINGENCY" ${state.poolFilter === 'CONTINGENCY' ? 'selected' : ''}>Contingency</option>
                   <option value="SHADOW" ${state.poolFilter === 'SHADOW' ? 'selected' : ''}>All Shadow Budget</option>
                 </select>
-
                 <input type="text" id="bqFilterTextInput" value="${escapeHTML(state.searchQuery)}" placeholder="Search code or text..." class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-white outline-none focus:border-emerald-400" />
               </div>
             </div>
 
             <!-- Major Heading tabs (each heading's line items live in its own tab) -->
-            <div class="flex flex-wrap items-center gap-1.5 -mb-1" role="tablist" aria-label="Bill of Quantities major headings">
+            <div class="flex items-center gap-1 overflow-x-auto pb-1" role="tablist" aria-label="Bill of Quantities major headings" style="scrollbar-width:thin">
               ${sections
                 .map((sec) => {
                   const on = state.sectionFilter === sec.sectionName;
                   const shadow = sec.physicalAmount <= 0 && sec.shadowAmount > 0;
-                  return `<button type="button" role="tab" aria-selected="${on}" data-bq-heading-tab="${escapeHTML(sec.sectionName)}" title="${escapeHTML(sec.sectionName)} — ${sec.items.length} line items" class="px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition max-w-[240px] truncate ${on ? 'bg-cyan-400 text-slate-950' : 'bg-slate-900 text-slate-300 hover:bg-slate-800 border ' + (shadow ? 'border-amber-500/50' : 'border-slate-700')}">${escapeHTML(sec.sectionName)} <span class="opacity-70 font-mono-num">(${sec.items.length})</span></button>`;
+                  return `<button type="button" role="tab" aria-selected="${on}" data-bq-heading-tab="${escapeHTML(sec.sectionName)}" title="${escapeHTML(sec.sectionName)} — ${sec.items.length} line items" class="px-3 py-1.5 rounded-full text-xs font-bold cursor-pointer transition whitespace-nowrap shrink-0 ${on ? 'bg-cyan-400 text-slate-950' : 'bg-transparent text-slate-300 hover:bg-slate-800 border ' + (shadow ? 'border-amber-500/40' : 'border-slate-700')}">${escapeHTML(String(sec.sectionName).replace(/^BILL\s*NO\.?\s*(\d+)\s*[-–:]\s*/i, 'Bill $1 · ').replace(/\s*\(ALL PROVISIONAL\)/i, '').replace(/\b([A-Z])([A-Z]{2,})\b/g, (m0, x, y) => x + y.toLowerCase()))} <span class="opacity-60 font-mono-num">${sec.items.length}</span></button>`;
                 })
                 .join('')}
             </div>
@@ -8363,59 +8331,41 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                       <div class="prom-card overflow-hidden border-t-2 ${
                         isShadowSec ? 'border-t-amber-400' : 'border-t-emerald-400'
                       }">
-                        <div class="${isShadowSec ? 'bg-amber-950/70' : hc.header} px-4 py-3 border-b border-black/20 flex flex-wrap items-center justify-between gap-2">
-                          <div class="flex flex-wrap items-center gap-2">
-                            <span class="text-base font-black uppercase tracking-wide text-white drop-shadow">${escapeHTML(sec.sectionName)}</span>
-                            <span class="px-2 py-0.5 rounded text-[10px] font-mono-num font-black ${
-                              isShadowSec
-                                ? 'bg-amber-900/60 border border-amber-300/60 text-amber-100'
-                                : 'bg-yellow-300 border-2 border-yellow-600 text-slate-950'
-                            }">
-                              ${
-                                isShadowSec
-                                  ? 'SHADOW ALLOWANCE (0.00% Physical Weight)'
-                                  : `Section Weight: ${sec.sectionWeightPct.toFixed(2)}% of True Physical Pool`
-                              }
-                            </span>
-                            ${
-                              !isShadowSec
-                                ? `<span class="px-2 py-0.5 rounded bg-yellow-300 border-2 border-yellow-600 text-[10px] font-mono-num font-black text-slate-950">
-                                    Section Progress: ${sec.sectionVerifiedPct.toFixed(2)}%
-                                  </span>
-                                  <span class="px-2 py-0.5 rounded bg-yellow-300 border-2 border-yellow-600 text-[10px] font-mono-num font-black text-slate-950">
-                                    Weighted Completion: ${contributionPct.toFixed(2)}% (${sec.sectionVerifiedPct.toFixed(2)}% of ${sec.sectionWeightPct.toFixed(2)}% weight)
-                                  </span>`
-                                : ''
-                            }
+                        <div class="px-4 py-3 border-b border-slate-700/60 flex flex-wrap items-center justify-between gap-2 border-l-4 ${isShadowSec ? 'border-l-amber-400' : hc.border}">
+                          <div class="min-w-0">
+                            <div class="text-sm font-black uppercase tracking-wide text-white truncate">${escapeHTML(sec.sectionName)}</div>
+                            <div class="text-[11px] text-slate-400 mt-0.5">
+                              ${isShadowSec
+                                ? 'Shadow allowance · 0% physical weight'
+                                : `Weight ${sec.sectionWeightPct.toFixed(2)}% · Progress ${sec.sectionVerifiedPct.toFixed(2)}% · Contributes ${contributionPct.toFixed(2)}%`}
+                            </div>
                           </div>
-
-                          <div class="flex flex-wrap items-center gap-2">
-                            <span class="text-xs font-mono-num font-black text-white">
-                              Section Total: ${formatJMD(sec.totalAmount)}
-                            </span>
-                            ${
-                              sec.totalAmountSource === 'PM_OVERRIDE'
-                                ? `<span class="px-2 py-0.5 rounded text-[10px] font-mono-num font-black bg-amber-900/60 border border-amber-300/60 text-amber-100">✎ PM Override</span>`
-                                : sec.totalAmountSource === 'GENERAL_SUMMARY'
-                                  ? `<span class="px-2 py-0.5 rounded text-[10px] font-mono-num font-black bg-emerald-900/60 border border-emerald-300/60 text-emerald-100">🔒 BQ General Summary</span>`
-                                  : ''
-                            }
-                            <button type="button" data-rename-section="${escapeHTML(sec.sectionName)}" class="px-2 py-1 rounded bg-slate-950/70 hover:bg-slate-900 border border-white/30 text-[10px] font-bold text-amber-200 cursor-pointer">
+                          <div class="flex items-center gap-2">
+                            <div class="text-right">
+                              <div class="text-sm font-mono-num font-black text-white">${formatJMD(sec.totalAmount)}</div>
+                              <div class="text-[10px] text-slate-400">${sec.totalAmountSource === 'PM_OVERRIDE' ? '✎ PM override' : sec.totalAmountSource === 'GENERAL_SUMMARY' ? '🔒 General Summary' : 'From BQ lines'}</div>
+                            </div>
+                            <details class="relative">
+                              <summary class="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-sm font-bold cursor-pointer list-none select-none" title="Section actions">⋯</summary>
+                              <div class="absolute right-0 z-30 mt-1 w-52 rounded-lg border border-slate-700 bg-slate-950 shadow-xl p-1 flex flex-col">
+                                <button type="button" data-rename-section="${escapeHTML(sec.sectionName)}" class="w-full text-left px-3 py-2 text-xs font-bold text-amber-200 hover:bg-slate-800 rounded cursor-pointer">
                               ✎ Rename Heading
                             </button>
-                            <button type="button" data-override-section-total="${escapeHTML(sec.sectionName)}" class="px-2 py-1 rounded bg-slate-950/70 hover:bg-slate-900 border border-white/30 text-[10px] font-bold text-cyan-200 cursor-pointer">
+                                <button type="button" data-override-section-total="${escapeHTML(sec.sectionName)}" class="w-full text-left px-3 py-2 text-xs font-bold text-cyan-200 hover:bg-slate-800 rounded cursor-pointer">
                               🔐 Override Total (PM)
                             </button>
-                            ${
+                                ${
                               sec.totalAmountSource === 'PM_OVERRIDE'
-                                ? `<button type="button" data-reset-section-total="${escapeHTML(sec.sectionName)}" class="px-2 py-1 rounded bg-slate-950/70 hover:bg-slate-900 border border-white/30 text-[10px] font-bold text-slate-300 cursor-pointer">
+                                ? `<button type="button" data-reset-section-total="${escapeHTML(sec.sectionName)}" class="w-full text-left px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-800 rounded cursor-pointer">
                                     ↺ Reset to BQ Sum
                                   </button>`
                                 : ''
                             }
-                            <button type="button" data-delete-section="${escapeHTML(sec.sectionName)}" class="px-2 py-1 rounded bg-slate-950/70 hover:bg-rose-950 border border-white/30 hover:border-rose-400/60 text-[10px] font-bold text-rose-200 cursor-pointer">
+                                <button type="button" data-delete-section="${escapeHTML(sec.sectionName)}" class="w-full text-left px-3 py-2 text-xs font-bold text-rose-300 hover:bg-slate-800 rounded cursor-pointer">
                               🗑️ Delete
                             </button>
+                              </div>
+                            </details>
                           </div>
                         </div>
 
@@ -8488,7 +8438,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                                       ? 'bg-orange-500/20 border border-orange-400/50 text-orange-300'
                                       : item.poolCategory === 'PROVISIONAL_SUM'
                                         ? 'bg-amber-500/20 border border-amber-400/50 text-amber-300'
-                                        : 'bg-emerald-500/15 border border-emerald-400/40 text-emerald-300';
+                                        : 'bg-transparent border border-slate-700 text-slate-400';
 
                                   return `
                                     ${partRow}${structureRow}
@@ -8499,7 +8449,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                                       <td class="py-2 px-3 max-w-md text-slate-100 font-medium">${escapeHTML(item.description)}</td>
                                       <td class="py-2 px-2 text-center whitespace-nowrap">
                                         <button type="button" data-cycle-category="${item.id}" title="Click to reclassify pool (Requires Admin PIN)" class="px-2 py-0.5 rounded text-[10px] font-black cursor-pointer ${badgeStyle}">
-                                          ${item.poolCategory === 'PROVISIONAL_SUM' ? 'PROV. SUM' : item.poolCategory}
+                                          ${item.poolCategory === 'PROVISIONAL_SUM' ? 'PROV. SUM' : item.poolCategory === 'PHYSICAL' ? 'Physical' : item.poolCategory}
                                         </button>
                                       </td>
                                       <td class="py-2 px-2 text-right font-mono-num text-slate-200">${fmtQty(item.contractQty)}</td>
@@ -16447,7 +16397,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-za';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zb';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
