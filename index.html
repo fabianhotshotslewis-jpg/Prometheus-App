@@ -3746,6 +3746,8 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             <table><thead><tr><th>Item</th><th>Description</th><th>Unit</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead><tbody>${itemRows}<tr><td colspan="5"><b>Page total</b></td><td class="num"><b>${M(pg.total)}</b></td></tr></tbody></table>` : '<p>The page responsible could not be isolated automatically; the difference is shown above.</p>'}
             ${sumRows ? `<p style="margin-top:12px"><b>What the sheet's own Summary page collects:</b></p><table><thead><tr><th>Summary line</th><th>Amount</th></tr></thead><tbody>${sumRows}</tbody></table>` : ''}`;
         }).join('');
+        const clean = Math.abs(allItems - gsSum) <= 1 && !det.length;
+        if (clean) return `<h1>BQ check report</h1><div class="meta-box"><b>Project:</b> ${escapeHTML(project.name || '')}<br><b>Contract ref:</b> ${escapeHTML(project.contractRef || '')}<br><b>Prepared:</b> ${new Date().toLocaleDateString('en-GB')}</div><p>No discrepancy: the priced lines (${M(allItems)}) agree with the General Summary contract sum (${M(gsSum)}).</p><table><thead><tr><th>Bill</th><th>General Summary</th><th>Priced lines</th><th>Difference</th></tr></thead><tbody>${rows}</tbody></table>`;
         return `<h1>BQ discrepancy report</h1>
           <div class="meta-box"><b>Project:</b> ${escapeHTML(project.name || '')}<br><b>Contract ref:</b> ${escapeHTML(project.contractRef || '')}<br><b>Contractor:</b> ${escapeHTML(project.contractorName || '')}<br><b>BQ file:</b> ${escapeHTML((project.bqDiscrepancy && project.bqDiscrepancy.file) || project.revisionCode || '')}<br><b>Prepared:</b> ${new Date().toLocaleDateString('en-GB')} · ${escapeHTML(state.security && state.security.pmName ? state.security.pmName : 'Project Manager')}</div>
           <h2>Summary of the issue</h2>
@@ -8306,6 +8308,9 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 </button>
                 <button type="button" id="exportBqBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-emerald-500/50 text-emerald-300 text-xs font-bold cursor-pointer">
                   📤 Export BQ (Excel)
+                </button>
+                <button type="button" id="bqCheckReportBtn" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-rose-500/50 text-rose-300 text-xs font-bold cursor-pointer" title="Compares every bill with the General Summary and writes a report for the QS">
+                  📄 BQ check report (PDF)
                 </button>
 
                 ${project.headingsRefreshed === 'v3' ? '' : `<button type="button" id="openBqHeadingsBtn" title="Reads the same BQ file again and only adds the Substructure / Superstructure headings to the items already loaded. Nothing else changes." class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-400/60 text-amber-300 text-xs font-bold cursor-pointer">
@@ -16442,7 +16447,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-z';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-za';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -17856,10 +17861,10 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         };
         document.getElementById('closeNewProjectModalBtn')?.addEventListener('click', closeNewProj);
         document.getElementById('closeNewProjectModalBtn2')?.addEventListener('click', closeNewProj);
-        document.getElementById('bqDiscrepancyPdfBtn')?.addEventListener('click', () => {
+        ['bqDiscrepancyPdfBtn', 'bqCheckReportBtn'].forEach((bid) => document.getElementById(bid)?.addEventListener('click', () => {
           const project = getCurrentProject(); if (!project) return;
           openPrintPdfWindow('BQ Discrepancy Report', bqDiscrepancyReportHtml(project), 'BQ_Discrepancy_Report_' + String(project.name || 'project').replace(/[^A-Za-z0-9]+/g, '_').slice(0, 40));
-        });
+       }));
 
         document.getElementById('createNewProjectForm')?.addEventListener('submit', (e) => {
           e.preventDefault();
