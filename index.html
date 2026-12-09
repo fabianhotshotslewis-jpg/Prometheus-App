@@ -86,6 +86,7 @@ html body .prom-tabs{scrollbar-width:none}
 html body .prom-tabs::-webkit-scrollbar{display:none}
 html body [data-module1-tab="module2_claims"]{--tc:#8b5cf6}
 html body [data-module1-tab="module3_variations"]{--tc:#f59e0b}
+html body [data-module1-tab="module3_additional"]{--tc:#14b8a6}
 html body [data-module1-tab="module4_field_ops"]{--tc:#0ea5e9}
 html body [data-module1-tab="module5_executive"]{--tc:#f43f5e}
 html body [data-module1-tab="module6_qs_eng"]{--tc:#14b8a6}
@@ -7180,7 +7181,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   <button type="submit" class="py-2.5 rounded-lg bg-cyan-500 text-slate-950 font-black uppercase cursor-pointer">Connect</button>
                 </form>
               </details>
-              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 8-Dec-zzk)</button>
+              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 9-Dec-zzl)</button>
               <div class="text-[11px] text-slate-400 border-t border-slate-800 pt-3 flex items-center justify-between">
                 <span>Jurisdiction: Jamaica GOJ / SMM2 (JMD)</span>
                 <span class="font-mono-num text-emerald-400">Phase 1 Sandbox</span>
@@ -7292,8 +7293,13 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   },
                   {
                     id: 'module3_variations',
-                    label: 'Variations', badge: (project.variationOrders || []).length || '',
+                    label: 'Variations', badge: (project.variationOrders || []).filter((v) => v.kind !== 'ADDITIONAL_WORK').length || '',
                     alert: computeModule3Summary(project).alertLevel !== 'NORMAL' || (state.security.currentRole === 'QS' && qsAwaitingCounts(project).voAwaiting > 0)
+                  },
+                  {
+                    id: 'module3_additional',
+                    label: 'Additional Works', badge: (project.variationOrders || []).filter((v) => v.kind === 'ADDITIONAL_WORK').length || '',
+                    alert: false
                   },
                   {
                     id: 'module4_field_ops',
@@ -7325,7 +7331,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                     const role = state.security.currentRole;
                     if (!role || role === 'PM') return true;
                     if (role === 'QS') {
-                      return ['home', 'project_home', 'bq_baseline', 'module2_claims', 'module3_variations', 'module6_qs_eng', 'module8_schedule'].includes(tab.id);
+                      return ['home', 'project_home', 'bq_baseline', 'module2_claims', 'module3_variations', 'module3_additional', 'module6_qs_eng', 'module8_schedule'].includes(tab.id);
                     }
                     if (role === 'ENGINEER') {
                       return ['home', 'project_home', 'bq_baseline', 'module4_field_ops', 'module6_qs_eng', 'module8_schedule'].includes(tab.id);
@@ -7585,7 +7591,8 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 { id: 'module6_qs_eng', label: 'Drawing reconciliation queue', sub: `${m6.pendingCount} waiting for review` },
                 { id: 'bq_baseline', label: 'Bill of Quantities', sub: 'The BQ you reconcile against (view)' },
                 { id: 'module2_claims', label: 'Claims & IPC', sub: qsAwaitingCounts(project).claimAwaiting ? 'Claim waiting for your review' : 'View only — nothing waiting' },
-                { id: 'module3_variations', label: 'Variations', sub: qsAwaitingCounts(project).voAwaiting ? `${qsAwaitingCounts(project).voAwaiting} variation(s) waiting for your review` : 'View only — nothing waiting' }
+                { id: 'module3_variations', label: 'Variations', sub: qsAwaitingCounts(project).voAwaiting ? `${qsAwaitingCounts(project).voAwaiting} variation(s) waiting for your review` : 'View only — nothing waiting' },
+                { id: 'module3_additional', label: 'Additional Works', sub: 'Extra work paid from the existing budget' }
               ]
             : [
                 { id: 'module6_qs_eng', label: 'My drawing submissions', sub: `${m6.queriedCount} QS query(ies) to answer` },
@@ -9551,7 +9558,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         const pv = state.voUploadPreview;
         if (!pv) return '';
         const vo = pv.voId === '__NEW__'
-          ? { voNumber: 'a NEW Variation Order', voType: 'ADD', fundingSource: 'ADDITIONAL_FUNDS', netAmount: 0, items: [] }
+          ? { voNumber: m3IsAW() ? 'a NEW Additional Work' : 'a NEW Variation Order', voType: 'ADD', fundingSource: m3IsAW() ? 'PROVISIONAL_SUMS' : 'ADDITIONAL_FUNDS', netAmount: 0, items: [] }
           : (project.variationOrders || []).find((v) => v.id === pv.voId);
         if (!vo) return '';
         const groups = voGroupLines(pv.lines);
@@ -9700,10 +9707,41 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         `;
       }
 
+      function m3IsAW() { return state.activeTab === 'module3_additional'; }
+      function m3VoPrefix() { return m3IsAW() ? 'AW' : 'VO'; }
+      function m3NextVoNumber(project) {
+        const pre = m3VoPrefix();
+        const same = (project.variationOrders || []).filter((v) => (v.kind === 'ADDITIONAL_WORK') === m3IsAW());
+        let n = same.length + 1;
+        const used = new Set((project.variationOrders || []).map((v) => v.voNumber));
+        while (used.has(pre + '-' + String(n).padStart(3, '0'))) n++;
+        return pre + '-' + String(n).padStart(3, '0');
+      }
       function renderModule3VariationsTab(project) {
+        const html = renderModule3VariationsTabInner(project);
+        if (!m3IsAW()) return html;
+        const all = (project.variationOrders || []).filter((v) => v.kind === 'ADDITIONAL_WORK' && v.status !== 'REJECTED');
+        const approved = all.filter((v) => v.status === 'APPROVED_LOCKED');
+        const sum = (a) => a.reduce((t, v) => t + (Number(v.netAmount) || 0), 0);
+        const banner = `<div class="prom-card p-3.5 border-teal-400/50 bg-teal-950/30 text-xs text-teal-100 mb-3">
+          <div class="font-black uppercase text-teal-300 mb-1">🧰 Additional Works — paid from the existing budget</div>
+          <div>Extra work the contractor has done and invoiced that is <strong>taken from provisional sums or contingency</strong>. It does <strong>not</strong> change the contract sum (only a Variation funded by Additional Funds does that).</div>
+          <div class="mt-1.5 font-mono-num">Logged: <strong>${formatJMD(sum(all))}</strong> (${all.length}) · Approved: <strong>${formatJMD(sum(approved))}</strong> (${approved.length})</div>
+        </div>`;
+        let out = html;
+        out = out.replace(/<button type="button" id="voFromClaimBtn"[\s\S]*?<\/button>\s*<input type="file" id="voClaimFileInput"[^>]*\/>/, '');
+        out = out.replace(/<option value="ADDITIONAL_FUNDS"[^>]*>[^<]*<\/option>/g, '');
+        out = out.split('Variation Orders Register').join('Additional Works Register')
+          .split('+ Issue Variation Order (Draft)').join('+ Add Additional Work (Draft)')
+          .split('Upload Contractor Variation (Excel / PDF)').join('Upload Contractor Invoice / Breakdown (Excel / PDF)')
+          .split('No Variation Orders logged yet. Click').join('No additional works logged yet. Click')
+          .split('+ Issue Variation Order').join('+ Add Additional Work');
+        return banner + out;
+      }
+      function renderModule3VariationsTabInner(project) {
         const c = project.computed;
         const m3 = computeModule3Summary(project);
-        const vos = project.variationOrders || [];
+        const vos = (project.variationOrders || []).filter((v) => (v.kind === 'ADDITIONAL_WORK') === m3IsAW());
         const psOrders = project.psExpenditureOrders || [];
         const psBqItems = (project.bqItems || []).filter(
           (i) => !i.isOmitted && i.poolCategory === 'PROVISIONAL_SUM'
@@ -12653,13 +12691,13 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
         const activeBqItems = (project.bqItems || []).filter((i) => !i.isOmitted);
         const psBqItems = activeBqItems.filter((i) => i.poolCategory === 'PROVISIONAL_SUM');
         const physicalBqItems = activeBqItems.filter((i) => i.poolCategory === 'PHYSICAL');
-        const nextVoNum = `VO-${String((project.variationOrders || []).length + 1).padStart(3, '0')}`;
+        const nextVoNum = m3NextVoNumber(project);
 
         return `
           <div class="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
             <div class="prom-card max-w-2xl w-full p-5 border-emerald-400/60 flex flex-col gap-3 my-auto">
               <div class="flex items-center justify-between border-b border-slate-800 pb-2">
-                <span class="text-xs font-black uppercase text-emerald-300">+ Issue Variation Order (${nextVoNum})</span>
+                <span class="text-xs font-black uppercase text-emerald-300">+ ${m3IsAW() ? 'Add Additional Work' : 'Issue Variation Order'} (${nextVoNum})</span>
                 <button type="button" id="closeVoCreateModalBtn" class="text-slate-400 hover:text-white text-sm font-bold cursor-pointer">✕</button>
               </div>
               <form id="createVoForm" class="flex flex-col gap-3 text-xs">
@@ -12695,7 +12733,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                     <option value="">-- Select Mandatory Funding Source --</option>
                     <option value="PROVISIONAL_SUMS">1. Provisional Sums (Recorded in Provisional Sums Area • Overall Contract Value Stays the Same)</option>
                     <option value="CONTINGENCY">2. Contingency (Deducted from Contingency Reserve • Overall Contract Value Stays the Same)</option>
-                    <option value="ADDITIONAL_FUNDS">3. Additional Funds to Existing Contract (Adjusts Overall Contract Cost)</option>
+                    ${m3IsAW() ? '' : '<option value="ADDITIONAL_FUNDS">3. Additional Funds to Existing Contract (Adjusts Overall Contract Cost)</option>'}
                   </select>
 
                   <div id="newVoPsAllocationRow" class="hidden pt-1">
@@ -16566,7 +16604,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         }
 
         // Variations
-        const vos = (project.variationOrders || []).filter((v) => !['APPROVED_LOCKED', 'REJECTED'].includes(v.status) || (v.qsReview && v.qsReview.status));
+        const vos = (project.variationOrders || []).filter((v) => (v.kind === 'ADDITIONAL_WORK') === m3IsAW()).filter((v) => !['APPROVED_LOCKED', 'REJECTED'].includes(v.status) || (v.qsReview && v.qsReview.status));
         return `
           <div class="prom-card p-3.5 border-cyan-500/40 flex flex-col gap-2">
             <div>
@@ -16720,7 +16758,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // (Like the rest of the app's access control this is client-side — it keeps roles in their lane
       // but is not a server-enforced permission system.)
       const RO_ROLES = ['QS', 'ENGINEER', 'PROCUREMENT'];
-      const RO_TABS = ['bq_baseline', 'pre_audit', 'revisions', 'audit_trail', 'module2_claims', 'module3_variations'];
+      const RO_TABS = ['bq_baseline', 'pre_audit', 'revisions', 'audit_trail', 'module2_claims', 'module3_variations', 'module3_additional'];
       const RO_ALLOW =
         '[data-ro-allow], [data-bq-subtab], [data-bq-heading-tab], [data-m2-subtab], [data-m3-subtab], [data-m2-ipc-sheet], [data-m2-flag-open], [data-inspect-vo-id], [data-vo-breakdown-id], #bqPoolFilterSelect, #bqFilterTextInput, #m2ToggleFullBqBtn, #toggleFinancialSummaryBtn, [id*="export"], [id*="print"], aside, aside *, #roViewOnlyBanner';
       const RO_KEEP_VISIBLE = '[data-cycle-category]';
@@ -16756,7 +16794,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           b.id = 'roViewOnlyBanner';
           b.className = 'rounded-lg border border-cyan-500/40 bg-cyan-950/30 text-cyan-200 text-[11px] font-bold px-3 py-2';
           b.textContent =
-            state.security.currentRole === 'QS' && (state.activeTab === 'module2_claims' || state.activeTab === 'module3_variations')
+            state.security.currentRole === 'QS' && (state.activeTab === 'module2_claims' || state.activeTab === 'module3_variations' || state.activeTab === 'module3_additional')
               ? '👁 View only — you can review, accept, reject or send back to the PM. Uploading and editing is done by the PM.'
               : '👁 View only — this is the official record. Editing is done by the PM.';
           main.insertBefore(b, main.firstChild);
@@ -16769,7 +16807,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
       const THEME_KEY = 'prometheus_theme';
-      const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
+      const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
         { id: 'dark', base: 'dark', name: 'Business Dark', dot: '#0b1020' },
         { id: 'light', base: 'light', name: 'Business Light', dot: '#eef1f6' },
@@ -16785,7 +16823,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zzk';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 9-Dec-zzl';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -17157,7 +17195,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             <select id="siteProjectSel" class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-bold text-white">${state.projects.map((p) => `<option value="${p.id}" ${p.id === project.id ? 'selected' : ''}>${escapeHTML(p.name)}</option>`).join('')}</select>
             <button type="button" id="siteExit" class="px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer whitespace-nowrap">Full app</button>
           </div>
-          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 8-Dec-zzk<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
+          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 9-Dec-zzl<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
           <nav class="fixed bottom-0 inset-x-0 z-40 bg-slate-950/95 backdrop-blur border-t border-slate-800 grid grid-cols-4">${nav.map(([id, ic, lb]) => `<button type="button" data-site-tab="${id}" class="py-3 flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer ${tab === id ? 'text-emerald-300 border-t-2 border-emerald-400' : 'text-slate-400 border-t-2 border-transparent'}"><span class="text-xl leading-none">${ic}</span>${lb}</button>`).join('')}</nav>
         </div>`;
       }
@@ -17271,7 +17309,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         // (e.g. left over from a prior PM session in this browser), redirect to their
         // own workspace rather than rendering a PM-only screen.
         if (project && state.security.currentRole === 'QS') {
-          const qsAllowed = ['home', 'project_home', 'bq_baseline', 'pre_audit', 'revisions', 'audit_trail', 'module2_claims', 'module3_variations', 'module6_qs_eng', 'module8_schedule'];
+          const qsAllowed = ['home', 'project_home', 'bq_baseline', 'pre_audit', 'revisions', 'audit_trail', 'module2_claims', 'module3_variations', 'module3_additional', 'module6_qs_eng', 'module8_schedule'];
           if (!qsAllowed.includes(state.activeTab)) state.activeTab = 'module6_qs_eng';
         } else if (project && state.security.currentRole === 'ENGINEER') {
           const engineerAllowed = ['home', 'project_home', 'bq_baseline', 'pre_audit', 'revisions', 'audit_trail', 'module4_field_ops', 'module6_qs_eng', 'module8_schedule'];
@@ -17308,7 +17346,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           mainPanelHtml = renderSecuritySettingsTab();
         } else if (state.activeTab === 'module2_claims') {
           mainPanelHtml = renderModule2ClaimsTab(project);
-        } else if (state.activeTab === 'module3_variations') {
+        } else if (state.activeTab === 'module3_variations' || state.activeTab === 'module3_additional') {
           mainPanelHtml = renderModule3VariationsTab(project);
         } else if (state.activeTab === 'module4_field_ops') {
           mainPanelHtml = renderModule4FieldOpsTab(project);
@@ -18699,9 +18737,11 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
                 ? Math.round((lineAmount - omittedAmount) * 100) / 100
                 : lineAmount;
 
-          const voNumber = `VO-${String((project.variationOrders || []).length + 1).padStart(3, '0')}`;
+          if (m3IsAW() && fundingSource === 'ADDITIONAL_FUNDS') { notify('⚠️ Additional work is paid from provisional sums or contingency. Use the Variations tab for work that raises the contract sum.'); return; }
+          const voNumber = m3NextVoNumber(project);
           project.variationOrders.push({
             id: `vo-${Date.now()}`,
+            kind: m3IsAW() ? 'ADDITIONAL_WORK' : 'VARIATION',
             voNumber,
             pmiRef,
             title,
@@ -18792,10 +18832,11 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             ensureModule3ProjectData(project);
             const nv = {
               id: `vo-${Date.now()}`,
-              voNumber: `VO-${String((project.variationOrders || []).length + 1).padStart(3, '0')}`,
+              kind: m3IsAW() ? 'ADDITIONAL_WORK' : 'VARIATION',
+              voNumber: m3NextVoNumber(project),
               pmiRef: 'PMI-001',
-              title: String(pv.fileName || 'Contractor variation').replace(/\.[^.]+$/, ''),
-              voType: 'ADD', fundingSource: 'ADDITIONAL_FUNDS', psBqItemId: '', status: 'PMI_DRAFT',
+              title: String(pv.fileName || (m3IsAW() ? 'Contractor additional work' : 'Contractor variation')).replace(/\.[^.]+$/, ''),
+              voType: 'ADD', fundingSource: m3IsAW() ? ((project.bqItems || []).some((i) => !i.isOmitted && i.poolCategory === 'PROVISIONAL_SUM') ? 'PROVISIONAL_SUMS' : 'CONTINGENCY') : 'ADDITIONAL_FUNDS', psBqItemId: '', status: 'PMI_DRAFT',
               omittedBqItemId: '', omittedAmount: 0, items: [], netAmount: 0, pmVerifiedPct: 0,
               createdAt: new Date().toISOString(), approvedAt: null
             };
@@ -18806,6 +18847,14 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           if (!vo) return;
           const oldNet = vo.netAmount;
           vo.items = pv.lines;
+          if (vo.kind === 'ADDITIONAL_WORK' && vo.fundingSource === 'PROVISIONAL_SUMS' && !(vo.psAllocations || []).length) {
+            try {
+              const psl = (project.bqItems || []).filter((i) => !i.isOmitted && i.poolCategory === 'PROVISIONAL_SUM');
+              const fb = vo.psBqItemId || (psl.slice().sort((a, b) => voPsRemaining(project, b, vo.id) - voPsRemaining(project, a, vo.id))[0] || {}).id || '';
+              const au = voAutoAllocate(project, vo, pv.lines, fb, {});
+              vo.psAllocations = au.allocations; vo.psBqItemId = au.allocations.length ? au.allocations[0].psBqItemId : fb;
+            } catch (e3) {}
+          }
           vo.netAmount = voNetFromLines(vo, pv.lines);
           if (vo.status === 'PMI_DRAFT') vo.status = 'CONTRACTOR_PRICED';
           vo.contractorFile = { name: pv.fileName, uploadedAt: new Date().toISOString(), lineCount: pv.lines.length };
@@ -18956,7 +19005,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           sel.addEventListener('change', () => {
             const project = getCurrentProject(); if (!project) return;
             const vo = (project.variationOrders || []).find((v) => v.id === sel.getAttribute('data-vo-fund-id')); if (!vo) return;
-            const val = sel.value; const isAuto = val === 'AUTO'; const newSrc = (isAuto || /^PS:/.test(val)) ? 'PROVISIONAL_SUMS' : val; let newPs = /^PS:/.test(val) ? val.slice(3) : '';
+            const val = sel.value; if (vo.kind === 'ADDITIONAL_WORK' && val === 'ADDITIONAL_FUNDS') { notify('⚠️ Additional work can only be paid from provisional sums or contingency.'); renderApp(); return; } const isAuto = val === 'AUTO'; const newSrc = (isAuto || /^PS:/.test(val)) ? 'PROVISIONAL_SUMS' : val; let newPs = /^PS:/.test(val) ? val.slice(3) : '';
             const apply = (reason) => {
               const old = (vo.fundingSource || 'CONTINGENCY') + (vo.psBqItemId ? ' (' + vo.psBqItemId + ')' : '');
               vo.fundingSource = newSrc; vo.psAllocations = [];
