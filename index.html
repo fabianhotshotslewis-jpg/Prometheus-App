@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="9-Dec-zzz">
+<meta name="prom-build" content="9-Dec-zzzz">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -3356,7 +3356,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           const contractorClaimedPresAmt =
             Math.round((contractorClaimedCumAmt - contractorClaimedPrevAmt) * 100) / 100;
 
-          // Determine PM Certified % (enforcing strict BQ rules)
+          // Determine PM Signed Off % (enforcing strict BQ rules)
           let effectiveCertifiedPct = pmVerifiedPct;
           if (isShadow) {
             effectiveCertifiedPct = 0; // Shadow allowances are certified via Approved Variation / PS Schedule
@@ -3690,7 +3690,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           `------------------------------------------------------------`,
           `1. Measured BQ Works Certified to Date: ${formatJMD(ipc.totalPmCertifiedCum)}`,
           `2. Approved Variations & PS Orders: ${formatJMD(ipc.certifiedVariationsCum)}`,
-          `3. Materials on Site Certified: ${formatJMD(ipc.certifiedMosCum)}`,
+          `3. Materials on Site Signed Off: ${formatJMD(ipc.certifiedMosCum)}`,
           `GROSS CERTIFIED VALUATION TO DATE: ${formatJMD(ipc.grossCertifiedToDate)}`,
           `Less Retention (${project.retentionPct}%): -${formatJMD(ipc.retentionHeldToDate)}`,
           `Less Cumulative Mobilization Repayment: -${formatJMD(ipc.cumulativeMobRecovered)} (Unrecovered Bal: ${formatJMD(ipc.unrecoveredMobilizationBalance)})`,
@@ -4140,8 +4140,8 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
              <strong>Portfolio Original Sum:</strong> ${formatJMD(portfolio.totalOriginalContractSum)} |
              <strong>Portfolio Adjusted Sum:</strong> ${formatJMD(portfolio.totalAdjustedContractSum)}<br/>
              <strong>Portfolio True Physical Progress:</strong> ${portfolio.portfolioPhysicalPct.toFixed(2)}% |
-             <strong>Certified Financial Progress:</strong> ${portfolio.portfolioFinancialPct.toFixed(2)}%<br/>
-             <strong>Total Unpaid Certified Exposure:</strong> ${formatJMD(portfolio.totalUnpaidCertifiedExposure)} (${portfolio.overdueCertificatesCount} Overdue Certificate(s))
+             <strong>Financial Progress:</strong> ${portfolio.portfolioFinancialPct.toFixed(2)}%<br/>
+             <strong>Total Recorded but Unpaid:</strong> ${formatJMD(portfolio.totalUnpaidCertifiedExposure)} (${portfolio.overdueCertificatesCount} Overdue Certificate(s))
            </div>
            <table>
              <thead>
@@ -4320,7 +4320,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             <thead><tr><th>Metric</th><th class="num">Value</th></tr></thead>
             <tbody>
               <tr><td>True Physical Progress</td><td class="num">${h.physicalPct.toFixed(2)}%</td></tr>
-              <tr><td>Certified Financial Progress</td><td class="num">${h.financialPct.toFixed(2)}%</td></tr>
+              <tr><td>Financial Progress</td><td class="num">${h.financialPct.toFixed(2)}%</td></tr>
               <tr><td>Time Elapsed vs. Programme</td><td class="num">${h.timePct.toFixed(2)}%</td></tr>
               <tr><td>Total Contract Value (Locked to BQ General Summary)</td><td class="num">${formatJMD(c.originalContractSum)}</td></tr>
               <tr><td>Adjusted Contract Sum</td><td class="num">${formatJMD(h.adjustedSum)}</td></tr>
@@ -4429,13 +4429,13 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
                   <tr><td>Original Contract Sum</td><td class="num">${formatJMD(r.originalContractSum)}</td></tr>
                   <tr><td>Adjusted Contract Sum</td><td class="num">${formatJMD(r.adjustedContractSum)}</td></tr>
                   <tr><td>True Physical Progress</td><td class="num">${r.truePhysicalPct.toFixed(2)}%</td></tr>
-                  <tr><td>Certified Financial Progress</td><td class="num">${r.certifiedFinancialPct.toFixed(2)}%</td></tr>
+                  <tr><td>Financial Progress</td><td class="num">${r.certifiedFinancialPct.toFixed(2)}%</td></tr>
                   <tr><td>Remaining Contingency</td><td class="num">${formatJMD(r.remainingContingency)} (${escapeHTML(r.contingencyAlertLevel)})</td></tr>
                   <tr><td>Unrecovered Mobilization</td><td class="num">${formatJMD(r.unrecoveredMob)}</td></tr>
                   <tr><td>Retention Held</td><td class="num">${formatJMD(r.retentionHeld)}</td></tr>
                   <tr><td>Open Site Instructions / NCRs</td><td class="num">${r.openSisCount} / ${r.openNcrsCount}</td></tr>
                   <tr><td>Revised Completion Date</td><td class="num">${escapeHTML(r.revisedCompletionDate)} (+${r.approvedEotDays}d EOT)</td></tr>
-                  <tr><td>Unpaid Certified Exposure</td><td class="num">${formatJMD(r.unpaidExposure)}</td></tr>
+                  <tr><td>Recorded but Unpaid</td><td class="num">${formatJMD(r.unpaidExposure)}</td></tr>
                 </tbody>
               </table>
               ${needsAttentionReportTableHtml(topItems)}
@@ -4458,12 +4458,12 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               <tr><td>Portfolio Original Contract Sum</td><td class="num">${formatJMD(portfolio.totalOriginalContractSum)}</td></tr>
               <tr><td>Portfolio Adjusted Contract Sum</td><td class="num">${formatJMD(portfolio.totalAdjustedContractSum)}</td></tr>
               <tr><td>Portfolio True Physical Progress</td><td class="num">${portfolio.portfolioPhysicalPct.toFixed(2)}%</td></tr>
-              <tr><td>Portfolio Certified Financial Progress</td><td class="num">${portfolio.portfolioFinancialPct.toFixed(2)}%</td></tr>
+              <tr><td>Portfolio Financial Progress</td><td class="num">${portfolio.portfolioFinancialPct.toFixed(2)}%</td></tr>
               <tr><td>Portfolio Remaining Contingency</td><td class="num">${formatJMD(portfolio.totalRemainingContingency)}</td></tr>
               <tr><td>Portfolio Unrecovered Mobilization</td><td class="num">${formatJMD(portfolio.totalUnrecoveredMob)}</td></tr>
               <tr><td>Portfolio Retention Held</td><td class="num">${formatJMD(portfolio.totalRetentionHeld)}</td></tr>
               <tr><td>Open SIs &amp; NCRs Portfolio-Wide</td><td class="num">${portfolio.totalOpenSisAndNcrs}</td></tr>
-              <tr><td>Total Unpaid Certified Exposure</td><td class="num">${formatJMD(portfolio.totalUnpaidCertifiedExposure)} (${portfolio.overdueCertificatesCount} overdue)</td></tr>
+              <tr><td>Total Recorded but Unpaid</td><td class="num">${formatJMD(portfolio.totalUnpaidCertifiedExposure)} (${portfolio.overdueCertificatesCount} overdue)</td></tr>
             </tbody>
           </table>
 
@@ -4650,7 +4650,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             <p>Dear Sirs,</p>
             <p>Following our forensic audit of Contractor Valuation Submission <strong>${escapeHTML(project.activeClaim.claimNumber)}</strong> against the locked Contract Bill of Quantities and site measurements, your claimed cumulative total of <strong>${formatJMD(ipc.totalContractorClaimedCum)}</strong> has been adjusted to <strong>${formatJMD(ipc.totalPmCertifiedCum)}</strong> for measured works. Specific line-item adjustments are detailed below:</p>
             <table>
-              <thead><tr><th>BQ Item</th><th>Literal Description</th><th>Claimed</th><th>PM Certified</th><th>Adjustment</th><th>Audit Reason</th></tr></thead>
+              <thead><tr><th>BQ Item</th><th>Literal Description</th><th>Claimed</th><th>PM Signed Off</th><th>Adjustment</th><th>Audit Reason</th></tr></thead>
               <tbody>${adjRows || '<tr><td colspan="6">No valuation over-claims recorded.</td></tr>'}</tbody>
             </table>
           `;
@@ -6936,7 +6936,7 @@ CLAIM DATA (JSON): ${JSON.stringify({ project: ctx.project, claim: ctx.currentCl
           return [
             `MODULE 2 CLAIM AUDIT & IPC BRIEF — "${project.name}" (${claim.claimNumber}):`,
             `• Ingestion Mode: ${claim.ingestionMode} (${claim.sourceFileName}) | Status: ${claim.status}`,
-            `• Contractor Claimed Cumulative: ${formatJMD(ipc.totalContractorClaimedCum)} vs. PM Certified BQ Works: ${formatJMD(ipc.totalPmCertifiedCum)}`,
+            `• Contractor Claimed Cumulative: ${formatJMD(ipc.totalContractorClaimedCum)} vs. PM Signed Off BQ Works: ${formatJMD(ipc.totalPmCertifiedCum)}`,
             `• Forensic Red Flags Detected: ${ipc.redFlags.length} (${ipc.adjustmentNotes.length} Item Valuation Adjustment Notes)`,
             `• Gross Certified to Date (incl. VOs & MOS): ${formatJMD(ipc.grossCertifiedToDate)}`,
             `• Mobilization Advance Disbursed: ${formatJMD(ipc.totalMobilizationDisbursed)} | Cumulative Repaid: ${formatJMD(ipc.cumulativeMobRecovered)} | Unrecovered Balance: ${formatJMD(ipc.unrecoveredMobilizationBalance)}`,
@@ -7502,7 +7502,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         if (highAudit > 0)
           add('ATTENTION', `${highAudit} high-severity finding(s) in the BQ forensic pre-audit`, 'pre_audit');
         if (financialPct - physicalPct > 10)
-          add('ATTENTION', `Certified value (${financialPct.toFixed(0)}%) is ahead of physical progress (${physicalPct.toFixed(0)}%)`, 'module2_claims:ipc_workbook');
+          add('ATTENTION', `Recorded value (${financialPct.toFixed(0)}%) is ahead of physical progress (${physicalPct.toFixed(0)}%)`, 'module2_claims:ipc_workbook');
         const m6Sum = computeModule6Summary(project);
         if (m6Sum.flaggedCount > 0)
           add('ATTENTION', `${m6Sum.flaggedCount} drawing(s) flagged by the Engineer/QS — waiting for your decision`, 'module6_qs_eng:pm_referrals');
@@ -7802,7 +7802,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           }
           if (ce != null && cl == null && r.status !== 'Paid') f('info', `Claim ${n}: certified but the claimed value is blank.`);
         });
-        if (o.value && o.totCert > o.value + 0.5) f('bad', `Certified to date ${ptM(o.totCert)} is more than the contract value ${ptM(o.value)}.`);
+        if (o.value && o.totCert > o.value + 0.5) f('bad', `Recorded to date ${ptM(o.totCert)} is more than the contract value ${ptM(o.value)}.`);
         if (o.balance != null && o.projTotal > o.balance + 0.5) f('warn', `Projected payments ${ptM(o.projTotal)} are more than the balance left ${ptM(o.balance)}.`);
         if (o.value != null && o.totClaimed > 0 && o.totCert === 0 && !o.claims.some((r) => ['Received', 'Reviewing', 'Sent for payment'].includes(r.status || 'Received'))) f('info', 'Claims are in but nothing is certified yet.');
         o.flags.forEach((x) => { x.who = name; });
@@ -7842,7 +7842,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         for (let t = 0; t <= 4; t++) { const v = mx * t / 4; const y = Y(v); g += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y}" y2="${y}" stroke="#334155" stroke-width="0.5" stroke-dasharray="${t ? '3 3' : '0'}"/><text x="${pad.l - 6}" y="${y + 3}" text-anchor="end" font-size="10" fill="#94a3b8">${ptM(v)}</text>`; }
         if (contract) g += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${Y(contract)}" y2="${Y(contract)}" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${W - pad.r}" y="${Y(contract) - 4}" text-anchor="end" font-size="10" fill="#f59e0b">Contract value ${ptM(contract)}</text>`;
         g += `<polyline fill="none" stroke="#10b981" stroke-width="2" points="${pts.map((v, i) => X(i) + ',' + Y(v)).join(' ')}"/>`;
-        pts.forEach((v, i) => { g += `<circle cx="${X(i)}" cy="${Y(v)}" r="3.5" fill="#10b981" stroke="#0f172a" stroke-width="2"><title>${i ? ptMonLabel(months[i - 1]) : 'Certified to date'} · ${ptM(v)}</title></circle>`; });
+        pts.forEach((v, i) => { g += `<circle cx="${X(i)}" cy="${Y(v)}" r="3.5" fill="#10b981" stroke="#0f172a" stroke-width="2"><title>${i ? ptMonLabel(months[i - 1]) : 'Recorded to date'} · ${ptM(v)}</title></circle>`; });
         g += `<text x="${X(0)}" y="${H - 10}" text-anchor="middle" font-size="10" fill="#94a3b8">To date</text>`;
         months.forEach((m, i) => { g += `<text x="${X(i + 1)}" y="${H - 10}" text-anchor="middle" font-size="10" fill="#94a3b8">${ptMonLabel(m)}</text>`; });
         return `<svg viewBox="0 0 ${W} ${H}" class="w-full" role="img" aria-label="Cumulative certified and projected payments against contract value">${g}</svg>`;
@@ -7875,7 +7875,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               <td class="px-1"><button type="button" data-pt-act="delclaim|${key}|${i}" class="text-rose-300 text-xs cursor-pointer" aria-label="Delete claim ${i + 1}">✕</button></td></tr>`;
           }).join('');
           return `<tr><td colspan="12" class="bg-slate-950/60 px-4 py-3"><div class="text-[10px] font-black uppercase text-sky-300 mb-1">Claims — ${escapeHTML(c.school)}</div>
-            <table class="text-xs"><thead><tr class="text-[10px] uppercase text-slate-500"><th class="px-2 text-left">#</th><th class="text-left">Claim date</th><th class="text-right">Value claimed</th><th class="text-right">Certified payment</th><th class="text-right">Paid out</th><th class="text-right px-2">Not yet paid</th><th class="text-left px-1">Status</th><th></th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="9" class="px-2 py-2 text-slate-500">No claims yet.</td></tr>'}</tbody></table>
+            <table class="text-xs"><thead><tr class="text-[10px] uppercase text-slate-500"><th class="px-2 text-left">#</th><th class="text-left">Claim date</th><th class="text-right">Value claimed</th><th class="text-right">Payment recorded</th><th class="text-right">Paid out</th><th class="text-right px-2">Not yet paid</th><th class="text-left px-1">Status</th><th></th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="9" class="px-2 py-2 text-slate-500">No claims yet.</td></tr>'}</tbody></table>
             <div class="mt-2 flex flex-wrap gap-2"><button type="button" data-pt-act="addclaim|${key}" class="px-2 py-1 text-[11px] rounded border border-slate-600 text-slate-200 cursor-pointer">+ Add claim (any past date)</button>${c.kind === 'extra' ? `<button type="button" data-pt-act="delextra|${key}" class="px-2 py-1 text-[11px] rounded border border-rose-500/50 text-rose-300 cursor-pointer">Remove this contract</button>` : '<span class="text-[10px] text-slate-500 self-center">Rows marked "from PROMETHEUS" follow the certificates in the Claims & IPC module. Type over a value to keep your own figure.</span>'}</div>
             ${c.flags.length ? `<div class="mt-2 text-[11px] space-y-0.5">${c.flags.map((x) => `<div class="${x.sev === 'bad' ? 'text-rose-300' : x.sev === 'warn' ? 'text-amber-300' : 'text-sky-300'}">${x.sev === 'bad' ? '🔴' : x.sev === 'warn' ? '🟠' : '🔵'} ${escapeHTML(x.text)}</div>`).join('')}</div>` : ''}</td></tr>`;
         };
@@ -7891,7 +7891,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 ${c.kind === 'project' && (c.voV || c.auto.vo != null) ? `<div class="text-[9px] mt-0.5 ${ptNum(c.t.voValue) != null && Math.abs((ptNum(c.t.voValue) || 0) - (c.auto.vo || 0)) > 0.5 ? 'text-amber-300' : 'text-slate-500'}">${ptNum(c.t.voValue) != null ? 'typed/imported' + (Math.abs((ptNum(c.t.voValue) || 0) - (c.auto.vo || 0)) > 0.5 ? ' · approved VOs: ' + ptM(c.auto.vo || 0) : '') : c.auto.voN + ' approved VO' + (c.auto.voN === 1 ? '' : 's')}</div>` : ''}</td>
               <td class="px-2"><input type="date" data-pt="${key}|voDate" value="${ptIsoOk(c.voD) ? c.voD : ''}" class="${inp}"/></td>
               <td class="px-2 text-right font-mono-num">${ptM(c.totClaimed)}</td><td class="px-2 text-right font-mono-num font-bold text-emerald-300">${ptM(c.totCert)}</td>
-              <td class="px-2 text-right font-mono-num ${c.unpaid > 0.5 ? 'text-amber-300' : ''}" title="${c.unpaid > 0.5 ? ptM(c.unpaid) + ' certified but not yet paid' : 'Paid in full'}">${ptM(c.totPaid)}</td>
+              <td class="px-2 text-right font-mono-num ${c.unpaid > 0.5 ? 'text-amber-300' : ''}" title="${c.unpaid > 0.5 ? ptM(c.unpaid) + ' recorded but not yet paid' : 'Paid in full'}">${ptM(c.totPaid)}</td>
               <td class="px-2 text-right font-mono-num">${ptM(c.balance)}</td>
               <td class="px-2"><div class="flex items-center gap-1.5"><div class="w-14 h-1.5 rounded-full bg-slate-800 overflow-hidden"><div class="h-full bg-emerald-400" style="width:${Math.min(100, (c.pct || 0) * 100)}%"></div></div><span class="font-mono-num text-[11px]">${c.pct == null ? '—' : (c.pct * 100).toFixed(1) + '%'}</span> ${flagBadge(c)}</div></td></tr>${isOpen ? detail(c) : ''}`; }).join('')}`).join('');
         const projHead = months.map((m) => `<th class="px-1 text-right font-bold">${ptMonLabel(m)}</th>`).join('');
@@ -7915,7 +7915,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             ${kpi('Contracts issued', `${issued} of ${named}`, `${named ? (issued / named * 100).toFixed(0) : 0}% of the portfolio`, '#10b981')}
             ${kpi('Portfolio value', ptM(pValue), `${withVal.length} contract${withVal.length === 1 ? '' : 's'} with a value`, '#0ea5e9')}
             ${kpi('Claimed', ptM(pClaimed), 'all claims entered', '#8b5cf6')}
-            ${kpi('Certified payout', ptM(pCert), `${pValue ? (pPaidOnVal / pValue * 100).toFixed(1) : 0}% of portfolio value · ${ptM(pPaidAll)} actually paid out${pUnpaid > 0.5 ? ' · ' + ptM(pUnpaid) + ' certified but not yet paid' : ''}`, '#14b8a6')}
+            ${kpi('Paid out', ptM(pCert), `${pValue ? (pPaidOnVal / pValue * 100).toFixed(1) : 0}% of portfolio value · ${ptM(pPaidAll)} actually paid out${pUnpaid > 0.5 ? ' · ' + ptM(pUnpaid) + ' recorded but not yet paid' : ''}`, '#14b8a6')}
             ${kpi('Balance to pay out', ptM(pBal), hasProj ? `${ptM(pvTot)} projected over ${months.length} months` : 'no projection entered', '#f59e0b')}
             ${kpi('Needs attention', `${nBad} errors · ${nWarn} warnings`, `${flags.length - nBad - nWarn} notes`, nBad ? '#f43f5e' : nWarn ? '#f59e0b' : '#10b981')}
           </div>
@@ -8003,7 +8003,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         const light = (svg) => svg.replace(/#94a3b8/g, '#475569').replace(/#cbd5e1/g, '#0f172a').replace(/#334155/g, '#cbd5e1').replace(/#0f172a" stroke-width="2"/g, '#ffffff" stroke-width="2"');
         const flags = list.flatMap((c) => c.flags); const rk = { bad: 0, warn: 1, info: 2 }; flags.sort((a, b) => rk[a.sev] - rk[b.sev]);
         const gRows = groups.map((g) => `<tr style="background:#e2e8f0;font-weight:bold"><td colspan="2">${e(g.name)} (${g.items.length})</td><td></td><td class="num">${ptM(g.value)}</td><td></td><td class="num">${ptM(g.claimed)}</td><td class="num">${ptM(g.cert)}</td><td class="num">${ptM(g.paid)}</td><td class="num">${ptM(g.balance)}</td><td class="num">${pct(g.pct)}</td></tr>${g.items.map((c) => `<tr><td colspan="2">${e(c.school || '(no name)')}</td><td>${e(c.t.status || '—')}</td><td class="num">${ptM(c.value)}</td><td>${e(c.t.reviewed || '—')}</td><td class="num">${ptM(c.totClaimed)}</td><td class="num">${ptM(c.totCert)}</td><td class="num">${ptM(c.totPaid)}</td><td class="num">${ptM(c.balance)}</td><td class="num">${pct(c.pct)}</td></tr>`).join('')}`).join('');
-        const claimBlocks = list.filter((c) => c.claims.length).map((c) => `<h3 style="font-size:12px;margin:12px 0 2px 0">${e(c.school || '(no name)')} — ${e(c.contractor)}${c.voV ? ` · VO ${ptM(c.voV)}${c.voD ? ' (' + e(c.voD) + ')' : ''}` : ''}</h3><table><thead><tr><th>Claim</th><th>Date</th><th class="num">Value claimed</th><th class="num">Certified payment</th><th class="num">Paid out</th><th class="num">Not yet paid</th><th>Status</th></tr></thead><tbody>${c.claims.map((r, i) => `<tr><td>${i + 1}</td><td>${e(r.date || '—')}</td><td class="num">${ptM(ptNum(r.claimed))}</td><td class="num">${ptM(ptNum(r.certified))}</td><td class="num">${ptM(ptPaidOf(r))}</td><td class="num">${ptNum(r.certified) != null ? ptM(ptR(ptNum(r.certified) - ptPaidOf(r))) : ''}</td><td>${e(r.status || '—')}</td></tr>`).join('')}<tr style="font-weight:bold;background:#f1f5f9"><td colspan="2">Total</td><td class="num">${ptM(c.totClaimed)}</td><td class="num">${ptM(c.totCert)}</td><td class="num">${ptM(c.totPaid)}</td><td class="num">${ptM(c.unpaid)}</td><td></td></tr></tbody></table>`).join('');
+        const claimBlocks = list.filter((c) => c.claims.length).map((c) => `<h3 style="font-size:12px;margin:12px 0 2px 0">${e(c.school || '(no name)')} — ${e(c.contractor)}${c.voV ? ` · VO ${ptM(c.voV)}${c.voD ? ' (' + e(c.voD) + ')' : ''}` : ''}</h3><table><thead><tr><th>Claim</th><th>Date</th><th class="num">Value claimed</th><th class="num">Payment recorded</th><th class="num">Paid out</th><th class="num">Not yet paid</th><th>Status</th></tr></thead><tbody>${c.claims.map((r, i) => `<tr><td>${i + 1}</td><td>${e(r.date || '—')}</td><td class="num">${ptM(ptNum(r.claimed))}</td><td class="num">${ptM(ptNum(r.certified))}</td><td class="num">${ptM(ptPaidOf(r))}</td><td class="num">${ptNum(r.certified) != null ? ptM(ptR(ptNum(r.certified) - ptPaidOf(r))) : ''}</td><td>${e(r.status || '—')}</td></tr>`).join('')}<tr style="font-weight:bold;background:#f1f5f9"><td colspan="2">Total</td><td class="num">${ptM(c.totClaimed)}</td><td class="num">${ptM(c.totCert)}</td><td class="num">${ptM(c.totPaid)}</td><td class="num">${ptM(c.unpaid)}</td><td></td></tr></tbody></table>`).join('');
         const hasProj = list.some((c) => c.projTotal > 0);
         const pv = months.map((m) => list.reduce((a, c) => a + ptMonthVal(c, m), 0));
         const projTable = hasProj ? `<table style="font-size:9px"><thead><tr><th>Contract</th>${months.map((m) => `<th class="num">${ptMonLabel(m)}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>${groups.map((g) => g.items.filter((c) => c.projTotal > 0).map((c) => `<tr><td>${e(c.school)}</td>${months.map((m) => `<td class="num">${ptMonthVal(c, m) ? ptM(ptMonthVal(c, m)) : ''}</td>`).join('')}<td class="num">${ptM(c.projTotal)}</td></tr>`).join('')).join('')}<tr style="font-weight:bold;background:#e2e8f0"><td>PORTFOLIO</td>${pv.map((v) => `<td class="num">${v ? ptM(v) : ''}</td>`).join('')}<td class="num">${ptM(ptR(pv.reduce((a, b) => a + b, 0)))}</td></tr></tbody></table>` : '<p>No projection entered.</p>';
@@ -8138,9 +8138,9 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
 
             <div class="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
               ${kpi('Total contract value', formatJMD(port.totalAdjustedContractSum), `${projects.length} project${projects.length === 1 ? '' : 's'}`, '#10b981')}
-              ${kpi('Certified to date', formatJMD(totalCertified), `${port.portfolioFinancialPct.toFixed(1)}% of contract value`, '#8b5cf6')}
+              ${kpi('Recorded to date', formatJMD(totalCertified), `${port.portfolioFinancialPct.toFixed(1)}% of contract value`, '#8b5cf6')}
               ${kpi('Physical progress', `${port.portfolioPhysicalPct.toFixed(1)}%`, 'weighted across projects', '#0ea5e9')}
-              ${kpi('Certified, not yet paid', formatJMD(port.totalUnpaidCertifiedExposure), `${port.overdueCertificatesCount} past the ${state.m5AgingThresholdDays}-day limit`, port.overdueCertificatesCount > 0 ? '#f43f5e' : '#f59e0b')}
+              ${kpi('Recorded, not yet paid', formatJMD(port.totalUnpaidCertifiedExposure), `${port.overdueCertificatesCount} past the ${state.m5AgingThresholdDays}-day limit`, port.overdueCertificatesCount > 0 ? '#f43f5e' : '#f59e0b')}
               ${kpi('Open SIs & NCRs', port.totalOpenSisAndNcrs, `Contingency left ${formatJMD(port.totalRemainingContingency)}`, '#f59e0b')}
               ${kpi('Programme', schedRows.length ? `${schBehind} behind · ${schSlip} slipping · ${schOk} ok` : 'No schedules loaded', schedRows.length ? `${schedRows.length} of ${projects.length} scheduled · planned ${schPlan.toFixed(0)}% vs verified ${schAct.toFixed(0)}%` : 'Load a contractor schedule in each project', schBehind ? '#f43f5e' : schSlip ? '#fbbf24' : '#34d399')}
             </div>
@@ -8224,12 +8224,12 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                     </div>
                     <div class="grid grid-cols-3 gap-3">
                       ${bar('Physical', h.physicalPct, '#10b981')}
-                      ${bar('Certified', h.financialPct, '#8b5cf6')}
+                      ${bar('Recorded', h.financialPct, '#8b5cf6')}
                       ${h.datesSet ? bar('Time used', h.timePct, '#0ea5e9') : `<div><div class="text-[10px] font-bold uppercase text-slate-400">Time used</div><div class="mt-1 text-[11px] text-amber-300 font-bold">Set start date &amp; days below</div></div>`}
                     </div>
                     <div class="grid grid-cols-2 gap-y-0.5" style="column-gap:1.75rem">
                       ${kv('Contract value', formatJMD(h.adjustedSum))}
-                      ${kv('Certified to date', formatJMD(h.m2.grossCertifiedToDate))}
+                      ${kv('Recorded to date', formatJMD(h.m2.grossCertifiedToDate))}
                       ${kv('Current claim', `${escapeHTML(h.claim.claimNumber || '—')} ${h.claimLocked ? '(certified)' : '(draft)'}`)}
                       ${kv('Net payable', formatJMD(h.m2.netPayableToContractor))}
                       ${kv('Contingency used', `${contUsed.toFixed(0)}%`, contUsed >= 75 ? 'text-rose-300' : 'text-white')}
@@ -8340,7 +8340,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
 
             <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
               ${meter('Physical progress', h.physicalPct, '#10b981', `PM-verified work vs the ${formatJMD(c.physicalPoolTotal)} physical pool`)}
-              ${meter('Certified financial progress', h.financialPct, '#8b5cf6', `${formatJMD(m2.grossCertifiedToDate)} of ${formatJMD(h.adjustedSum)} certified to date`)}
+              ${meter('Financial progress', h.financialPct, '#8b5cf6', `${formatJMD(m2.grossCertifiedToDate)} of ${formatJMD(h.adjustedSum)} recorded to date`)}
               ${h.datesSet ? meter('Time used', h.timePct, '#0ea5e9', `Day ${h.elapsedDays} of ${h.totalDays} • revised completion ${escapeHTML(m4.revisedCompletionDate)}`) : `<div class="prom-card p-3.5 flex flex-col gap-2"><div class="text-xs font-black uppercase text-slate-300">Time used</div><div class="text-[11px] text-slate-400">Enter the contract start date and duration to see how much of the time has gone.</div><div class="grid grid-cols-2 gap-2"><label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-400">Contract start<input type="date" id="timeStartIn" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[12px] text-white normal-case font-normal" /></label><label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-400">Duration (days)<input type="number" min="1" id="timeDaysIn" placeholder="e.g. 240" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[12px] text-white normal-case font-normal" /></label></div><button type="button" id="timeSaveBtn" class="self-start px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase cursor-pointer">Save dates</button></div>`}
             </div>
 
@@ -8371,20 +8371,20 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               ${tile('Contractor claim & IPC', '🧾', '#8b5cf6', 'module2_claims:forensic_audit',
                 row('Certificate', escapeHTML(h.claim.claimNumber || '—')) +
                 row('Contractor claimed (cum.)', formatJMD(m2.totalContractorClaimedCum)) +
-                row('PM certified (cum.)', formatJMD(m2.totalPmCertifiedCum)) +
+                row('Signed off (cum.)', formatJMD(m2.totalPmCertifiedCum)) +
                 row('Over-claim disallowed', formatJMD(Math.max(0, overClaim)), overClaim > 0 ? 'text-rose-300' : 'text-emerald-300') +
                 row('Red flags', m2.redFlags.length, m2.redFlags.length ? 'text-rose-300' : 'text-emerald-300') +
                 row('Net payable this certificate', formatJMD(m2.netPayableToContractor), 'text-emerald-300'),
-                chip(h.claimLocked ? '🔒 Certified' : '✎ Draft', h.claimLocked ? ok : warn))}
+                chip(h.claimLocked ? '🔒 Locked' : '✎ Draft', h.claimLocked ? ok : warn))}
 
               ${tile('Payments & recovery', '💰', '#8b5cf6', 'module2_claims:mobilization_tracker',
-                row('Gross certified to date', formatJMD(m2.grossCertifiedToDate)) +
+                row('Gross recorded to date', formatJMD(m2.grossCertifiedToDate)) +
                 row('Retention held', formatJMD(m2.retentionHeldToDate)) +
                 row('Mobilization recovered', `${mobRecoveredPct.toFixed(0)}%`) +
                 row('Unrecovered mobilization', formatJMD(m2.unrecoveredMobilizationBalance), m2.unrecoveredMobilizationBalance > 0 ? 'text-amber-300' : 'text-emerald-300') +
                 row('Paid out to date', formatJMD((m5.allCertificates || []).reduce((a, c) => a + (Number(c.paidSoFar) || 0), 0)), 'text-emerald-300') +
-                row('Certified but unpaid', formatJMD(m5.totalUnpaidCertifiedExposure), m5.totalUnpaidCertifiedExposure > 0 ? 'text-amber-300' : 'text-emerald-300') +
-                row('Contract balance left to certify', formatJMD(Math.max(0, (Number(h.adjustedSum) || 0) - (Number(m2.grossCertifiedToDate) || 0)))) +
+                row('Recorded but unpaid', formatJMD(m5.totalUnpaidCertifiedExposure), m5.totalUnpaidCertifiedExposure > 0 ? 'text-amber-300' : 'text-emerald-300') +
+                row('Contract balance remaining', formatJMD(Math.max(0, (Number(h.adjustedSum) || 0) - (Number(m2.grossCertifiedToDate) || 0)))) +
                 row('Certificates issued', (project.certifiedCertificates || []).length),
                 m5.overdueCertificatesCount > 0 ? chip(`${m5.overdueCertificatesCount} overdue`, bad) : '')}
 
@@ -8410,7 +8410,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 row('Snags cleared', m4.clearedSnagsCount) +
                 row('50% retention release', m2.pcRetentionReleaseBlocked ? 'Blocked' : formatJMD(m2.retentionReleasedAtPC), m2.pcRetentionReleaseBlocked ? 'text-amber-300' : 'text-emerald-300') +
                 row('Retention held', formatJMD(m2.retentionHeldToDate)),
-                chip(project.practicalCompletionLocked ? '🔒 Certified' : m4.pcGateReady ? '✅ Ready' : '⛔ Blocked', project.practicalCompletionLocked || m4.pcGateReady ? ok : bad))}
+                chip(project.practicalCompletionLocked ? '🔒 Locked' : m4.pcGateReady ? '✅ Ready' : '⛔ Blocked', project.practicalCompletionLocked || m4.pcGateReady ? ok : bad))}
             </div>
           </div>
         `;
@@ -13239,7 +13239,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
           return `<div class="prom-subcard p-3 border-l-4 ${c.manual ? 'border-l-violet-400' : 'border-l-emerald-400'} flex flex-col gap-2">
             <div class="flex flex-wrap items-center justify-between gap-2"><span class="font-mono-num text-xs font-black text-cyan-300">${escapeHTML(c.ipcNumber)} · ${escapeHTML(String(c.valuationDate || '').slice(0, 10))}${c.manual ? ' <span class="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200 text-[10px]">BACK-DATED ENTRY</span>' : ''}</span><span class="flex items-center gap-2"><span class="text-[11px] font-black ${stage === 'PAID' ? 'text-emerald-300' : stage === 'PART PAID' ? 'text-amber-300' : 'text-slate-300'}">${stage}</span><button type="button" data-m2hist-del="${escapeHTML(c.id)}" class="text-rose-300 text-xs font-black cursor-pointer" title="Delete this claim from the history" aria-label="Delete claim">🗑 Delete</button></span></div>
             <div class="grid grid-cols-2 md:grid-cols-5 gap-2">
-              ${fig('Claimed this IPC', c.claimedPeriod != null ? formatJMD(c.claimedPeriod) : '—')}${fig('Gross certified to date', formatJMD(c.grossCertified))}${fig('Certified this IPC', formatJMD(c.grossThisPeriod), 'text-emerald-300')}${fig('Net payable', formatJMD(c.netPayableTotal))}${fig('Paid so far', formatJMD(paid), 'text-emerald-300')}
+              ${fig('Claimed this IPC', c.claimedPeriod != null ? formatJMD(c.claimedPeriod) : '—')}${fig('Gross recorded to date', formatJMD(c.grossCertified))}${fig('Recorded this IPC', formatJMD(c.grossThisPeriod), 'text-emerald-300')}${fig('Net payable', formatJMD(c.netPayableTotal))}${fig('Paid so far', formatJMD(paid), 'text-emerald-300')}
             </div>
             <div class="text-[10px] text-slate-400">${c.sourceFileName ? 'Source: ' + escapeHTML(c.sourceFileName) + ' · ' : ''}${c.approvedAt ? 'Approved ' + escapeHTML(String(c.approvedAt).slice(0, 10)) + ' · ' : ''}${c.archivedAt ? 'Recorded ' + escapeHTML(String(c.archivedAt).slice(0, 10)) : ''}${c.redFlagCount ? ' · ' + c.redFlagCount + ' red flag(s) at approval' : ''}${c.approvedReason ? ' · "' + escapeHTML(c.approvedReason) + '"' : ''}</div>
             ${snap.length ? `<details class="text-[11px] text-slate-300"><summary class="cursor-pointer text-cyan-300 font-bold">Lines in this claim (${snap.length})</summary><div class="overflow-x-auto mt-1"><table class="w-full text-left text-[11px]"><thead><tr class="text-slate-400"><th class="pr-2">Item</th><th class="pr-2">Description</th><th class="pr-2 text-right">Claimed %</th><th class="pr-2 text-right">Certified %</th><th class="pr-2 text-right">Claimed</th><th class="text-right">Certified</th></tr></thead><tbody>${snap.map((l) => `<tr><td class="pr-2 font-mono-num">${escapeHTML(l.itemCode)}</td><td class="pr-2">${escapeHTML(String(l.description || '').slice(0, 70))}</td><td class="pr-2 text-right font-mono-num">${(Number(l.claimedPct) || 0).toFixed(1)}</td><td class="pr-2 text-right font-mono-num">${(Number(l.certifiedPct) || 0).toFixed(1)}</td><td class="pr-2 text-right font-mono-num">${formatJMD(l.claimedAmt)}</td><td class="text-right font-mono-num">${formatJMD(l.certifiedAmt)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
@@ -13256,7 +13256,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
               <label class="text-[10px] font-bold uppercase text-slate-400">IPC number<input name="num" type="number" min="1" required value="${m2NextIpcNumber(project)}" class="${inp}"/></label>
               <label class="text-[10px] font-bold uppercase text-slate-400">Valuation date<input name="date" type="date" required value="${today}" class="${inp}"/></label>
               <label class="text-[10px] font-bold uppercase text-slate-400">Claimed this IPC (J$)<input name="claimed" type="number" step="0.01" min="0" class="${inp}"/></label>
-              <label class="text-[10px] font-bold uppercase text-slate-400">Gross certified to date (J$) <span class="normal-case text-slate-500">(leave blank if you only know the payment)</span><input name="gross" type="number" step="0.01" min="0" class="${inp}"/></label>
+              <label class="text-[10px] font-bold uppercase text-slate-400">Gross recorded to date (J$) <span class="normal-case text-slate-500">(leave blank if you only know the payment)</span><input name="gross" type="number" step="0.01" min="0" class="${inp}"/></label>
               <label class="text-[10px] font-bold uppercase text-slate-400">Net paid / payable this IPC (J$)<input name="net" type="number" step="0.01" min="0" class="${inp}"/></label>
               <label class="text-[10px] font-bold uppercase text-slate-400">Date paid<input name="paidDate" type="date" class="${inp}"/></label>
               <label class="text-[10px] font-bold uppercase text-slate-400">Voucher / reference<input name="voucher" type="text" class="${inp}"/></label>
@@ -13424,7 +13424,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                               </span>
                             </div>
                             <div class="font-mono-num text-[11px] text-slate-400">
-                              Contractor Claimed: ${formatJMD(adj.claimedCumAmt)} → PM Certified: <strong class="text-white">${formatJMD(adj.certifiedCumAmt)}</strong>
+                              Contractor Claimed: ${formatJMD(adj.claimedCumAmt)} → Signed Off: <strong class="text-white">${formatJMD(adj.certifiedCumAmt)}</strong>
                             </div>
                             <div class="text-xs text-slate-300">${escapeHTML(adj.note)}</div>
                           </div>
@@ -13572,10 +13572,10 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                     <tr class="bg-slate-950 border-b border-slate-800 text-[10px] font-bold uppercase text-slate-400">
                       <th class="py-2 px-3">BQ Major Heading</th>
                       <th class="py-2 px-3 text-right">Contract Sum</th>
-                      <th class="py-2 px-3 text-right">Previous Certified</th>
+                      <th class="py-2 px-3 text-right">Previous Signed Off</th>
                       <th class="py-2 px-3 text-right">This Period</th>
-                      <th class="py-2 px-3 text-right">Cumulative Certified</th>
-                      <th class="py-2 px-3 text-right">% Certified</th>
+                      <th class="py-2 px-3 text-right">Cumulative Recorded</th>
+                      <th class="py-2 px-3 text-right">% Signed Off</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-slate-800/70 font-mono-num">
@@ -13624,8 +13624,8 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                       <th class="py-2 px-3">Preliminaries Item Description</th>
                       <th class="py-2 px-3 text-right">Contract Sum</th>
                       <th class="py-2 px-3 text-right">Claimed %</th>
-                      <th class="py-2 px-3 text-right">PM Certified %</th>
-                      <th class="py-2 px-3 text-right">Cumulative Certified</th>
+                      <th class="py-2 px-3 text-right">PM Signed Off %</th>
+                      <th class="py-2 px-3 text-right">Cumulative Recorded</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-slate-800/70 font-mono-num">
@@ -13700,7 +13700,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                         <th class="py-2 px-3">Ref</th>
                         <th class="py-2 px-3">Funding Source</th>
                         <th class="py-2 px-3">Title / Scope</th>
-                        <th class="py-2 px-3 text-right">Certified Amount (JMD)</th>
+                        <th class="py-2 px-3 text-right">Signed Off Amount (JMD)</th>
                       </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-800/70 font-mono-num">
@@ -13758,7 +13758,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                         <th class="py-2 px-3 text-right">Invoice Rate</th>
                         <th class="py-2 px-3 text-right">Verified %</th>
                         <th class="py-2 px-3 text-right">Incorporated %</th>
-                        <th class="py-2 px-3 text-right">Certified MOS Value</th>
+                        <th class="py-2 px-3 text-right">Signed Off MOS Value</th>
                       </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-800/70 font-mono-num">
@@ -13819,7 +13819,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                   </div>
                   <div class="flex justify-between"><span class="font-sans text-slate-300">Measured BQ Works Certified to Date</span><span class="text-white font-bold">${formatJMD(ipc.totalPmCertifiedCum)}</span></div>
                   <div class="flex justify-between"><span class="font-sans text-slate-300">Approved Variations & PS Orders</span><span class="text-white font-bold">${formatJMD(ipc.certifiedVariationsCum)}</span></div>
-                  <div class="flex justify-between"><span class="font-sans text-slate-300">Materials on Site Certified</span><span class="text-white font-bold">${formatJMD(ipc.certifiedMosCum)}</span></div>
+                  <div class="flex justify-between"><span class="font-sans text-slate-300">Materials on Site Signed Off</span><span class="text-white font-bold">${formatJMD(ipc.certifiedMosCum)}</span></div>
                   <div class="flex justify-between border-t border-slate-800 pt-1.5 text-sm font-black text-cyan-300">
                     <span class="font-sans">GROSS CERTIFIED TO DATE</span><span>${formatJMD(ipc.grossCertifiedToDate)}</span>
                   </div>
@@ -13829,7 +13829,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                   <div class="flex justify-between text-rose-300"><span class="font-sans">Less: Locked NCR Back-Charges</span><span>-${formatJMD(ipc.ncrBackChargesToDate)}</span></div>
                   <div class="flex justify-between text-slate-300"><span class="font-sans">Less: Previous Certificates Paid</span><span>-${formatJMD(ipc.priorCertificatesNetPaid)}</span></div>
                   <div class="flex justify-between border-t border-slate-800 pt-1.5 font-black text-white">
-                    <span class="font-sans">Net Certified This Period (Excl. Tax)</span><span>${formatJMD(ipc.netAmountDueExclTax)}</span>
+                    <span class="font-sans">Net Recorded This Period (Excl. Tax)</span><span>${formatJMD(ipc.netAmountDueExclTax)}</span>
                   </div>
                   <div class="flex justify-between text-rose-300"><span class="font-sans">Less: Contractor's Levy (${project.levyEnabled ? '2%' : '0%'})</span><span>-${formatJMD(ipc.levyAmount)}</span></div>
                   <div class="flex justify-between text-slate-300"><span class="font-sans">Add: GCT (${project.gctRate}%)</span><span>+${formatJMD(ipc.gctAmount)}</span></div>
@@ -13982,7 +13982,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                       <th class="py-2 px-2 text-right">Claimed %</th>
                       <th class="py-2 px-2 text-right">PM Verified %</th>
                       <th class="py-2 px-2 text-right">Claimed (JMD)</th>
-                      <th class="py-2 px-2 text-right">PM Certified (JMD)</th>
+                      <th class="py-2 px-2 text-right">PM Signed Off (JMD)</th>
                       <th class="py-2 px-2 text-center">Audit Status</th>
                     </tr>
                   </thead>
@@ -14119,7 +14119,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
               </div>
 
               <div class="prom-card p-3.5 border-l-4 border-l-emerald-400">
-                <div class="text-[10px] font-bold uppercase text-emerald-300">PM Certified BQ Works</div>
+                <div class="text-[10px] font-bold uppercase text-emerald-300">PM Signed Off BQ Works</div>
                 <div class="text-base font-mono-num font-black text-white mt-1">${formatJMD(ipc.totalPmCertifiedCum)}</div>
                 <div class="text-[11px] text-slate-400 mt-0.5">This Period: ${formatJMD(ipc.totalPmCertifiedPres)}</div>
               </div>
@@ -14378,7 +14378,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                       <input type="number" step="any" id="m2MosRateInput" required class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono-num text-white" />
                     </div>
                     <div>
-                      <label class="block text-[10px] font-bold uppercase text-amber-300 mb-1">Certified % (e.g. 80%)</label>
+                      <label class="block text-[10px] font-bold uppercase text-amber-300 mb-1">Signed off % (e.g. 80%)</label>
                       <input type="number" min="0" max="100" id="m2MosPctInput" value="80" required class="w-full bg-slate-950 border border-amber-500/50 rounded-lg px-2.5 py-1.5 font-mono-num text-white" />
                     </div>
                   </div>
@@ -14444,7 +14444,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                       </span>
                     </div>`
                   : `<div class="p-3 rounded-xl bg-emerald-950/30 border border-emerald-500/40 text-xs text-emerald-200">
-                      ✅ Zero certificates exceed the ${state.m5AgingThresholdDays}-day overdue aging threshold. Total Unpaid Certified Exposure: <strong class="font-mono-num">${formatJMD(portfolio.totalUnpaidCertifiedExposure)}</strong>.
+                      ✅ Zero claims exceed the ${state.m5AgingThresholdDays}-day overdue aging threshold. Total Recorded but Unpaid: <strong class="font-mono-num">${formatJMD(portfolio.totalUnpaidCertifiedExposure)}</strong>.
                     </div>`
               }
 
@@ -14852,7 +14852,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
               </div>
 
               <div class="prom-card p-3.5 border-l-4 ${portfolio.overdueCertificatesCount > 0 ? 'border-l-rose-500' : 'border-l-emerald-400'}">
-                <div class="text-[10px] font-bold uppercase ${portfolio.overdueCertificatesCount > 0 ? 'text-rose-300' : 'text-emerald-300'}">Unpaid Certified Exposure</div>
+                <div class="text-[10px] font-bold uppercase ${portfolio.overdueCertificatesCount > 0 ? 'text-rose-300' : 'text-emerald-300'}">Recorded but Unpaid</div>
                 <div class="text-base font-mono-num font-black text-white mt-1">${formatJMD(portfolio.totalUnpaidCertifiedExposure)}</div>
                 <div class="text-[11px] text-slate-400 mt-0.5">${portfolio.overdueCertificatesCount} Overdue (&ge;${state.m5AgingThresholdDays}d)</div>
               </div>
@@ -17003,7 +17003,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '9-Dec-zzz';
+      const APP_BUILD = '9-Dec-zzzz';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -20363,7 +20363,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.getElementById('m2HistoryPdfBtn')?.addEventListener('click', () => {
           const project = getCurrentProject(); if (!project) return; ensureModule5ProjectData(project);
           const rows = project.certifiedCertificates.map((c) => `<tr><td>${escapeHTML(c.ipcNumber)}</td><td>${escapeHTML(String(c.valuationDate || '').slice(0, 10))}</td><td class="num">${c.claimedPeriod != null ? formatJMD(c.claimedPeriod) : '—'}</td><td class="num">${formatJMD(c.grossCertified)}</td><td class="num">${formatJMD(c.grossThisPeriod)}</td><td class="num">${formatJMD(c.netPayableTotal)}</td><td class="num">${formatJMD(m5PaidSoFar(c))}</td><td>${escapeHTML(c.sourceFileName || (c.manual ? 'back-dated entry' : ''))}</td></tr>`).join('');
-          const html = `<h2>${escapeHTML(project.name)} — ${escapeHTML(project.contractRef || '')}</h2><p>Contractor: ${escapeHTML(project.contractorName || '')}</p><table><thead><tr><th>IPC</th><th>Date</th><th class="num">Claimed</th><th class="num">Gross certified to date</th><th class="num">Certified this IPC</th><th class="num">Net payable</th><th class="num">Paid</th><th>Source</th></tr></thead><tbody>${rows}</tbody></table><style>table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #999;padding:4px 6px;text-align:left}.num{text-align:right}</style>`;
+          const html = `<h2>${escapeHTML(project.name)} — ${escapeHTML(project.contractRef || '')}</h2><p>Contractor: ${escapeHTML(project.contractorName || '')}</p><table><thead><tr><th>IPC</th><th>Date</th><th class="num">Claimed</th><th class="num">Gross recorded to date</th><th class="num">Recorded this IPC</th><th class="num">Net payable</th><th class="num">Paid</th><th>Source</th></tr></thead><tbody>${rows}</tbody></table><style>table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #999;padding:4px 6px;text-align:left}.num{text-align:right}</style>`;
           openPrintPdfWindow('Claim History', html, 'PROMETHEUS Claim History - ' + project.name);
         });
         document.getElementById('m2DismissWrongProjectBtn')?.addEventListener('click', () => { state.m2WrongProjectNote = ''; renderApp(); });
