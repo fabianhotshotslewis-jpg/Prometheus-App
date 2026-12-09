@@ -1419,6 +1419,8 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         activeProjectId: savedSnapshot?.activeProjectId || 'proj-hwt-hub',
         activeTab: 'home',
         module2SubTab: 'claim_ingestion',
+        attnCollapsedHome: (() => { try { return !!localStorage.getItem('prom_attnCollapsedHome'); } catch (e) { return false; } })(),
+        attnCollapsedPortfolio: (() => { try { return !!localStorage.getItem('prom_attnCollapsedPortfolio'); } catch (e) { return false; } })(),
         m2IpcSheetTab: 'cover_sheet',
         m2MobModal: false,
         m2FlagModal: null,
@@ -7178,7 +7180,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   <button type="submit" class="py-2.5 rounded-lg bg-cyan-500 text-slate-950 font-black uppercase cursor-pointer">Connect</button>
                 </form>
               </details>
-              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 8-Dec-zzj)</button>
+              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 8-Dec-zzk)</button>
               <div class="text-[11px] text-slate-400 border-t border-slate-800 pt-3 flex items-center justify-between">
                 <span>Jurisdiction: Jamaica GOJ / SMM2 (JMD)</span>
                 <span class="font-mono-num text-emerald-400">Phase 1 Sandbox</span>
@@ -8103,8 +8105,8 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             ${
               topItems.length
                 ? `<div class="prom-card p-4">
-                    <h3 class="text-xs font-black uppercase tracking-wider text-white mb-2">Needs attention across all projects</h3>
-                    <div class="flex flex-col gap-1.5">
+                    <button type="button" data-attn-toggle="portfolio" class="w-full flex items-center justify-between text-left cursor-pointer ${state.attnCollapsedPortfolio ? '' : 'mb-2'}" aria-expanded="${state.attnCollapsedPortfolio ? 'false' : 'true'}"><span class="text-xs font-black uppercase tracking-wider text-white">Needs attention across all projects <span class="text-slate-400 normal-case font-bold">(${topItems.length})</span></span><span class="text-slate-400 text-xs">${state.attnCollapsedPortfolio ? '▸ Show' : '▾ Hide'}</span></button>
+                    <div class="flex flex-col gap-1.5 ${state.attnCollapsedPortfolio ? 'hidden' : ''}">
                       ${topItems
                         .map(
                           (i) => `
@@ -8271,8 +8273,8 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             </div>
 
             <div class="prom-card p-4">
-              <h3 class="text-xs font-black uppercase tracking-wider text-white mb-2">Needs attention</h3>
-              ${h.items.length === 0
+              <button type="button" data-attn-toggle="home" class="w-full flex items-center justify-between text-left cursor-pointer ${state.attnCollapsedHome ? '' : 'mb-2'}" aria-expanded="${state.attnCollapsedHome ? 'false' : 'true'}"><span class="text-xs font-black uppercase tracking-wider text-white">Needs attention${h.items.length ? ` <span class="text-slate-400 normal-case font-bold">(${h.items.length})</span>` : ''}</span><span class="text-slate-400 text-xs">${state.attnCollapsedHome ? '▸ Show' : '▾ Hide'}</span></button>
+              ${state.attnCollapsedHome ? '' : h.items.length === 0
                 ? '<div class="text-xs text-slate-300">✅ Nothing flagged across claims, variations, field operations or the BQ audit.</div>'
                 : `<div class="flex flex-col gap-1.5">${h.items.map((i) => `
                     <button type="button" data-home-goto="${i.goto}" class="flex items-center gap-2.5 text-left text-xs rounded-lg border px-3 py-2 cursor-pointer ${LEVEL[i.level].cls}">
@@ -16783,7 +16785,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zzj';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zzk';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -17155,7 +17157,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             <select id="siteProjectSel" class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-bold text-white">${state.projects.map((p) => `<option value="${p.id}" ${p.id === project.id ? 'selected' : ''}>${escapeHTML(p.name)}</option>`).join('')}</select>
             <button type="button" id="siteExit" class="px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer whitespace-nowrap">Full app</button>
           </div>
-          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 8-Dec-zzj<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
+          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 8-Dec-zzk<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
           <nav class="fixed bottom-0 inset-x-0 z-40 bg-slate-950/95 backdrop-blur border-t border-slate-800 grid grid-cols-4">${nav.map(([id, ic, lb]) => `<button type="button" data-site-tab="${id}" class="py-3 flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer ${tab === id ? 'text-emerald-300 border-t-2 border-emerald-400' : 'text-slate-400 border-t-2 border-transparent'}"><span class="text-xl leading-none">${ic}</span>${lb}</button>`).join('')}</nav>
         </div>`;
       }
@@ -17372,6 +17374,11 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       }
 
       function bindEvents() {
+        document.querySelectorAll('[data-attn-toggle]').forEach((b) => b.addEventListener('click', () => {
+          const k = b.getAttribute('data-attn-toggle') === 'home' ? 'attnCollapsedHome' : 'attnCollapsedPortfolio';
+          state[k] = !state[k]; try { localStorage.setItem('prom_' + k, state[k] ? '1' : ''); } catch (e) { /* ignore */ }
+          renderApp();
+        }));
         document.getElementById('refreshAppBtn')?.addEventListener('click', async () => {
           try { if (navigator.serviceWorker) { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map((r) => r.unregister())); } if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.map((k) => caches.delete(k))); } } catch (e) { /* ignore */ }
           location.href = location.pathname + '?v=' + Date.now();
