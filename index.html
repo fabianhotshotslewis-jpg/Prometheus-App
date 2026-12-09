@@ -7545,14 +7545,14 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         return out;
       }
       function ptAuto(p) {
-        let bq = null; let vo = null; let voDate = '';
+        let bq = null; let vo = null; let voDate = ''; let voN = 0; let voList = '';
         try {
           bq = Number(p.computed && p.computed.originalContractSum) || null;
           const vos = (p.variationOrders || []).filter((v) => v.status === 'APPROVED_LOCKED');
-          vo = vos.length ? ptR(vos.reduce((a, v) => a + (Number(v.netAmount) || 0), 0)) : null;
+          vo = vos.length ? ptR(vos.reduce((a, v) => a + (Number(v.netAmount) || 0), 0)) : null; voN = vos.length; voList = vos.map((v) => (v.voNumber || v.id || 'VO') + ' ' + ptM(Number(v.netAmount) || 0)).join('; ');
           const ds = vos.map((v) => String(v.approvedAt || v.date || v.issueDate || '').slice(0, 10)).filter(Boolean).sort(); voDate = ds.length ? ds[ds.length - 1] : '';
         } catch (e) { /* ignore */ }
-        return { bq, vo, voDate, claims: ptAutoClaims(p) };
+        return { bq, vo, voDate, voN, voList, claims: ptAutoClaims(p) };
       }
       function ptSyncClaims(t, auto) {
         t.claims.forEach((r, i) => { if (r.ai == null && !r.locked) r.ai = i; });
@@ -7599,6 +7599,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         if (o.value == null || o.value <= 0) f('bad', 'Contract value is missing.');
         if (o.kind === 'project' && o.valueSrc === 'typed' && o.auto.bq && Math.abs(o.value - o.auto.bq) / o.auto.bq > 0.05) f('warn', `Contract value ${ptM(o.value)} (typed) differs from the BQ total ${ptM(o.auto.bq)}. Confirm which one is right.`);
         if (!o.t.status && (o.value != null || o.claims.length)) f('info', 'Contract status (Yes / No / Pending) is not set.');
+        if (o.kind === 'project' && ptNum(o.t.voValue) != null && Math.abs((ptNum(o.t.voValue) || 0) - (o.auto.vo || 0)) > 0.5) f('warn', `VO value ${ptM(ptNum(o.t.voValue))} was typed or imported into the tracker, but the approved variations in PROMETHEUS add up to ${ptM(o.auto.vo || 0)}${o.auto.voList ? ' (' + o.auto.voList + ')' : ''}. Clear the typed figure to follow PROMETHEUS, or approve/raise the variation.`);
         if (o.voV && !o.voD) f('warn', 'A variation value is entered without a VO date.');
         o.claims.forEach((r, i) => {
           const n = i + 1; const cl = ptNum(r.claimed); const ce = ptNum(r.certified);
@@ -7699,7 +7700,8 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               <td class="px-2">${stSel(c, c.t.status)}</td>
               <td class="px-2"><input data-pt="${key}|value" value="${ptIn(ptNum(c.t.contractValue) != null ? ptNum(c.t.contractValue) : (c.auto.bq != null ? c.auto.bq : ''))}" inputmode="decimal" class="${inp} w-40 text-right font-mono-num ${c.value == null ? 'border-rose-400' : ''}" title="${c.valueSrc === 'BQ' ? 'Taken from the BQ in PROMETHEUS. Type to override.' : c.valueSrc === 'typed' ? 'Typed by you' : 'Missing'}"/>${c.valueSrc === 'BQ' ? '<div class="text-[9px] text-slate-500 text-right">from BQ</div>' : ''}</td>
               <td class="px-2"><select data-pt="${key}|reviewed" class="${inp}"><option value=""></option>${['Yes', 'No'].map((s) => `<option ${c.t.reviewed === s ? 'selected' : ''}>${s}</option>`).join('')}</select></td>
-              <td class="px-2"><input data-pt="${key}|voValue" value="${ptIn(c.voV)}" inputmode="decimal" class="${inp} w-32 text-right font-mono-num" placeholder="VO value"/></td>
+              <td class="px-2"><input data-pt="${key}|voValue" value="${ptIn(c.voV)}" inputmode="decimal" class="${inp} w-32 text-right font-mono-num" placeholder="VO value" title="${ptNum(c.t.voValue) != null ? 'Typed or imported into this tracker.' : 'Added up from approved variations: '}${escapeHTML(ptNum(c.t.voValue) == null ? (c.auto.voList || 'none') : 'PROMETHEUS approved variations: ' + (c.auto.voList || 'none'))}"/>
+                ${c.kind === 'project' && (c.voV || c.auto.vo != null) ? `<div class="text-[9px] mt-0.5 ${ptNum(c.t.voValue) != null && Math.abs((ptNum(c.t.voValue) || 0) - (c.auto.vo || 0)) > 0.5 ? 'text-amber-300' : 'text-slate-500'}">${ptNum(c.t.voValue) != null ? 'typed/imported' + (Math.abs((ptNum(c.t.voValue) || 0) - (c.auto.vo || 0)) > 0.5 ? ' · approved VOs: ' + ptM(c.auto.vo || 0) : '') : c.auto.voN + ' approved VO' + (c.auto.voN === 1 ? '' : 's')}</div>` : ''}</td>
               <td class="px-2"><input type="date" data-pt="${key}|voDate" value="${ptIsoOk(c.voD) ? c.voD : ''}" class="${inp}"/></td>
               <td class="px-2 text-right font-mono-num">${ptM(c.totClaimed)}</td><td class="px-2 text-right font-mono-num font-bold text-emerald-300">${ptM(c.totCert)}</td>
               <td class="px-2 text-right font-mono-num ${c.unpaid > 0.5 ? 'text-amber-300' : ''}" title="${c.unpaid > 0.5 ? ptM(c.unpaid) + ' certified but not yet paid' : 'Paid in full'}">${ptM(c.totPaid)}</td>
@@ -16471,7 +16473,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zk';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zl';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
