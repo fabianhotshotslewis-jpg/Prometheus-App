@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
+<meta name="prom-build" content="9-Dec-zzp">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7237,7 +7238,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   <button type="submit" class="py-2.5 rounded-lg bg-cyan-500 text-slate-950 font-black uppercase cursor-pointer">Connect</button>
                 </form>
               </details>
-              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 9-Dec-zzo)</button>
+              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 9-Dec-zzp)</button>
               <div class="text-[11px] text-slate-400 border-t border-slate-800 pt-3 flex items-center justify-between">
                 <span>Jurisdiction: Jamaica GOJ / SMM2 (JMD)</span>
                 <span class="font-mono-num text-emerald-400">Phase 1 Sandbox</span>
@@ -16953,6 +16954,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
+      const APP_BUILD = '9-Dec-zzp';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -16974,7 +16976,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 9-Dec-zzo';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build ' + APP_BUILD;
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
@@ -16984,8 +16986,10 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         btn.id = 'themeToggleBtn';
         const menu = document.createElement('div');
         menu.id = 'themeMenu';
-        menu.innerHTML = THEMES.map((t) => '<button type="button" data-theme="' + t.id + '"><i style="background:' + t.dot + '"></i>' + t.name + '</button>').join('');
+        menu.innerHTML = THEMES.map((t) => '<button type="button" data-theme="' + t.id + '"><i style="background:' + t.dot + '"></i>' + t.name + '</button>').join('') + '<button type="button" data-upd="1"><i style="background:#2563eb"></i>⟳ Check for updates</button>';
         menu.addEventListener('click', (e) => {
+          const u = e.target.closest('button[data-upd]');
+          if (u) { menu.classList.remove('open'); promCheckUpdate(true); return; }
           const b = e.target.closest('button[data-theme]');
           if (!b) return;
           applyTheme(b.dataset.theme);
@@ -16997,6 +17001,58 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.body.appendChild(btn);
         applyTheme(getSavedTheme());
       })();
+
+      // ===== UPDATES: tell the person when a newer version is online, one tap to apply, applied anyway when they leave =====
+      let __updPending = '', __updTimer = null, __updBusy = false;
+      function promUpdateUrl() {
+        return location.protocol === 'file:' ? 'https://fabianhotshotslewis-jpg.github.io/Prometheus-App/index.html' : (location.origin + location.pathname);
+      }
+      async function promRemoteBuild() {
+        const res = await fetch(promUpdateUrl() + '?chk=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok || !res.body) return '';
+        const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = '';
+        for (let i = 0; i < 40; i++) {
+          const r = await reader.read(); if (r.done) break;
+          buf += dec.decode(r.value, { stream: true });
+          const m = buf.match(/<meta name="prom-build" content="([^"]+)"/);
+          if (m) { try { reader.cancel(); } catch (e) { /* ignore */ } return m[1]; }
+          if (buf.length > 60000) break;
+        }
+        try { reader.cancel(); } catch (e) { /* ignore */ }
+        return '';
+      }
+      async function promApplyUpdate() {
+        if (window.promDesktop && window.promDesktop.updateNow) { try { await window.promDesktop.updateNow(); return; } catch (e) { /* fall through */ } }
+        if (location.protocol === 'file:') { notify('Close PROMETHEUS completely and open it again — the new version loads on opening. If you still see the old one, close and open once more.'); return; }
+        try { if (navigator.serviceWorker) { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map((r) => r.unregister())); } if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.map((k) => caches.delete(k))); } } catch (e) { /* ignore */ }
+        location.href = location.pathname + '?v=' + Date.now();
+      }
+      function promShowUpdateBanner(build) {
+        if (document.getElementById('promUpdateBanner')) return;
+        const b = document.createElement('div'); b.id = 'promUpdateBanner';
+        b.setAttribute('style', 'position:fixed;top:0;left:0;right:0;z-index:99999;background:#2563eb;color:#ffffff;display:flex;gap:10px;align-items:center;justify-content:center;padding:9px 14px;font:700 13px Inter,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.35);flex-wrap:wrap;');
+        b.innerHTML = '<span>⬆ A new version of PROMETHEUS is ready (' + build + ').</span><button type="button" id="promUpdNow" style="background:#ffffff;color:#1e3a8a;border:0;border-radius:999px;padding:6px 14px;font-weight:800;cursor:pointer">Update now</button><button type="button" id="promUpdLater" title="Close — the new version loads the next time you open the app" style="background:#1e40af;color:#ffffff;border:0;border-radius:999px;width:28px;height:28px;font-weight:800;cursor:pointer">✕</button>';
+        document.body.appendChild(b);
+        document.getElementById('promUpdNow').addEventListener('click', () => { b.querySelector('span').textContent = 'Updating…'; promApplyUpdate(); });
+        document.getElementById('promUpdLater').addEventListener('click', () => { b.remove(); });
+      }
+      async function promCheckUpdate(manual) {
+        if (__updBusy) return; __updBusy = true;
+        try {
+          const rb = await promRemoteBuild();
+          if (rb && rb !== APP_BUILD) { __updPending = rb; promShowUpdateBanner(rb); }
+          else if (manual) notify(rb ? '✅ You already have the latest version (' + APP_BUILD + ').' : '⚠️ Could not check for updates (no connection?).');
+        } catch (e) { if (manual) notify('⚠️ Could not check for updates (no connection?).'); }
+        __updBusy = false;
+      }
+      setTimeout(() => promCheckUpdate(false), 8000);
+      __updTimer = setInterval(() => promCheckUpdate(false), 10 * 60 * 1000);
+      window.addEventListener('focus', () => promCheckUpdate(false));
+      window.addEventListener('online', () => promCheckUpdate(false));
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) { if (__updPending && location.protocol !== 'file:') { promApplyUpdate(); } }
+        else promCheckUpdate(false);
+      });
       const __baseRenderApp = renderApp;
       renderApp = function () {
         __baseRenderApp();
@@ -17346,7 +17402,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             <select id="siteProjectSel" class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-bold text-white">${state.projects.map((p) => `<option value="${p.id}" ${p.id === project.id ? 'selected' : ''}>${escapeHTML(p.name)}</option>`).join('')}</select>
             <button type="button" id="siteExit" class="px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer whitespace-nowrap">Full app</button>
           </div>
-          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 9-Dec-zzo<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
+          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 9-Dec-zzp<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
           <nav class="fixed bottom-0 inset-x-0 z-40 bg-slate-950/95 backdrop-blur border-t border-slate-800 grid grid-cols-4">${nav.map(([id, ic, lb]) => `<button type="button" data-site-tab="${id}" class="py-3 flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer ${tab === id ? 'text-emerald-300 border-t-2 border-emerald-400' : 'text-slate-400 border-t-2 border-transparent'}"><span class="text-xl leading-none">${ic}</span>${lb}</button>`).join('')}</nav>
         </div>`;
       }

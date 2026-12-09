@@ -89,6 +89,11 @@ async function runUpdateCheck() {
     win.loadFile(current.file);
   }
 }
+ipcMain.handle('app:updateNow', async () => {
+  const res = await updater.checkForUpdate((u) => net.fetch(u), app.getPath('userData'), path.join(__dirname, 'app'), current.hash);
+  if (win && !win.isDestroyed()) { current = updater.pickPage(app.getPath('userData'), path.join(__dirname, 'app')); win.loadFile(current.file); }
+  return res;
+});
 app.whenReady().then(() => {
   createWindow();
   setTimeout(runUpdateCheck, 4000);
