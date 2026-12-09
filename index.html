@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="9-Dec-zzq">
+<meta name="prom-build" content="9-Dec-zzr">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7241,7 +7241,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   <button type="submit" class="py-2.5 rounded-lg bg-cyan-500 text-slate-950 font-black uppercase cursor-pointer">Connect</button>
                 </form>
               </details>
-              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 9-Dec-zzq)</button>
+              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 9-Dec-zzr)</button>
               <div class="text-[11px] text-slate-400 border-t border-slate-800 pt-3 flex items-center justify-between">
                 <span>Jurisdiction: Jamaica GOJ / SMM2 (JMD)</span>
                 <span class="font-mono-num text-emerald-400">Phase 1 Sandbox</span>
@@ -7303,7 +7303,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   </div>
                 </div>
 
-                ${!onPortfolio && !['QS', 'ENGINEER', 'PROCUREMENT'].includes(state.security.currentRole) ? `<button type="button" id="openSiteModeBtn" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer whitespace-nowrap">📱 Site</button>` : ''}
+                ${!onPortfolio && !(window.promDesktop || window.innerWidth >= 1024) && !['QS', 'ENGINEER', 'PROCUREMENT'].includes(state.security.currentRole) ? `<button type="button" id="openSiteModeBtn" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer whitespace-nowrap">📱 Site</button>` : ''}
                 ${onPortfolio ? `<select id="portfolioOpenSelect" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white outline-none focus:border-emerald-400 max-w-[260px] sm:max-w-xs cursor-pointer">
                   <option value="">Open a project…</option>
                   ${state.projects.map((p) => `<option value="${p.id}">${escapeHTML(p.contractRef)} — ${escapeHTML(p.name)}</option>`).join('')}
@@ -16957,7 +16957,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '9-Dec-zzq';
+      const APP_BUILD = '9-Dec-zzr';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -16989,8 +16989,10 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         btn.id = 'themeToggleBtn';
         const menu = document.createElement('div');
         menu.id = 'themeMenu';
-        menu.innerHTML = THEMES.map((t) => '<button type="button" data-theme="' + t.id + '"><i style="background:' + t.dot + '"></i>' + t.name + '</button>').join('') + '<button type="button" data-upd="1"><i style="background:#2563eb"></i>⟳ Check for updates</button>';
+        menu.innerHTML = THEMES.map((t) => '<button type="button" data-theme="' + t.id + '"><i style="background:' + t.dot + '"></i>' + t.name + '</button>').join('') + '<button type="button" data-upd="1"><i style="background:#2563eb"></i>⟳ Check for updates</button><button type="button" data-site="1"><i style="background:#f59e0b"></i>📱 Open phone site mode</button><button type="button" data-apk="1"><i style="background:#16a34a"></i>⬇ Get the Android app</button>';
         menu.addEventListener('click', (e) => {
+          if (e.target.closest('button[data-site]')) { menu.classList.remove('open'); if (getCurrentProject && getCurrentProject()) { state.activeTab = 'site_mode'; renderApp(); window.scrollTo(0, 0); } else notify('Open a project first, then choose phone site mode.'); return; }
+          if (e.target.closest('button[data-apk]')) { menu.classList.remove('open'); window.open('https://github.com/fabianhotshotslewis-jpg/Prometheus-App/releases', '_blank'); return; }
           const u = e.target.closest('button[data-upd]');
           if (u) { menu.classList.remove('open'); promCheckUpdate(true); return; }
           const b = e.target.closest('button[data-theme]');
@@ -17405,7 +17407,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             <select id="siteProjectSel" class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-bold text-white">${state.projects.map((p) => `<option value="${p.id}" ${p.id === project.id ? 'selected' : ''}>${escapeHTML(p.name)}</option>`).join('')}</select>
             <button type="button" id="siteExit" class="px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer whitespace-nowrap">Full app</button>
           </div>
-          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 9-Dec-zzq<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
+          <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 9-Dec-zzr<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
           <nav class="fixed bottom-0 inset-x-0 z-40 bg-slate-950/95 backdrop-blur border-t border-slate-800 grid grid-cols-4">${nav.map(([id, ic, lb]) => `<button type="button" data-site-tab="${id}" class="py-3 flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer ${tab === id ? 'text-emerald-300 border-t-2 border-emerald-400' : 'text-slate-400 border-t-2 border-transparent'}"><span class="text-xl leading-none">${ic}</span>${lb}</button>`).join('')}</nav>
         </div>`;
       }
