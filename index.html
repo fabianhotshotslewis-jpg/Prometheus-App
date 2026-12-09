@@ -5177,7 +5177,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         const nonEmpty = cells.map((c) => String(c ?? '').trim()).filter(Boolean);
         if (nonEmpty.length < 2) return null;
         const joined = nonEmpty.join(' ');
-        if (/^(item|code|description|bill\s*no|section|amount|particulars|carried\s+forward|brought\s+forward)/i.test(joined)) {
+        if (/^(item|code|description|bill\s*no(?!\.?\s*[0-9a-z]+\s*[-–:.]|\.?\s*\d)|section|amount|particulars|carried\s+forward|brought\s+forward)/i.test(joined)) {
           return null;
         }
 
@@ -5234,7 +5234,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
 
         const isGctOrTax = /\b(gct|general\s+consumption\s+tax|contractor'?s\s+levy|levy)\b/i.test(sectionLabel);
         const isSubTotal =
-          /^(sub-?total|subtotal|total\s+before\s+gct|net\s+contract\s+sum|total\s+works|total\s+measured\s+works)\b/i.test(
+          /^(sub[\s-]*total|total\s+before\s+gct|net\s+contract\s+sum|total\s+works|total\s+measured\s+works)\b/i.test(
             sectionLabel.trim()
           );
         const isGrandTotal =
@@ -6217,7 +6217,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               const sum = extracted.filter((i) => i.billSection === sec && !i.isOmitted).reduce((a, i) => a + (Number(i.amount) || 0), 0);
               const diff = g.amt - sum;
               if (diff > 1) {
-                const sh = sheets.find((x) => normL(x.name) === key);
+                const sh = sheets.find((x) => { const nn = normL(x.name); return nn.length >= 4 && (nn === key || key.includes(nn) || nn.includes(key)); });
                 const hit = sh && sh.rows.find((r) => /provisional\s+sum/i.test(r.join(' ')) && r.some((c) => Math.abs(parseNumericToken(c) - diff) < 1));
                 if (hit) {
                   const desc = hit.filter((c) => c && isNaN(parseNumericToken(c))).join(' ').trim();
@@ -16371,7 +16371,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-x';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-y';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
