@@ -74,6 +74,13 @@ html body [data-module1-tab]{border-bottom:2px solid transparent;border-radius:0
 html body [data-module1-tab]:hover{color:#e2e8f0!important;border-bottom-color:rgba(148,163,184,.35)}
 html body [data-module1-tab].prom-tab-on{color:#fff!important;border-bottom-color:var(--tc,var(--accent))}
 html body [data-module1-tab].prom-tab-on .prom-tab-dot{background:var(--tc,var(--accent))}
+html[data-theme="light"] body [data-module1-tab]{color:#475569!important;font-weight:700}
+html[data-theme="light"] body [data-module1-tab]:hover{color:#0f172a!important;border-bottom-color:rgba(71,85,105,.45)}
+html[data-theme="light"] body [data-module1-tab].prom-tab-on{color:#0f172a!important;font-weight:800;border-bottom:3px solid var(--tc,var(--accent))}
+html[data-theme="light"] body [data-module1-tab] span.font-mono-num{background:#e2e8f0!important;color:#334155!important}
+html[data-theme="light"] body [data-module1-tab] span.font-mono-num.bg-rose-500\/20{background:#fee2e2!important;color:#b91c1c!important}
+html[data-theme="light"] body .prom-ret{color:#475569!important;border-color:#cbd5e1!important}
+html[data-theme="light"] body .prom-ret strong{color:#0f172a!important}
 html body .prom-tabs{scrollbar-width:none}
 html body .prom-tabs::-webkit-scrollbar{display:none}
 html body [data-module1-tab="module2_claims"]{--tc:#8b5cf6}
@@ -7222,7 +7229,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   .join('')}
               </nav>
 
-              <div class="shrink-0 hidden md:block text-[10px] font-mono-num text-slate-500 px-2 py-1 rounded-md border border-slate-800" title="Retention • Levy • GCT">
+              <div class="prom-ret shrink-0 hidden md:block text-[10px] font-mono-num text-slate-500 px-2 py-1 rounded-md border border-slate-800" title="Retention • Levy • GCT">
                 Ret <strong class="text-slate-300">${project.retentionPct}%</strong> · Levy <strong class="text-slate-300">${project.levyEnabled ? '2%' : 'off'}</strong>${Number(project.gctRate) > 0 ? ` · GCT <strong class="text-slate-300">${project.gctRate}%</strong>` : ''}
               </div>
             </div>`}
@@ -16464,7 +16471,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.documentElement.setAttribute('data-theme', th.base);
         document.documentElement.setAttribute('data-skin', th.id);
         const btn = document.getElementById('themeToggleBtn');
-        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zj';
+        if (btn) btn.textContent = '🎨 ' + th.name + ' · build 8-Dec-zk';
         document.querySelectorAll('#themeMenu button').forEach((b) => b.classList.toggle('on', b.dataset.theme === th.id));
         try { localStorage.setItem(THEME_KEY, th.id); } catch (err) { /* storage unavailable */ }
       }
