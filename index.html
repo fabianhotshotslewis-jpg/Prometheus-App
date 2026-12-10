@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="9-Dec-zzzzzzzzzzz">
+<meta name="prom-build" content="9-Dec-zzzzzzzzzzzz">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -8945,7 +8945,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           : 0;
         return `
           <div class="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-            <div class="prom-card max-w-sm w-full p-5 flex flex-col gap-3">
+            <div class="prom-card max-w-sm w-full p-5 flex flex-col gap-3 max-h-[90vh] overflow-y-auto">
               <div class="flex items-center justify-between border-b border-slate-800 pb-2">
                 <span class="text-xs font-black uppercase text-white">⚙️ Settings</span>
                 <button type="button" id="closeSettingsPanelBtn" class="text-slate-400 hover:text-white text-sm font-bold cursor-pointer">✕</button>
@@ -8974,6 +8974,17 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                       </button>`
                     : ''
                 }
+                <div class="rounded-lg border border-slate-700 p-2 flex flex-col gap-1.5">
+                  <div class="text-[10px] font-black uppercase text-slate-400">Appearance</div>
+                  <div class="grid grid-cols-2 gap-1.5">${THEMES.map((t) => `<button type="button" data-set-theme="${t.id}" class="flex items-center gap-2 px-2 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer ${document.documentElement.getAttribute('data-skin') === t.id ? 'border-emerald-400 bg-slate-800 text-white' : 'border-slate-700 bg-slate-900 text-slate-200'}"><i style="width:14px;height:14px;border-radius:50%;background:${t.dot};border:2px solid #fff;display:inline-block"></i>${escapeHTML(t.name)}</button>`).join('')}</div>
+                </div>
+                <div class="rounded-lg border border-slate-700 p-2 flex flex-col gap-1.5">
+                  <div class="text-[10px] font-black uppercase text-slate-400">App version</div>
+                  <div class="text-xs text-slate-200 font-mono-num">Build ${escapeHTML(APP_BUILD)}</div>
+                  <button type="button" id="setCheckUpdBtn" class="px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer text-left">⟳ Check for updates</button>
+                  ${window.innerWidth < 900 ? '<button type="button" id="setSiteModeBtn" class="px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer text-left">📱 Open phone site mode</button>' : ''}
+                  <button type="button" id="setApkBtn" class="px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer text-left">⬇ Get the Android app</button>
+                </div>
                 <button type="button" id="openAuditRulesBtn" class="px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer text-left">🔍 Forensic audit rules</button>
                 <button type="button" id="lockSessionLogoutBtn" class="px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-rose-950 border border-slate-700 hover:border-rose-500/50 text-xs font-bold text-slate-300 hover:text-rose-300 cursor-pointer text-left">
                   🚪 Log out
@@ -17069,7 +17080,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '9-Dec-zzzzzzzzzzz';
+      const APP_BUILD = '9-Dec-zzzzzzzzzzzz';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -17114,8 +17125,6 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         });
         btn.addEventListener('click', (e) => { e.stopPropagation(); menu.classList.toggle('open'); });
         document.addEventListener('click', () => menu.classList.remove('open'));
-        document.body.appendChild(menu);
-        document.body.appendChild(btn);
         applyTheme(getSavedTheme());
       })();
 
@@ -18275,6 +18284,10 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           state.settingsPanelOpen = true;
           renderApp();
         });
+        document.querySelectorAll('[data-set-theme]').forEach((b) => b.addEventListener('click', () => { applyTheme(b.getAttribute('data-set-theme')); renderApp(); }));
+        document.getElementById('setCheckUpdBtn')?.addEventListener('click', () => { state.settingsPanelOpen = false; renderApp(); promCheckUpdate(true); });
+        document.getElementById('setSiteModeBtn')?.addEventListener('click', () => { state.settingsPanelOpen = false; if (getCurrentProject()) { state.activeTab = 'site_mode'; renderApp(); window.scrollTo(0, 0); } else notify('Open a project first.'); });
+        document.getElementById('setApkBtn')?.addEventListener('click', () => { window.open('https://github.com/fabianhotshotslewis-jpg/Prometheus-App/releases', '_blank'); });
         document.getElementById('openAuditRulesBtn')?.addEventListener('click', () => { state.settingsPanelOpen = false; state.auditRulesOpen = true; renderApp(); });
         document.getElementById('auditRulesClose')?.addEventListener('click', () => { state.auditRulesOpen = false; renderApp(); });
         const readAuditRules = () => { const g = (id) => document.getElementById(id); return { showFlags: g('arShow').checked, prelimCap: g('arPrelimCap').checked, capAtClaimed: g('arCap').checked, prelimFlag: g('arPrelimFlag').checked, prelimTol: Math.max(0, Number(g('arPrelimTol').value) || 0), frontLoadFlag: g('arFront').checked, frontLoadPct: Math.max(0, Number(g('arFrontPct').value) || 0), psFlag: g('arPs').checked, rateFlag: g('arRate').checked, qtyFlag: g('arQty').checked, skipWords: (g('arSkip').value || '').trim() }; };
