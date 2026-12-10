@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="9-Dec-zzzzz">
+<meta name="prom-build" content="9-Dec-zzzzzz">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -9032,7 +9032,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
 
             <div id="backupCard" class="flex flex-col gap-2 pt-3 border-t border-slate-800">
               <div class="text-[11px] font-bold uppercase text-sky-300">Backup &amp; move data <span class="text-slate-500 normal-case font-normal">(to another computer or the installed app)</span></div>
-              <p class="text-[11px] text-slate-400">Saves every project, drawing and password to one file. Import it on the other computer to carry on exactly where you left off. Your AI key is never included.</p>
+              ${promExplain(`Saves every project, drawing and password to one file. Import it on the other computer to carry on exactly where you left off. Your AI key is never included.`)}
               <div class="flex flex-wrap gap-2">
                 <button type="button" id="backupExportBtn" class="px-3 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs uppercase cursor-pointer">Export backup file</button>
                 <button type="button" id="backupImportBtn" class="px-3 py-2 rounded-lg border border-sky-500/60 text-sky-200 hover:bg-sky-500/10 font-black text-xs uppercase cursor-pointer">Import backup file</button>
@@ -14080,14 +14080,14 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                   <div class="rounded-lg bg-emerald-500/10 border border-emerald-400/40 p-2.5">
                     <div class="text-[10px] font-bold uppercase text-emerald-300">What THIS claim (No.${cv.claimNo}) is asking you to pay now</div>
                     <div class="text-lg font-mono-num font-black text-white">${formatJMD(cv.amountDue)}</div>
-                    <div class="text-[11px] text-slate-300">Claim ${cv.claimNo} total to date ${formatJMD(cv.claimedToDate)} less Claim ${cv.claimNo - 1} ${formatJMD(cv.prevClaimed || 0)} = ${formatJMD(thisClaim)}${Math.abs(thisClaim - cv.amountDue) < 1 ? ' (contractor\'s arithmetic checks out).' : ' — but the contractor states ' + formatJMD(cv.amountDue) + ', which does not match.'}</div>
+                    ${Math.abs(thisClaim - cv.amountDue) < 1 ? promExplain('Claim ' + cv.claimNo + ' total to date ' + formatJMD(cv.claimedToDate) + ' less Claim ' + (cv.claimNo - 1) + ' ' + formatJMD(cv.prevClaimed || 0) + ' = ' + formatJMD(thisClaim) + ' (contractor\'s arithmetic checks out).', 'How is this worked out?') : '<div class="text-[11px] text-rose-300 font-bold">Does not match: total to date ' + formatJMD(cv.claimedToDate) + ' less previous ' + formatJMD(cv.prevClaimed || 0) + ' = ' + formatJMD(thisClaim) + ', but the contractor states ' + formatJMD(cv.amountDue) + '.</div>'}
                   </div>
                   <div class="text-xs font-black uppercase text-cyan-300">Contractor's own summary vs what PROMETHEUS reads from the lines</div>
                   ${ln2("Contractor's stated total claimed to date (Claim " + cv.claimNo + ")", cv.claimedToDate, 'text-amber-300 font-black')}
                   ${ln2('PROMETHEUS adds up the line items to', mine, 'text-white font-black')}
                   <div class="text-[11px] ${Math.abs(d1) < 1 ? 'text-emerald-300' : 'text-rose-300'} font-bold">${Math.abs(d1) < 1 ? 'Same as the contractor.' : 'PROMETHEUS is ' + (d1 > 0 ? 'HIGHER' : 'LOWER') + ' than the contractor by ' + formatJMD(Math.abs(d1)) + '.'}</div>
-                  ${Math.abs(d1) >= 1 ? '<div class="text-[11px] text-slate-400">PROMETHEUS works each line out as the % claimed × the BQ amount and matches claim lines to your BQ. A gap usually means (1) some claim lines have no matching BQ line, or (2) the contractor\'s own "claim total" on some lines does not equal their % × the amount. Use the discrepancy report to see the lines.</div>' : ''}
-                  ${cv.grandTotal != null ? ln2("Contractor's GRAND TOTAL (contract sum in this file)", cv.grandTotal) + ln2('Contract sum in PROMETHEUS (from your BQ)', bqSum) + (Math.abs(dg) >= 1 ? '<div class="text-[11px] text-rose-300 font-bold">The BQ in PROMETHEUS is ' + (dg > 0 ? 'HIGHER' : 'LOWER') + ' than the contractor\'s file by ' + formatJMD(Math.abs(dg)) + ' — the claim was priced on a slightly different schedule.</div>' : '') : ''}
+                  ${Math.abs(d1) >= 1 ? promExplain('PROMETHEUS works each line out as the % claimed × the BQ amount and matches claim lines to your BQ. A gap usually means (1) some claim lines have no matching BQ line, or (2) the contractor\'s own "claim total" on some lines does not equal their % × the amount. Use the discrepancy report to see the lines.', 'Why the gap?') : ''}
+                  ${cv.grandTotal != null ? ln2("Contractor's GRAND TOTAL (contract sum in this file)", cv.grandTotal) + ln2('Contract sum in PROMETHEUS (from your BQ)', bqSum) + (Math.abs(dg) >= 1 ? '<div class="text-[11px] text-rose-300 font-bold">The BQ in PROMETHEUS is ' + (dg > 0 ? 'HIGHER' : 'LOWER') + ' than the contractor\'s file by ' + formatJMD(Math.abs(dg)) + '.</div>' + promExplain('The claim was priced on a slightly different schedule than the BQ loaded in PROMETHEUS.', 'Why?') : '') : ''}
                 </div>`;
               }
               const claimedToDate = (cv.grossWorks || 0) + (cv.variations || 0) + (cv.materials || 0);
@@ -14097,7 +14097,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                 <div class="rounded-lg bg-emerald-500/10 border border-emerald-400/40 p-2.5">
                   <div class="text-[10px] font-bold uppercase text-emerald-300">What THIS claim is asking you to pay now</div>
                   <div class="text-lg font-mono-num font-black text-white">${formatJMD(cv.amountDue)}</div>
-                  <div class="text-[11px] text-slate-300">${cv.worksThisPeriod != null ? 'Work done in this period: works ' + formatJMD(cv.worksThisPeriod) + (cv.variationsThisPeriod != null ? ' + variations ' + formatJMD(cv.variationsThisPeriod) : '') + '. ' : ''}After retention, mobilization, the levy and what was already certified, the amount due is the figure above.</div>
+                  <div class="text-[11px] text-slate-300">${cv.worksThisPeriod != null ? 'Work done in this period: works ' + formatJMD(cv.worksThisPeriod) + (cv.variationsThisPeriod != null ? ' + variations ' + formatJMD(cv.variationsThisPeriod) : '') + '. ' : ''}</div>${promExplain('After retention, mobilization, the levy and what was already recorded, the amount due is the figure above.', 'How is this worked out?')}
                   <div class="text-[11px] text-slate-400 mt-1">The bigger figures (${formatJMD(claimedToDate)} and the BQ total in the cards) are <b>running totals since the start of the job</b>. Contractor claim files are cumulative, and ${formatJMD(cv.previouslyCertified)} of it was already certified on earlier claims.</div>
                 </div>
                 <div class="text-xs font-black uppercase text-cyan-300">The contractor's own cover sheet — ${cv.claimNo != null ? 'Claim No.' + cv.claimNo : escapeHTML(claim.claimNumber)} (as stated in the file)</div>
@@ -14577,7 +14577,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                   <div class="prom-subcard p-3 flex items-center justify-between gap-2 border-t-2 border-t-emerald-500/40">
                     <div>
                       <div class="font-bold text-white">5. Comprehensive Executive Report (This Project)</div>
-                      <div class="text-[11px] text-slate-400">Financial, physical/schedule, claims, variations, field ops & forensic audit — one project, in full.</div>
+                      ${promExplain(`Financial, physical/schedule, claims, variations, field ops & forensic audit — one project, in full.`)}
                     </div>
                     <button type="button" id="m5PdfComprehensiveProjectBtn" class="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black uppercase whitespace-nowrap cursor-pointer">
                       📄 Export PDF
@@ -16766,6 +16766,9 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         return `<div class="text-[11px] text-slate-300 mt-1"><strong class="text-slate-400">QS${rv.by ? ' (' + escapeHTML(rv.by) + ')' : ''}, ${escapeHTML((rv.decidedAt || '').slice(0, 10))}:</strong> ${escapeHTML(rv.reason || '(no comment)')}</div>`;
       }
 
+      function promExplain(html, label) {
+        return `<details class="text-[11px]"><summary class="cursor-pointer select-none text-cyan-300 font-bold list-none inline-block px-2 py-0.5 rounded-full border border-cyan-400/60">ⓘ ${label || 'Explain'}</summary><div class="mt-1 text-slate-300">${html}</div></details>`;
+      }
       function renderQsReviewCard(project, kind) {
         const role = state.security.currentRole;
         const isQS = role === 'QS';
@@ -16789,7 +16792,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
               <div class="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <div class="text-[10px] font-black uppercase tracking-wider text-cyan-300">QS Review — Contractor Claim ${escapeHTML(claim.claimNumber || '')}</div>
-                  <div class="text-[11px] text-slate-400">${isQS ? 'You have view-only access. Review the claim below against the official BQ, then accept, reject or send it back to the PM with your reasons.' : 'After you have reviewed the claim, send it to the QS. The QS can only accept, reject or send it back to you.'}</div>
+                  ${promExplain(isQS ? 'You have view-only access. Review the claim below against the official BQ, then accept, reject or send it back to the PM with your reasons.' : 'After you have reviewed the claim, send it to the QS. The QS can only accept, reject or send it back to you.', 'What happens here?')}
                 </div>
                 ${qsReviewChip(rv)}
               </div>
@@ -17003,7 +17006,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '9-Dec-zzzzz';
+      const APP_BUILD = '9-Dec-zzzzzz';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
