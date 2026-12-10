@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="9-Dec-zzzzzzzz">
+<meta name="prom-build" content="9-Dec-zzzzzzzzz">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -3306,6 +3306,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         const redFlags = [];
         const adjustmentNotes = [];
         const evaluatedLines = [];
+        const AR = auditRulesOf(project);
 
         (claim.lines || []).forEach((line) => {
           const bq = bqMap.get(line.bqItemId);
@@ -3320,6 +3321,9 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           const pmOverride = bq && bq.pmOverride && line.poolCategory !== 'PROVISIONAL_SUM' && line.poolCategory !== 'CONTINGENCY' ? bq.pmOverride : null;
           const flagsBefore = redFlags.length;
           const isShadow = line.poolCategory === 'PROVISIONAL_SUM' || line.poolCategory === 'CONTINGENCY';
+          const arText = ((line.description || '') + ' ' + (line.billSection || '')).toLowerCase();
+          const arExempt = AR.skipList.length > 0 && AR.skipList.some((w) => arText.includes(w));
+          const arOn = AR.showFlags && !arExempt;
 
           // "Previously certified" can only come from earlier saved claims. A first-pass read of a percentage sheet could
           // leave a money figure here (e.g. 33,400,000), which produced absurd "claimed this claim" totals.
@@ -3364,12 +3368,12 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             // Recurring statutory item: once paid it stays paid on every later claim (this period = 0 unless PM raises it)
             const prevPct = line.contractQty > 0 ? Math.min(100, ((Number(line.prevCertifiedQty) || 0) / line.contractQty) * 100) : 0;
             effectiveCertifiedPct = Math.max(effectiveCertifiedPct, Math.round(prevPct * 100) / 100);
-          } else if (isPrelim && !prelimOverride && !(bq && bq.pmOverride) && effectiveCertifiedPct > overallPhysicalPct && line.itemCode !== '1.01') {
+          } else if (AR.prelimCap && !arExempt && isPrelim && !prelimOverride && !(bq && bq.pmOverride) && effectiveCertifiedPct > overallPhysicalPct && line.itemCode !== '1.01') {
             effectiveCertifiedPct = Math.round(overallPhysicalPct * 100) / 100;
           }
 
           // Never certify more than the contractor applied for (PM overrides excepted).
-          if (!isShadow && !pmOverride && !prelimOverride && effectiveCertifiedPct > claimedPct) effectiveCertifiedPct = Math.max(0, Math.round(claimedPct * 100) / 100);
+          if (AR.capAtClaimed && !isShadow && !pmOverride && !prelimOverride && effectiveCertifiedPct > claimedPct) effectiveCertifiedPct = Math.max(0, Math.round(claimedPct * 100) / 100);
           const pmCertifiedQty = Math.round(((line.contractQty * effectiveCertifiedPct) / 100) * 1000) / 1000;
           const pmCertifiedCumAmt = Math.round(((line.contractAmount * effectiveCertifiedPct) / 100) * 100) / 100;
           const pmCertifiedPrevAmt =
@@ -3388,7 +3392,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           const lineReasons = [];
 
           // Red Flag 1: Altered Contract Rate
-          if (Math.abs(claimedRate - line.contractRate) > 0.01) {
+          if (arOn && AR.rateFlag && Math.abs(claimedRate - line.contractRate) > 0.01) {
             const msg = `Altered rate submitted (${formatJMD(claimedRate)} vs. locked BQ rate ${formatJMD(line.contractRate)}). Reverted strictly to locked BQ rate.`;
             redFlags.push({
               severity: 'HIGH',
@@ -3402,7 +3406,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           }
 
           // Red Flag 2: Cumulative Quantity > 100% of BQ
-          if (totalClaimedQty > line.contractQty + 0.001 || claimedPct > 100.01) {
+          if (arOn && AR.qtyFlag && (totalClaimedQty > line.contractQty + 0.001 || claimedPct > 100.01)) {
             const msg = `Cumulative quantity claimed (${totalClaimedQty} ${line.unit} / ${claimedPct.toFixed(1)}%) exceeds 100% of locked BQ quantity (${fmtQty(line.contractQty)} ${line.unit}) without an approved Variation Order.`;
             redFlags.push({
               severity: 'HIGH',
@@ -3416,7 +3420,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           }
 
           // Red Flag 3: Uninstructed Provisional Sum / Contingency Claim
-          if (isShadow && (claimedPct > 0 || totalClaimedQty > 0)) {
+          if (arOn && AR.psFlag && isShadow && (claimedPct > 0 || totalClaimedQty > 0)) {
             const hasInstruction = instructedPsBqIds.has(line.bqItemId);
             const msg = hasInstruction
               ? `Provisional Sum item claimed directly in measured trade sheet (${formatJMD(contractorClaimedCumAmt)}); moved to Variation / PS Schedule.`
@@ -3433,7 +3437,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           }
 
           // Red Flag 4: Preliminaries Claim Exceeding Overall Physical Progress %
-          if (isPrelim && !isStatutoryLs && !prelimOverride && claimedPct > overallPhysicalPct + 0.5) {
+          if (arOn && AR.prelimFlag && isPrelim && !isStatutoryLs && !prelimOverride && claimedPct > overallPhysicalPct + AR.prelimTol) {
             const msg = `Preliminaries claimed at ${claimedPct.toFixed(1)}% exceeds overall True Physical Progress of ${overallPhysicalPct.toFixed(2)}%.`;
             redFlags.push({
               severity: 'MEDIUM',
@@ -3447,7 +3451,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           }
 
           // Red Flag 5: Front-Loading / Over-Claiming Variance
-          if (!isShadow && !isPrelim && claimedPct - pmVerifiedPct >= 15 && claimedPct <= 100.01) {
+          if (arOn && AR.frontLoadFlag && !isShadow && !isPrelim && claimedPct - pmVerifiedPct >= AR.frontLoadPct && claimedPct <= 100.01) {
             const msg = `Front-loading detected: Contractor claimed ${claimedPct.toFixed(1)}% vs. PM Verified Physical Progress of ${pmVerifiedPct.toFixed(1)}% (+${(claimedPct - pmVerifiedPct).toFixed(1)}% over-claim).`;
             redFlags.push({
               severity: 'MEDIUM',
@@ -8899,6 +8903,40 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         `;
       }
 
+      const AUDIT_RULE_DEFAULTS = { showFlags: true, prelimCap: true, prelimFlag: true, prelimTol: 0.5, frontLoadFlag: true, frontLoadPct: 15, psFlag: true, rateFlag: true, qtyFlag: true, capAtClaimed: true, skipWords: '' };
+      function auditRulesOf(project) {
+        const r = Object.assign({}, AUDIT_RULE_DEFAULTS, (project && project.auditRules) || {});
+        r.skipList = String(r.skipWords || '').split(/[,\n;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+        return r;
+      }
+      function renderAuditRulesModal(project) {
+        if (!state.auditRulesOpen || !project) return '';
+        const r = auditRulesOf(project);
+        const chk = (id, label, on, help) => `<label class="flex items-start gap-2 text-xs text-white"><input type="checkbox" id="${id}" ${on ? 'checked' : ''} class="mt-0.5" /><span><b>${label}</b>${help ? ' ' + promExplain(help, 'What is this?') : ''}</span></label>`;
+        const num = (id, label, v) => `<label class="text-[11px] font-bold text-slate-300 flex items-center gap-2">${label}<input type="number" id="${id}" value="${v}" step="0.5" min="0" class="w-20 bg-slate-950 border border-slate-600 rounded px-2 py-1 text-xs text-white" /></label>`;
+        return `<div class="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"><div class="prom-card max-w-lg w-full p-5 flex flex-col gap-3 max-h-[90vh] overflow-y-auto">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-2"><span class="text-xs font-black uppercase text-white">🔍 Forensic audit rules — ${escapeHTML(project.name || 'this project')}</span><button type="button" id="auditRulesClose" class="text-slate-400 hover:text-white text-sm font-bold cursor-pointer">✕</button></div>
+          ${promExplain('These rules decide which red flags the audit raises and which automatic reductions it makes when a claim is read. Change them before you upload a claim. They apply to this project; use the button at the bottom to copy them to every project.', 'How do these work?')}
+          ${chk('arShow', 'Show red flags at all', r.showFlags, 'Turn this off and no red flags are raised on any claim. Your signed-off figures are not changed by this switch.')}
+          <div class="text-[11px] font-black uppercase text-emerald-300 pt-1">Automatic reductions</div>
+          ${chk('arPrelimCap', 'Limit Preliminaries to overall physical progress', r.prelimCap, 'When on, a Preliminaries item cannot be signed off above the overall physical progress %. Turn off if your preliminaries are paid as agreed (for example in full on a set date).')}
+          ${chk('arCap', 'Never sign off more than the contractor claimed', r.capAtClaimed, '')}
+          <div class="text-[11px] font-black uppercase text-emerald-300 pt-1">Which red flags to raise</div>
+          ${chk('arPrelimFlag', 'Preliminaries claimed ahead of physical progress', r.prelimFlag, '')}
+          <div class="pl-6">${num('arPrelimTol', 'Allow a margin of (%)', r.prelimTol)}</div>
+          ${chk('arFront', 'Front-loading (claimed well ahead of what you verified)', r.frontLoadFlag, '')}
+          <div class="pl-6">${num('arFrontPct', 'Only flag when the gap is at least (%)', r.frontLoadPct)}</div>
+          ${chk('arPs', 'Provisional Sum / Contingency claimed with no instruction', r.psFlag, '')}
+          ${chk('arRate', 'Contractor changed a BQ rate', r.rateFlag, '')}
+          ${chk('arQty', 'Quantity claimed is over 100% of the BQ', r.qtyFlag, '')}
+          <div class="text-[11px] font-black uppercase text-emerald-300 pt-1">Items the audit should leave alone</div>
+          <div><label class="text-[11px] font-bold text-slate-300">Words to skip (separate with commas)</label><textarea id="arSkip" rows="2" placeholder="e.g. welfare, temporary, sheds, insurance" class="w-full bg-slate-950 border border-slate-600 rounded px-2 py-1 text-xs text-white">${escapeHTML(r.skipWords || '')}</textarea>${promExplain('Any BQ item whose description or section contains one of these words is never flagged and never reduced by the audit.', 'What is this?')}</div>
+          <div class="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-800">
+            <button type="button" id="auditRulesReset" class="px-3 py-1.5 rounded-lg bg-slate-200 text-slate-900 text-xs font-bold cursor-pointer">Reset to standard</button>
+            <button type="button" id="auditRulesAll" class="px-3 py-1.5 rounded-lg bg-slate-200 text-slate-900 text-xs font-bold cursor-pointer">Save &amp; use for all projects</button>
+            <button type="button" id="auditRulesSave" class="px-4 py-1.5 rounded-lg bg-emerald-500 text-slate-950 text-xs font-black uppercase cursor-pointer">Save for this project</button>
+          </div></div></div>`;
+      }
       function renderSettingsPanelModal(project) {
         if (!state.settingsPanelOpen) return '';
         const unlocked = isAdminEditUnlocked();
@@ -8936,6 +8974,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                       </button>`
                     : ''
                 }
+                <button type="button" id="openAuditRulesBtn" class="px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer text-left">🔍 Forensic audit rules</button>
                 <button type="button" id="lockSessionLogoutBtn" class="px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-rose-950 border border-slate-700 hover:border-rose-500/50 text-xs font-bold text-slate-300 hover:text-rose-300 cursor-pointer text-left">
                   🚪 Log out
                 </button>
@@ -17028,7 +17067,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '9-Dec-zzzzzzzz';
+      const APP_BUILD = '9-Dec-zzzzzzzzz';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -17825,6 +17864,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           }
           ${renderAdminPinModal()}
           ${renderSettingsPanelModal(project)}
+          ${renderAuditRulesModal(project)}
           ${renderEditItemModal(project)}
           ${renderRenameSectionModal()}
           ${renderOverrideSectionTotalModal()}
@@ -18233,6 +18273,12 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           state.settingsPanelOpen = true;
           renderApp();
         });
+        document.getElementById('openAuditRulesBtn')?.addEventListener('click', () => { state.settingsPanelOpen = false; state.auditRulesOpen = true; renderApp(); });
+        document.getElementById('auditRulesClose')?.addEventListener('click', () => { state.auditRulesOpen = false; renderApp(); });
+        const readAuditRules = () => { const g = (id) => document.getElementById(id); return { showFlags: g('arShow').checked, prelimCap: g('arPrelimCap').checked, capAtClaimed: g('arCap').checked, prelimFlag: g('arPrelimFlag').checked, prelimTol: Math.max(0, Number(g('arPrelimTol').value) || 0), frontLoadFlag: g('arFront').checked, frontLoadPct: Math.max(0, Number(g('arFrontPct').value) || 0), psFlag: g('arPs').checked, rateFlag: g('arRate').checked, qtyFlag: g('arQty').checked, skipWords: (g('arSkip').value || '').trim() }; };
+        document.getElementById('auditRulesSave')?.addEventListener('click', () => { const p = getCurrentProject(); if (!p) return; p.auditRules = readAuditRules(); state.auditRulesOpen = false; persistState(); notify('🔍 Audit rules saved — the next claim read uses them'); renderApp(); });
+        document.getElementById('auditRulesAll')?.addEventListener('click', () => { const r = readAuditRules(); (state.projects || []).forEach((p) => { p.auditRules = Object.assign({}, r); }); state.auditRulesOpen = false; persistState(); notify('🔍 Audit rules saved for all projects'); renderApp(); });
+        document.getElementById('auditRulesReset')?.addEventListener('click', () => { const p = getCurrentProject(); if (!p) return; delete p.auditRules; state.auditRulesOpen = false; persistState(); notify('Standard audit rules restored'); renderApp(); });
         document.getElementById('closeSettingsPanelBtn')?.addEventListener('click', () => {
           state.settingsPanelOpen = false;
           renderApp();
