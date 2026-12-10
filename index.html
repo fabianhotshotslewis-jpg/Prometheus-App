@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="9-Dec-zzzzzzzzz">
+<meta name="prom-build" content="9-Dec-zzzzzzzzzz">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -13246,6 +13246,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
         const levyRate = project.levyEnabled ? 0.02 : 0;
         // Only the payment is known (no certificate to hand): work the certified figure back from what was paid.
         let grossEstimated = false;
+        if (!(gross > 0) && Number(f.claimed) > 0 && !(project.certifiedCertificates || []).some((c) => String(c.valuationDate) < String(f.date))) { gross = Math.round(Number(f.claimed) * 100) / 100; }
         if (!(gross > 0) && netPay > 0) {
           const retR = (Number(project.retentionPct) || 0) / 100;
           const prevGross = (project.certifiedCertificates || []).filter((c) => String(c.valuationDate) < String(f.date)).reduce((m, c) => Math.max(m, Number(c.grossCertified) || 0), 0);
@@ -13262,7 +13263,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
           approvedAt: new Date(f.date + 'T12:00:00').toISOString(), approvedReason: f.note || 'Back-dated entry', sourceFileName: f.file || '',
           submittedDate: f.date, archivedAt: new Date().toISOString(), payoutStage: 'CERTIFIED_LOCKED', payments: [], manual: true, linesSnapshot: []
         };
-        if (grossEstimated) { rec.grossEstimated = true; rec.approvedReason = (f.note ? f.note + ' · ' : '') + 'Certified figure estimated from the payment (no certificate on file)'; }
+        if (grossEstimated) { rec.grossEstimated = true; rec.approvedReason = (f.note ? f.note + ' · ' : '') + 'Signed-off figure estimated from the payment (no claim figure entered)'; }
         project.certifiedCertificates.push(rec); m2SortCerts(project);
         const prior = project.certifiedCertificates.filter((c) => c !== rec && String(c.valuationDate) < String(f.date)).reduce((m, c) => Math.max(m, Number(c.grossCertified) || 0), 0);
         rec.grossThisPeriod = Math.max(0, Math.round((gross - prior) * 100) / 100);
@@ -13296,6 +13297,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
             <div class="grid grid-cols-2 md:grid-cols-5 gap-2">
               ${fig('Claimed this IPC', c.claimedPeriod != null ? formatJMD(c.claimedPeriod) : '—')}${fig('Gross recorded to date', formatJMD(c.grossCertified))}${fig('Recorded this IPC', formatJMD(c.grossThisPeriod), 'text-emerald-300')}${fig('Net payable', formatJMD(c.netPayableTotal))}${fig('Paid so far', formatJMD(paid), 'text-emerald-300')}
             </div>
+            ${c.manual ? `<div class="flex flex-wrap items-center gap-2 text-[11px]">${c.grossEstimated ? '<span class="px-2 py-0.5 rounded font-black" style="background:#f59e0b;color:#111">≈ estimated from the payment</span>' : ''}<label class="text-slate-300 font-bold">Signed off to date (J$)<input type="number" step="0.01" min="0" data-fixg-in="${escapeHTML(c.id)}" value="${Number(c.grossCertified) || 0}" class="ml-2 w-44 bg-slate-950 border border-slate-600 rounded px-2 py-1 text-xs text-white font-mono-num"/></label><button type="button" data-fixg="${escapeHTML(c.id)}" class="px-3 py-1 rounded-lg bg-emerald-500 text-slate-950 font-black uppercase cursor-pointer">Correct</button></div>` : ''}
             <div class="text-[10px] text-slate-400">${c.sourceFileName ? 'Source: ' + escapeHTML(c.sourceFileName) + ' · ' : ''}${c.approvedAt ? 'Approved ' + escapeHTML(String(c.approvedAt).slice(0, 10)) + ' · ' : ''}${c.archivedAt ? 'Recorded ' + escapeHTML(String(c.archivedAt).slice(0, 10)) : ''}${c.redFlagCount ? ' · ' + c.redFlagCount + ' red flag(s) at approval' : ''}${c.approvedReason ? ' · "' + escapeHTML(c.approvedReason) + '"' : ''}</div>
             ${snap.length ? `<details class="text-[11px] text-slate-300"><summary class="cursor-pointer text-cyan-300 font-bold">Lines in this claim (${snap.length})</summary><div class="overflow-x-auto mt-1"><table class="w-full text-left text-[11px]"><thead><tr class="text-slate-400"><th class="pr-2">Item</th><th class="pr-2">Description</th><th class="pr-2 text-right">Claimed %</th><th class="pr-2 text-right">Certified %</th><th class="pr-2 text-right">Claimed</th><th class="text-right">Certified</th></tr></thead><tbody>${snap.map((l) => `<tr><td class="pr-2 font-mono-num">${escapeHTML(l.itemCode)}</td><td class="pr-2">${escapeHTML(String(l.description || '').slice(0, 70))}</td><td class="pr-2 text-right font-mono-num">${(Number(l.claimedPct) || 0).toFixed(1)}</td><td class="pr-2 text-right font-mono-num">${(Number(l.certifiedPct) || 0).toFixed(1)}</td><td class="pr-2 text-right font-mono-num">${formatJMD(l.claimedAmt)}</td><td class="text-right font-mono-num">${formatJMD(l.certifiedAmt)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
           </div>`;
@@ -13985,7 +13987,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                 return `<div class="prom-subcard p-3 flex flex-col gap-2">
                   <div class="text-sm font-black text-cyan-300">All claims on this project at a glance</div>
                   <div class="text-[11px] text-slate-300">Contractor claim files are <b>to-date</b> valuations, so a new upload replaces the open claim's figures. A claim is only kept as its own record once it is <b>approved &amp; locked</b> and saved to history. Two uploads without approving in between leave just the second one.</div>
-                  <div class="overflow-x-auto"><table class="w-full text-[11px] text-slate-200"><thead><tr class="text-left text-slate-400 uppercase text-[10px]"><th class="px-2 py-1">Claim</th><th class="px-2">Date</th><th class="px-2">File</th><th class="px-2 text-right">Claimed this claim</th><th class="px-2 text-right">Claimed to date</th><th class="px-2 text-right">Certified this claim</th><th class="px-2 text-right">Certified to date</th><th class="px-2 text-right">Net payable</th><th class="px-2">Status</th></tr></thead><tbody>${rowsS}${curRow}</tbody></table></div>
+                  <div class="overflow-x-auto"><table class="w-full text-[11px] text-slate-200"><thead><tr class="text-left text-slate-400 uppercase text-[10px]"><th class="px-2 py-1">Claim</th><th class="px-2">Date</th><th class="px-2">File</th><th class="px-2 text-right">Claimed this claim</th><th class="px-2 text-right">Claimed to date</th><th class="px-2 text-right">Signed off this claim</th><th class="px-2 text-right">Signed off to date</th><th class="px-2 text-right">Net payable</th><th class="px-2">Status</th></tr></thead><tbody>${rowsS}${curRow}</tbody></table></div>
                 </div>`;
               })()}
               ${(() => {
@@ -13995,8 +13997,8 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                 const thisCount = ipc.evaluatedLines.filter((l) => (Number(l.totalClaimedQty) || 0) > 0 || (Number(l.presentQty) || 0) > 0 || (claim.shownLineIds || []).includes(l.bqItemId)).length;
                 return `<div class="prom-subcard p-3 border-l-4 border-l-cyan-400 flex flex-col gap-1.5">
                   <div class="text-sm font-black text-cyan-300">You are working on ${escapeHTML(claim.claimNumber)} · valuation date ${escapeHTML(String(claim.valuationDate || '—').slice(0, 10))} · ${claim.status === 'ADMIN_APPROVED_LOCKED' ? 'APPROVED &amp; LOCKED' : 'DRAFT / IN REVIEW'}</div>
-                  <div class="text-[11px] text-slate-300">Earlier claims already saved: <b>${prevTxt}</b>. <b>Prev. Qty</b> is what those earlier claims certified. <b>Pres. / Total Qty / Claimed</b> belong to ${escapeHTML(claim.claimNumber)} only. Lines with nothing claimed on ${escapeHTML(claim.claimNumber)} yet: ${ipc.evaluatedLines.filter((l) => l.inClaim).length - thisCount}.</div>
-                  <label class="flex items-center gap-2 text-[11px] text-slate-200">Retention on this contract: <select id="m2RetSelect" class="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] text-white cursor-pointer">${Array.from(new Set([0, 5, 7.5, 10, 12.5, 15, 20, Number(project.retentionPct) || 0])).sort((a, b) => a - b).map((v) => `<option value="${v}" ${Number(project.retentionPct) === v ? 'selected' : ''}>${v}%</option>`).join('')}</select><span class="text-slate-500">applies to the open claim; saved earlier IPCs keep the retention they were certified with</span></label>
+                  <div class="text-[11px] text-slate-300">Earlier claims already saved: <b>${prevTxt}</b>. <b>Prev. Qty</b> is what those earlier claims signed off. <b>Pres. / Total Qty / Claimed</b> belong to ${escapeHTML(claim.claimNumber)} only. Lines with nothing claimed on ${escapeHTML(claim.claimNumber)} yet: ${ipc.evaluatedLines.filter((l) => l.inClaim).length - thisCount}.</div>
+                  <label class="flex items-center gap-2 text-[11px] text-slate-200">Retention on this contract: <select id="m2RetSelect" class="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] text-white cursor-pointer">${Array.from(new Set([0, 5, 7.5, 10, 12.5, 15, 20, Number(project.retentionPct) || 0])).sort((a, b) => a - b).map((v) => `<option value="${v}" ${Number(project.retentionPct) === v ? 'selected' : ''}>${v}%</option>`).join('')}</select><span class="text-slate-500">applies to the open claim; saved earlier IPCs keep the retention they were recorded with</span></label>
                   <label class="flex items-center gap-2 text-[11px] text-slate-200">GCT on this contract: <select id="m2GctSelect" class="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] text-white cursor-pointer"><option value="0" ${!(Number(project.gctRate) > 0) ? 'selected' : ''}>None (0%)</option><option value="15" ${Number(project.gctRate) === 15 ? 'selected' : ''}>15% GCT added to net payable</option></select></label>
                   <label class="flex items-center gap-2 text-[11px] text-slate-200 cursor-pointer"><input type="checkbox" id="m2ThisClaimOnlyChk" ${onlyThis ? 'checked' : ''}> Show only lines claimed on ${escapeHTML(claim.claimNumber)} (${thisCount})</label>
                 </div>`;
@@ -17067,7 +17069,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '9-Dec-zzzzzzzzz';
+      const APP_BUILD = '9-Dec-zzzzzzzzzz';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -20421,6 +20423,16 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           } else if (!m2RecordPayment(project, el.target.value, amt, date, ref)) { notify('⚠️ Could not record that payment.'); return; }
           state.payModal = false; persistState(); renderApp();
         });
+        document.querySelectorAll('[data-fixg]').forEach((b) => b.addEventListener('click', () => {
+          const project = getCurrentProject(); if (!project) return; const id = b.getAttribute('data-fixg'); const rec = (project.certifiedCertificates || []).find((x) => x.id === id); if (!rec) return;
+          const inp = document.querySelector('[data-fixg-in="' + id.replace(/"/g, '') + '"]'); const v = Math.round((Number(inp && inp.value) || 0) * 100) / 100; if (!(v > 0)) { notify('⚠️ Enter the signed-off amount to date.'); return; }
+          const old = rec.grossCertified; rec.grossCertified = v; delete rec.grossEstimated;
+          rec.retentionDeducted = Math.round(v * ((Number(project.retentionPct) || 0) / 100) * 100) / 100;
+          const prior = project.certifiedCertificates.filter((c) => c !== rec && String(c.valuationDate) < String(rec.valuationDate)).reduce((m, c) => Math.max(m, Number(c.grossCertified) || 0), 0);
+          rec.grossThisPeriod = Math.max(0, Math.round((v - prior) * 100) / 100);
+          appendImmutableAuditEntry(project, { projectSection: 'Claims & IPC • ' + rec.ipcNumber, fieldChanged: 'Signed-off to date corrected', oldValue: formatJMD(old), newValue: formatJMD(v), reasonNote: 'Corrected by PM', adminVerified: false });
+          persistState(); notify('✅ ' + rec.ipcNumber + ' signed off to date is now ' + formatJMD(v)); renderApp();
+        }));
         document.getElementById('m2GoAddEarlier')?.addEventListener('click', () => { state.module2SubTab = 'history'; renderApp(); setTimeout(() => { const d = document.querySelector('#m2BackdatedForm')?.closest('details'); if (d) { d.open = true; d.scrollIntoView({ block: 'center' }); } }, 60); });
         document.getElementById('m2BackdatedForm')?.addEventListener('submit', (e) => {
           e.preventDefault(); const project = getCurrentProject(); if (!project) return; const el = e.target.elements;
