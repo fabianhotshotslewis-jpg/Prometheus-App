@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="9-Dec-zzzzzzzzzzzzzzz">
+<meta name="prom-build" content="10-Dec-a">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -3957,7 +3957,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         const clean = Math.abs(allItems - gsSum) <= 1 && !det.length;
         if (clean) return `<h1>BQ check report</h1><div class="meta-box"><b>Project:</b> ${escapeHTML(project.name || '')}<br><b>Contract ref:</b> ${escapeHTML(project.contractRef || '')}<br><b>Prepared:</b> ${new Date().toLocaleDateString('en-GB')}</div><p>No discrepancy: the priced lines (${M(allItems)}) agree with the General Summary contract sum (${M(gsSum)}).</p><table><thead><tr><th>Bill</th><th>General Summary</th><th>Priced lines</th><th>Difference</th></tr></thead><tbody>${rows}</tbody></table>`;
         return `<h1>BQ discrepancy report</h1>
-          <div class="meta-box"><b>Project:</b> ${escapeHTML(project.name || '')}<br><b>Contract ref:</b> ${escapeHTML(project.contractRef || '')}<br><b>Contractor:</b> ${escapeHTML(project.contractorName || '')}<br><b>BQ file:</b> ${escapeHTML((project.bqDiscrepancy && project.bqDiscrepancy.file) || project.revisionCode || '')}<br><b>Prepared:</b> ${new Date().toLocaleDateString('en-GB')} · ${escapeHTML(state.security && state.security.pmName ? state.security.pmName : 'Project Manager')}</div>
+          <div class="meta-box"><b>Project:</b> ${escapeHTML(project.name || '')}<br><b>Contract ref:</b> ${escapeHTML(project.contractRef || '')}<br><b>Contractor:</b> ${escapeHTML(project.contractorName || '')}<br><b>BQ file:</b> ${escapeHTML((project.bqDiscrepancy && project.bqDiscrepancy.file) || project.revisionCode || '')}<br><b>Prepared:</b> ${new Date().toLocaleDateString('en-GB')} · ${escapeHTML(promPmName() + ', Project Manager')}</div>
           <h2>Summary of the issue</h2>
           <p>The contract sum on the General Summary is <b>${M(gsSum)}</b>. The sum of every priced line in the Bill of Quantities is <b>${M(allItems)}</b>. The difference is <b style="color:#b91c1c">${M(allItems - gsSum)}</b>.</p>
           <h2>Bill by bill (provisional sums counted in their own bill)</h2>
@@ -4594,7 +4594,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
               <strong>Contract Reference:</strong> ${escapeHTML(project.contractRef)}<br/>
               <strong>Employer / Client:</strong> ${escapeHTML(project.clientName)}<br/>
               <strong>Main Contractor:</strong> ${escapeHTML(project.contractorName)}<br/>
-              <strong>Meeting Date:</strong> 2026-11-28 | <strong>Prepared By:</strong> Project Manager (PROMETHEUS)
+              <strong>Meeting Date:</strong> 2026-11-28 | <strong>Prepared By:</strong> ${escapeHTML(promPmName())}, Project Manager (PROMETHEUS)
             </div>
 
             <h2>1. Physical & Financial Progress Summary</h2>
@@ -4698,10 +4698,10 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             <div class="box">
               <strong>To:</strong> ${escapeHTML(project.contractorName)}<br/>
               <strong>Project:</strong> ${escapeHTML(project.name)} (${escapeHTML(project.contractRef)})<br/>
-              <strong>Date:</strong> 2026-11-28 | <strong>Issued By:</strong> Project Manager (PROMETHEUS Contract Engine)
+              <strong>Date:</strong> 2026-11-28 | <strong>Issued By:</strong> ${escapeHTML(promPmName())}, Project Manager (PROMETHEUS Contract Engine)
             </div>
             ${bodyContent}
-            <p style="margin-top:18pt;">Yours faithfully,<br/><strong>Project Manager / Contract Administrator</strong></p>
+            <p style="margin-top:18pt;">Yours faithfully,<br/><strong>${escapeHTML(promPmName())}<br/>Project Manager / Contract Administrator</strong></p>
           `
         );
       }
@@ -7580,6 +7580,9 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       // retention and every other module — none of that belongs on a QS or Engineer start screen,
       // and its tiles link to modules those roles can't open. These show only what that role works on.
       document.addEventListener('submit', (e) => { e.preventDefault(); }, false);
+      const PM_NAME_DEFAULT = 'Fabian Lewis';
+      function promPmName() { try { return (localStorage.getItem('prom_pm_name') || '').trim() || PM_NAME_DEFAULT; } catch (e) { return PM_NAME_DEFAULT; } }
+      try { if (!localStorage.getItem('prom_pm_name')) localStorage.setItem('prom_pm_name', PM_NAME_DEFAULT); if (!localStorage.getItem('prom_role_user_name')) localStorage.setItem('prom_role_user_name', PM_NAME_DEFAULT); } catch (e) {}
       function getRoleUserName() { try { return localStorage.getItem('prom_role_user_name') || ''; } catch (e) { return ''; } }
       function projectAssignedTo(p, role, name) {
         const key = role === 'QS' ? 'qs' : role === 'PROCUREMENT' ? 'procurement' : 'engineer';
@@ -9016,6 +9019,9 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   ${window.innerWidth < 900 ? '<button type="button" id="setSiteModeBtn" class="px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer text-left">📱 Open phone site mode</button>' : ''}
                   <button type="button" id="setApkBtn" class="px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer text-left">⬇ Get the Android app</button>
                 </div>
+                <label class="rounded-lg border border-slate-700 p-2 flex flex-col gap-1 text-[10px] font-black uppercase text-slate-400">Your name (shown as Project Manager)
+                  <input id="pmNameInput" type="text" value="${escapeHTML(promPmName())}" class="normal-case font-normal w-full bg-slate-950 border border-slate-600 rounded px-2 py-1.5 text-xs text-white" />
+                </label>
                 <button type="button" id="openManualBtn" class="px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer text-left">📖 User manual</button>
                 <button type="button" id="openAuditRulesBtn" class="px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer text-left">🔍 Forensic audit rules</button>
                 <button type="button" id="lockSessionLogoutBtn" class="px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-rose-950 border border-slate-700 hover:border-rose-500/50 text-xs font-bold text-slate-300 hover:text-rose-300 cursor-pointer text-left">
@@ -15824,6 +15830,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
             'Please review, correct and resubmit the drawing (and any affected BQ clarification).',
             '',
             'Regards,',
+            promPmName(),
             'Project Manager'
           ].join('\n');
           html += `
@@ -17124,7 +17131,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '9-Dec-zzzzzzzzzzzzzzz';
+      const APP_BUILD = '10-Dec-a';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -18333,6 +18340,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.getElementById('setCheckUpdBtn')?.addEventListener('click', () => { state.settingsPanelOpen = false; renderApp(); promCheckUpdate(true); });
         document.getElementById('setSiteModeBtn')?.addEventListener('click', () => { state.settingsPanelOpen = false; if (getCurrentProject()) { state.activeTab = 'site_mode'; renderApp(); window.scrollTo(0, 0); } else notify('Open a project first.'); });
         document.getElementById('setApkBtn')?.addEventListener('click', () => { window.open('https://github.com/fabianhotshotslewis-jpg/Prometheus-App/releases', '_blank'); });
+        document.getElementById('pmNameInput')?.addEventListener('change', (e) => { const v = String(e.target.value || '').trim() || PM_NAME_DEFAULT; try { localStorage.setItem('prom_pm_name', v); localStorage.setItem('prom_role_user_name', v); } catch (er) {} state.roleUserName = v; notify('Name saved: ' + v); });
         document.getElementById('openManualBtn')?.addEventListener('click', () => { state.settingsPanelOpen = false; state.manualOpen = true; renderApp(); });
         document.getElementById('manualClose')?.addEventListener('click', () => { state.manualOpen = false; renderApp(); });
         document.getElementById('manualSearch')?.addEventListener('input', (e) => { const q = e.target.value.trim().toLowerCase(); document.querySelectorAll('#manualBody details').forEach((d) => { const hit = !q || d.textContent.toLowerCase().includes(q); d.style.display = hit ? '' : 'none'; if (q && hit) d.open = true; }); });
