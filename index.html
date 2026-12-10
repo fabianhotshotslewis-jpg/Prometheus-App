@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="9-Dec-zzzzzzzzzzzz">
+<meta name="prom-build" content="9-Dec-zzzzzzzzzzzzz">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -3323,7 +3323,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           const isShadow = line.poolCategory === 'PROVISIONAL_SUM' || line.poolCategory === 'CONTINGENCY';
           const arText = ((line.description || '') + ' ' + (line.billSection || '')).toLowerCase();
           const arExempt = AR.skipList.length > 0 && AR.skipList.some((w) => arText.includes(w));
-          const arOn = AR.showFlags && !arExempt;
+          const arOn = AR.showFlags && !arExempt && !(bq && bq.flagAck);
 
           // "Previously certified" can only come from earlier saved claims. A first-pass read of a percentage sheet could
           // leave a money figure here (e.g. 33,400,000), which produced absurd "claimed this claim" totals.
@@ -13442,7 +13442,8 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                     ? `<div class="p-6 text-center text-xs text-emerald-300 font-bold bg-emerald-500/10 border border-emerald-400/40 rounded-xl">
                         ✅ Zero forensic red flags detected on ${escapeHTML(claim.claimNumber)}.
                       </div>`
-                    : `<div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    : `${!state.security.currentRole || state.security.currentRole === 'PM' ? `<div class="flex flex-wrap items-center justify-between gap-2 rounded-xl p-2.5" style="background:#ecfdf5;color:#064e3b;border:1px solid #10b981"><span class="text-xs font-bold">You decide what stands. Dismiss a flag and your own % stays as signed off; nothing is reduced by the audit for that item.</span><button type="button" id="dismissAllFlagsBtn" class="px-3 py-1.5 rounded-lg text-xs font-black uppercase cursor-pointer" style="background:#059669;color:#fff">✓ Dismiss all ${new Set(ipc.redFlags.map((f) => f.bqItemId)).size} flagged items</button></div>` : ''}
+                      <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                         ${ipc.redFlags
                           .map(
                             (rf) => `
@@ -13457,12 +13458,14 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                             </div>
                             <div class="text-xs font-bold text-white">${escapeHTML(rf.description)}</div>
                             <div class="text-[11px] text-slate-300">${escapeHTML(rf.detail)}</div>
+                            ${!state.security.currentRole || state.security.currentRole === 'PM' ? `<div class="flex flex-wrap gap-1.5 pt-1"><button type="button" data-dismiss-flag="${escapeHTML(rf.bqItemId || '')}" class="px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer" style="background:#059669;color:#fff">✓ Dismiss flag — keep my %</button><span class="px-2.5 py-1 rounded-lg text-[11px] font-black" style="background:#7c3aed;color:#fff">✋ Open to set my own %</span></div>` : ''}
                           </div>
                         `
                           )
                           .join('')}
                       </div>`
                 }
+                ${(() => { const dis = (project.bqItems || []).filter((b) => b.flagAck); if (!dis.length) return ''; return `<details class="text-xs"><summary class="cursor-pointer font-black text-slate-300">Dismissed flags (${dis.length}) — tap to review or restore</summary><div class="flex flex-col gap-1.5 mt-2">${dis.map((b) => `<div class="prom-subcard p-2 flex flex-wrap items-center justify-between gap-2"><span class="text-[11px] text-slate-200"><b>[${escapeHTML(b.itemCode)}]</b> ${escapeHTML(String(b.description || '').slice(0, 70))} — ${escapeHTML(b.flagAck.reason || '')}</span><button type="button" data-restore-flag="${escapeHTML(b.id)}" class="px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer" style="background:#e2e8f0;color:#0f172a">Restore flag</button></div>`).join('')}</div></details>`; })()}
               </div>
 
               <!-- Item-by-Item Valuation Adjustment Notes -->
@@ -14362,6 +14365,15 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
 
       function renderM2Modals(project) {
         let html = renderM2FlagModal(project);
+        if (state.m2DismissModal) {
+          const dm = state.m2DismissModal;
+          html += `<div class="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4"><div class="prom-card max-w-md w-full p-5 flex flex-col gap-3 border-emerald-400/60">
+            <div class="text-xs font-black uppercase text-white">✓ Dismiss ${dm.ids.length === 1 ? 'this flag' : dm.ids.length + ' flagged items'}</div>
+            <div class="text-xs text-slate-300">Your signed-off % stays as it is and the audit stops flagging ${dm.ids.length === 1 ? 'this item' : 'these items'}. The reason is saved in the System Audit and you can restore the flag any time.</div>
+            <input id="dismissReasonIn" type="text" placeholder="Reason (required) — e.g. checked on site, agreed with contractor" class="w-full bg-slate-950 border border-slate-600 rounded px-2 py-2 text-xs text-white" />
+            <div class="flex justify-end gap-2"><button type="button" id="dismissCancelBtn" class="px-3 py-1.5 rounded-lg bg-slate-200 text-slate-900 text-xs font-bold cursor-pointer">Cancel</button><button type="button" id="dismissOkBtn" class="px-4 py-1.5 rounded-lg text-xs font-black uppercase cursor-pointer" style="background:#059669;color:#fff">Dismiss</button></div>
+          </div></div>`;
+        }
         if (state.m2DraftModal) {
           const d = state.m2DraftModal;
           html += `
@@ -17080,7 +17092,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '9-Dec-zzzzzzzzzzzz';
+      const APP_BUILD = '9-Dec-zzzzzzzzzzzzz';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -20723,6 +20735,17 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           renderApp();
         });
 
+        document.querySelectorAll('[data-dismiss-flag]').forEach((b) => b.addEventListener('click', (ev) => { ev.stopPropagation(); state.m2DismissModal = { ids: [b.getAttribute('data-dismiss-flag')] }; renderApp(); setTimeout(() => document.getElementById('dismissReasonIn')?.focus(), 30); }));
+        document.getElementById('dismissAllFlagsBtn')?.addEventListener('click', () => { const p = getCurrentProject(); const ipc = computeModule2Certificate(p); state.m2DismissModal = { ids: Array.from(new Set(ipc.redFlags.map((f) => f.bqItemId).filter(Boolean))) }; renderApp(); setTimeout(() => document.getElementById('dismissReasonIn')?.focus(), 30); });
+        document.getElementById('dismissCancelBtn')?.addEventListener('click', () => { state.m2DismissModal = null; renderApp(); });
+        document.getElementById('dismissOkBtn')?.addEventListener('click', () => {
+          const p = getCurrentProject(); const dm = state.m2DismissModal; if (!p || !dm) return;
+          const reason = (document.getElementById('dismissReasonIn')?.value || '').trim(); if (!reason) { notify('⚠️ Type a reason — it is saved in the audit trail.'); return; }
+          let n = 0; dm.ids.forEach((id) => { const bq = (p.bqItems || []).find((i) => i.id === id); if (!bq) return; bq.flagAck = { reason, by: (state.roleUserName || '').trim(), at: new Date().toISOString() }; n++; });
+          appendImmutableAuditEntry(p, { projectSection: 'Module 2 • Forensic audit', fieldChanged: 'Red flag dismissed by PM', oldValue: n + ' item(s) flagged', newValue: 'Dismissed — PM % stands', reasonNote: reason });
+          state.m2DismissModal = null; persistState(); notify('✓ ' + n + ' flag(s) dismissed'); renderApp();
+        });
+        document.querySelectorAll('[data-restore-flag]').forEach((b) => b.addEventListener('click', () => { const p = getCurrentProject(); const bq = (p.bqItems || []).find((i) => i.id === b.getAttribute('data-restore-flag')); if (!bq) return; delete bq.flagAck; appendImmutableAuditEntry(p, { projectSection: 'Module 2 • Forensic audit', fieldChanged: 'Dismissed flag restored', oldValue: 'Dismissed', newValue: 'Audit applies again', reasonNote: '[' + bq.itemCode + ']' }); persistState(); notify('Flag restored'); renderApp(); }));
         document.querySelectorAll('[data-m2-flag-open]').forEach((el) => {
           el.addEventListener('click', () => {
             const id = el.getAttribute('data-m2-flag-open');
