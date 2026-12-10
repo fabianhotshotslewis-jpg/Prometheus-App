@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="9-Dec-zzzzzzzzzz">
+<meta name="prom-build" content="9-Dec-zzzzzzzzzzz">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -13297,7 +13297,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
             <div class="grid grid-cols-2 md:grid-cols-5 gap-2">
               ${fig('Claimed this IPC', c.claimedPeriod != null ? formatJMD(c.claimedPeriod) : '—')}${fig('Gross recorded to date', formatJMD(c.grossCertified))}${fig('Recorded this IPC', formatJMD(c.grossThisPeriod), 'text-emerald-300')}${fig('Net payable', formatJMD(c.netPayableTotal))}${fig('Paid so far', formatJMD(paid), 'text-emerald-300')}
             </div>
-            ${c.manual ? `<div class="flex flex-wrap items-center gap-2 text-[11px]">${c.grossEstimated ? '<span class="px-2 py-0.5 rounded font-black" style="background:#f59e0b;color:#111">≈ estimated from the payment</span>' : ''}<label class="text-slate-300 font-bold">Signed off to date (J$)<input type="number" step="0.01" min="0" data-fixg-in="${escapeHTML(c.id)}" value="${Number(c.grossCertified) || 0}" class="ml-2 w-44 bg-slate-950 border border-slate-600 rounded px-2 py-1 text-xs text-white font-mono-num"/></label><button type="button" data-fixg="${escapeHTML(c.id)}" class="px-3 py-1 rounded-lg bg-emerald-500 text-slate-950 font-black uppercase cursor-pointer">Correct</button></div>` : ''}
+            ${c.manual ? `<div class="flex flex-wrap items-center gap-2 text-[11px]">${c.grossEstimated ? '<span class="px-2 py-0.5 rounded font-black" style="background:#f59e0b;color:#111">≈ estimated from the payment</span>' : ''}<label class="text-slate-300 font-bold">Signed off to date (J$)<input type="number" step="0.01" min="0" data-fixg-in="${escapeHTML(c.id)}" value="${Number(c.grossCertified) || 0}" class="ml-2 w-44 bg-slate-950 border border-slate-600 rounded px-2 py-1 text-xs text-white font-mono-num"/></label><label class="text-slate-300 font-bold">Date<input type="date" data-fixd-in="${escapeHTML(c.id)}" value="${escapeHTML(String(c.valuationDate || '').slice(0, 10))}" class="ml-2 bg-slate-950 border border-slate-600 rounded px-2 py-1 text-xs text-white"/></label><button type="button" data-fixg="${escapeHTML(c.id)}" class="px-3 py-1 rounded-lg bg-emerald-500 text-slate-950 font-black uppercase cursor-pointer">Correct</button></div>` : ''}
             <div class="text-[10px] text-slate-400">${c.sourceFileName ? 'Source: ' + escapeHTML(c.sourceFileName) + ' · ' : ''}${c.approvedAt ? 'Approved ' + escapeHTML(String(c.approvedAt).slice(0, 10)) + ' · ' : ''}${c.archivedAt ? 'Recorded ' + escapeHTML(String(c.archivedAt).slice(0, 10)) : ''}${c.redFlagCount ? ' · ' + c.redFlagCount + ' red flag(s) at approval' : ''}${c.approvedReason ? ' · "' + escapeHTML(c.approvedReason) + '"' : ''}</div>
             ${snap.length ? `<details class="text-[11px] text-slate-300"><summary class="cursor-pointer text-cyan-300 font-bold">Lines in this claim (${snap.length})</summary><div class="overflow-x-auto mt-1"><table class="w-full text-left text-[11px]"><thead><tr class="text-slate-400"><th class="pr-2">Item</th><th class="pr-2">Description</th><th class="pr-2 text-right">Claimed %</th><th class="pr-2 text-right">Certified %</th><th class="pr-2 text-right">Claimed</th><th class="text-right">Certified</th></tr></thead><tbody>${snap.map((l) => `<tr><td class="pr-2 font-mono-num">${escapeHTML(l.itemCode)}</td><td class="pr-2">${escapeHTML(String(l.description || '').slice(0, 70))}</td><td class="pr-2 text-right font-mono-num">${(Number(l.claimedPct) || 0).toFixed(1)}</td><td class="pr-2 text-right font-mono-num">${(Number(l.certifiedPct) || 0).toFixed(1)}</td><td class="pr-2 text-right font-mono-num">${formatJMD(l.claimedAmt)}</td><td class="text-right font-mono-num">${formatJMD(l.certifiedAmt)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
           </div>`;
@@ -17069,7 +17069,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '9-Dec-zzzzzzzzzz';
+      const APP_BUILD = '9-Dec-zzzzzzzzzzz';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -20426,7 +20426,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         document.querySelectorAll('[data-fixg]').forEach((b) => b.addEventListener('click', () => {
           const project = getCurrentProject(); if (!project) return; const id = b.getAttribute('data-fixg'); const rec = (project.certifiedCertificates || []).find((x) => x.id === id); if (!rec) return;
           const inp = document.querySelector('[data-fixg-in="' + id.replace(/"/g, '') + '"]'); const v = Math.round((Number(inp && inp.value) || 0) * 100) / 100; if (!(v > 0)) { notify('⚠️ Enter the signed-off amount to date.'); return; }
-          const old = rec.grossCertified; rec.grossCertified = v; delete rec.grossEstimated;
+          const old = rec.grossCertified; rec.grossCertified = v; delete rec.grossEstimated; const dIn = document.querySelector('[data-fixd-in="' + id.replace(/"/g, '') + '"]'); if (dIn && dIn.value) { rec.valuationDate = dIn.value; rec.submittedDate = dIn.value; } rec.approvedReason = String(rec.approvedReason || '').replace(/\s*·?\s*(Certified|Signed-off) figure estimated[^·]*/i, '').trim(); m2SortCerts(project);
           rec.retentionDeducted = Math.round(v * ((Number(project.retentionPct) || 0) / 100) * 100) / 100;
           const prior = project.certifiedCertificates.filter((c) => c !== rec && String(c.valuationDate) < String(rec.valuationDate)).reduce((m, c) => Math.max(m, Number(c.grossCertified) || 0), 0);
           rec.grossThisPeriod = Math.max(0, Math.round((v - prior) * 100) / 100);
