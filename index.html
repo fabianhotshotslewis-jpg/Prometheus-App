@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="9-Dec-zzzzzzz">
+<meta name="prom-build" content="9-Dec-zzzzzzzz">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -14087,6 +14087,12 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
           <div class="flex flex-col gap-3">
             ${renderQsReviewCard(project, 'CLAIM')}
             ${(() => {
+              const cv0 = claim.coverSheet; if (!cv0 || !(Number(cv0.prevClaimed) > 0)) return '';
+              const onRecord = (project.certifiedCertificates || []).reduce((m, c) => Math.max(m, Number(c.grossCertified) || 0), 0);
+              if (onRecord >= Number(cv0.prevClaimed) * 0.5) return '';
+              return `<div class="rounded-xl p-3 flex flex-wrap items-center justify-between gap-2" style="background:#dc2626;color:#fff"><div class="text-sm font-black">⚠️ Claim ${cv0.claimNo - 1} (${formatJMD(cv0.prevClaimed)}) is not in your Claim History, so the net payable below still includes it. ${promExplain('This claim only asks for ' + formatJMD(cv0.amountDue) + ' because ' + formatJMD(cv0.prevClaimed) + ' was claimed on the earlier claim. PROMETHEUS only knows what is saved in Claim History, so it works the net payable out from the start of the job. Add the earlier claim (and the payment you made on it) and the net payable drops to the right figure.', 'Why?')}</div><button type="button" id="m2GoAddEarlier" class="px-3 py-1.5 rounded-lg font-black text-xs uppercase cursor-pointer" style="background:#fff;color:#991b1b">Add Claim ${cv0.claimNo - 1} to history</button></div>`;
+            })()}
+            ${(() => {
               const cv = claim.coverSheet; if (!cv) return '';
               if (cv.summaryFormat) {
                 const mine = Number(ipc.totalContractorClaimedCum) || 0; const d1 = mine - cv.claimedToDate; const thisClaim = cv.claimedToDate - (cv.prevClaimed || 0);
@@ -17022,7 +17028,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '9-Dec-zzzzzzz';
+      const APP_BUILD = '9-Dec-zzzzzzzz';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -20369,6 +20375,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           } else if (!m2RecordPayment(project, el.target.value, amt, date, ref)) { notify('⚠️ Could not record that payment.'); return; }
           state.payModal = false; persistState(); renderApp();
         });
+        document.getElementById('m2GoAddEarlier')?.addEventListener('click', () => { state.module2SubTab = 'history'; renderApp(); setTimeout(() => { const d = document.querySelector('#m2BackdatedForm')?.closest('details'); if (d) { d.open = true; d.scrollIntoView({ block: 'center' }); } }, 60); });
         document.getElementById('m2BackdatedForm')?.addEventListener('submit', (e) => {
           e.preventDefault(); const project = getCurrentProject(); if (!project) return; const el = e.target.elements;
           const r = m2AddBackdatedIpc(project, { num: el.num.value, date: el.date.value, claimed: el.claimed.value, gross: el.gross.value, net: el.net.value, file: el.file.value.trim(), note: el.note.value.trim() });
