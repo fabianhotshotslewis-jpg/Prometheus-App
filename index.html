@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="9-Dec-zzzzzz">
+<meta name="prom-build" content="9-Dec-zzzzzzz">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -4891,6 +4891,22 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         });
       }
 
+      function promConfirm(msg) {
+        return new Promise((resolve) => {
+          const old = document.getElementById('promConfirmBox'); if (old) old.remove();
+          const d = document.createElement('div'); d.id = 'promConfirmBox';
+          d.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,.78);display:flex;align-items:center;justify-content:center;padding:16px';
+          const card = document.createElement('div');
+          card.style.cssText = 'background:#fff;color:#0f172a;border-radius:16px;max-width:460px;width:100%;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.5);font-family:inherit';
+          const p = document.createElement('div'); p.style.cssText = 'white-space:pre-wrap;font-size:14px;font-weight:600;line-height:1.45;margin-bottom:16px'; p.textContent = String(msg);
+          const row = document.createElement('div'); row.style.cssText = 'display:flex;justify-content:flex-end;gap:8px';
+          const mk = (t, bg, fg, v) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.style.cssText = 'padding:8px 16px;border-radius:10px;font-weight:800;font-size:13px;cursor:pointer;border:0;background:' + bg + ';color:' + fg; b.onclick = () => { d.remove(); document.removeEventListener('keydown', kd, true); resolve(v); }; return b; };
+          const kd = (e) => { if (e.key === 'Escape') { d.remove(); document.removeEventListener('keydown', kd, true); resolve(false); } };
+          document.addEventListener('keydown', kd, true);
+          const no = mk('Cancel', '#e2e8f0', '#0f172a', false); const yes = mk('OK', '#059669', '#fff', true);
+          row.appendChild(no); row.appendChild(yes); card.appendChild(p); card.appendChild(row); d.appendChild(card); document.body.appendChild(d); setTimeout(() => yes.focus(), 0);
+        });
+      }
       function renderAdminPinModal() {
         const modal = state.adminModal;
         if (!modal) return '';
@@ -8031,16 +8047,16 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           else if (field.charAt(0) === 'c' && t.claims[Number(idx)]) { const r = t.claims[Number(idx)]; if (field !== 'cpaid') r.locked = true; if (field === 'cpaid') r.paid = ptNum(v); else if (field === 'cdate') { r.date = v; r.dateFix = ''; } else if (field === 'cclaimed') r.claimed = ptNum(v); else if (field === 'ccert') r.certified = ptNum(v); else if (field === 'cstatus') r.status = v; }
           persistState(); renderApp();
         }));
-        document.querySelectorAll('[data-pt-act]').forEach((b) => b.addEventListener('click', () => {
+        document.querySelectorAll('[data-pt-act]').forEach((b) => b.addEventListener('click', async () => {
           const [act, ...rest] = b.dataset.ptAct.split('|'); const key = rest.slice(0, 2).join('|'); const idx = rest[2];
           if (act === 'back') { state.activeTab = 'home'; renderApp(); return; }
           if (act === 'toggle') { state.ptOpen[key] = !state.ptOpen[key]; renderApp(); return; }
           if (act === 'open') { state.ptOpen[rest.join('|')] = true; renderApp(); return; }
           if (act === 'addcontract') { (state.payExtra = state.payExtra || []).push(Object.assign(ptNew(), { id: 'px-' + Date.now(), school: '', contractor: '' })); persistState(); renderApp(); return; }
           if (act === 'addclaim') { const f = find(key); if (!f) return; f.t.claims.push({ date: '', claimed: null, certified: null, status: '', locked: true }); state.ptOpen[key] = true; persistState(); renderApp(); return; }
-          if (act === 'delclaim') { const f = find(key); if (!f) return; const rw = f.t.claims[Number(idx)]; if (!rw) return; if (!window.confirm('Delete claim ' + (Number(idx) + 1) + '?')) return; const undo = { extra: JSON.stringify(state.payExtra || []), proj: {} }; (state.projects || []).forEach((p) => { if (p.payTracker) undo.proj[p.id] = JSON.stringify(p.payTracker); }); if (f.p && rw.ai != null) { f.t.hiddenAi = (f.t.hiddenAi || []).concat([rw.ai]); } f.t.claims.splice(Number(idx), 1); state.ptUndo = undo; state.ptNote = 'Claim deleted from the Payment Tracker' + (f.p && rw.ai != null ? ' (the certificate itself is untouched in Claims & IPC).' : '.'); persistState(); renderApp(); return; }
+          if (act === 'delclaim') { const f = find(key); if (!f) return; const rw = f.t.claims[Number(idx)]; if (!rw) return; if (!(await promConfirm('Delete claim ' + (Number(idx) + 1) + '?'))) return; const undo = { extra: JSON.stringify(state.payExtra || []), proj: {} }; (state.projects || []).forEach((p) => { if (p.payTracker) undo.proj[p.id] = JSON.stringify(p.payTracker); }); if (f.p && rw.ai != null) { f.t.hiddenAi = (f.t.hiddenAi || []).concat([rw.ai]); } f.t.claims.splice(Number(idx), 1); state.ptUndo = undo; state.ptNote = 'Claim deleted from the Payment Tracker' + (f.p && rw.ai != null ? ' (the certificate itself is untouched in Claims & IPC).' : '.'); persistState(); renderApp(); return; }
           if (act === 'unlock') { const f = find(key); if (f && f.t.claims[Number(idx)]) { f.t.claims[Number(idx)].locked = false; persistState(); renderApp(); } return; }
-          if (act === 'delextra') { if (!window.confirm('Remove this contract from the tracker?')) return; const [, id] = key.split('|'); state.payExtra = (state.payExtra || []).filter((x) => x.id !== id); persistState(); renderApp(); return; }
+          if (act === 'delextra') { if (!(await promConfirm('Remove this contract from the tracker?'))) return; const [, id] = key.split('|'); state.payExtra = (state.payExtra || []).filter((x) => x.id !== id); persistState(); renderApp(); return; }
           if (act === 'import') { document.getElementById('ptFile')?.click(); return; }
           if (act === 'undo') { if (state.ptUndo) { state.payExtra = JSON.parse(state.ptUndo.extra); (state.projects || []).forEach((p) => { p.payTracker = state.ptUndo.proj[p.id] ? JSON.parse(state.ptUndo.proj[p.id]) : undefined; if (!p.payTracker) delete p.payTracker; }); state.ptUndo = null; state.ptNote = 'The import was undone.'; persistState(); renderApp(); } return; }
           if (act === 'pdf') { openPrintPdfWindow('Payment Tracker', ptReportHtml(), 'PROMETHEUS Payment Tracker'); return; }
@@ -10992,7 +11008,7 @@ ${String(dr.text || '').slice(0, 7000) || '(none)'}`;
           state.refLibrary.unshift({ id: 'ref-' + Date.now(), bq, bqName, name: d.name.trim(), projectId: bq ? '' : (d.projectId || ''), jobType: d.jobType, storeys: d.storeys, rooms: d.rooms, floorArea: Number(String(d.floorArea).replace(/,/g, '')) || '', roofArea: Number(String(d.roofArea).replace(/,/g, '')) || '', notes: d.notes, thumb: d.thumb, files: d.files.map((x) => x.name), addedAt: new Date().toISOString() });
           state.libDraft = null; persistState(); notify('📚 Added to the reference library'); renderApp();
         });
-        document.querySelectorAll('[data-lib-del]').forEach((b) => b.addEventListener('click', () => { if (!window.confirm('Remove this job from the library? Its project and BQ are not affected.')) return; state.refLibrary.splice(+b.dataset.libDel, 1); persistState(); renderApp(); }));
+        document.querySelectorAll('[data-lib-del]').forEach((b) => b.addEventListener('click', async () => { if (!(await promConfirm('Remove this job from the library? Its project and BQ are not affected.'))) return; state.refLibrary.splice(+b.dataset.libDel, 1); persistState(); renderApp(); }));
       }
       // Scale quantities from one past job: each blank line takes the matching line's quantity times the factor (0.5 = half the size).
       function scopeScaleFromJob(bq, rec, factor) {
@@ -11280,10 +11296,10 @@ ${String(dr.text || '').slice(0, 7000) || '(none)'}`;
         on('measAddRow', 'click', () => { keep(); pullMeas(); const last = d.meas.rows[d.meas.rows.length - 1]; d.meas.rows.push({ section: last ? last.section : '', label: '', size: '', unit: '', amount: '' }); renderApp(); });
         document.querySelectorAll('[data-m-del]').forEach((b) => b.addEventListener('click', () => { keep(); pullMeas(); d.meas.rows.splice(+b.dataset.mDel, 1); measRun(); renderApp(); }));
         on('measCalc', 'click', () => { keep(); measRun(); renderApp(); });
-        on('measToBq', 'click', () => {
+        on('measToBq', 'click', async () => {
           keep(); measRun(); const bq = measBqFrom(d.meas.result.qty); const lib = scopeRateLibrary(project.id);
           bq.sections.forEach((s) => s.items.forEach((it, i) => { it.code = scopeCode(i); it.rate = ''; it.rateSrc = ''; scopePriceItem(it, lib); }));
-          if (d.bq && d.bq.sections && !window.confirm('Replace the draft BQ below with one built from the measurements?')) return;
+          if (d.bq && d.bq.sections && !(await promConfirm('Replace the draft BQ below with one built from the measurements?'))) return;
           d.bq = bq; d.bqNote = 'Built from the measurement sheet: every quantity is calculated, with the working shown under it.' + (lib.length ? '' : ' No other project has a BQ with rates yet, so no rates were suggested.'); renderApp();
         });
         on('measFill', 'click', () => { keep(); measRun(); const n = measLinkBq(d.bq, d.meas.result.qty); d.bqEstNote = `${n} draft BQ line${n === 1 ? '' : 's'} linked to a measured quantity (amber text under each line). Use the "linked to" list under a line to change it.`; renderApp(); });
@@ -11383,10 +11399,10 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
         document.querySelectorAll('[data-bq-del]').forEach((b) => b.addEventListener('click', () => { keep(); pull(); pullBq(); const [si, ii] = b.dataset.bqDel.split(':').map(Number); d.bq.sections[si].items.splice(ii, 1); d.bq.sections[si].items.forEach((it, i) => { it.code = scopeCode(i); }); renderApp(); }));
         const bqRows = () => { pullBq(); const out = []; d.bq.sections.forEach((s) => s.items.forEach((it, i) => { if (String(it.description || '').trim()) out.push({ section: s.heading, code: scopeCode(i), description: it.description.trim(), unit: it.unit, qty: Number(it.qty) || 0, rate: Number(it.rate) || 0 }); })); return out; };
         on('bqXlsx', 'click', () => { keep(); pull(); const rows = bqRows(); const aoa = [['Item', 'Description', 'Unit', 'Quantity', 'Rate', 'Amount']]; let last = null; rows.forEach((r) => { if (r.section !== last) { aoa.push(['', r.section.toUpperCase(), '', '', '', '']); last = r.section; } aoa.push([r.code, r.description, r.unit, r.qty || '', r.rate || '', r.qty && r.rate ? r.qty * r.rate : '']); }); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'BQ'); XLSX.writeFile(wb, (d.title || 'Draft BQ').replace(/[^\w\- ]+/g, '') + ' - draft BQ.xlsx'); });
-        on('bqApply', 'click', () => {
+        on('bqApply', 'click', async () => {
           keep(); pull(); const rows = bqRows(); if (!rows.length) { notify('⚠️ The BQ is empty.'); return; }
           if (project.baselineLocked && (project.bqItems || []).length) { notify('⚠️ This project\'s BQ baseline is locked. Download the Excel and use Import BQ with the admin PIN instead.'); return; }
-          if ((project.bqItems || []).length && !window.confirm(`This project already has ${(project.bqItems || []).length} BQ lines. Replace them with these ${rows.length} draft lines?`)) return;
+          if ((project.bqItems || []).length && !(await promConfirm(`This project already has ${(project.bqItems || []).length} BQ lines. Replace them with these ${rows.length} draft lines?`))) return;
           const ts = Date.now();
           project.bqItems = rows.map((r, i) => ({ id: `bq-${ts}-${i}`, billSection: r.section, subHeading: '', itemCode: r.code, description: r.description, unit: r.unit, contractQty: r.qty, rate: r.rate, amount: Math.round(r.qty * r.rate * 100) / 100, poolCategory: 'PHYSICAL', poolType: 'PHYSICAL', pmVerifiedPct: 0, isOmitted: false, areaHeading: '', structureHeading: '', structurePart: '', partName: '', partLabel: '' }));
           project.headingsRefreshed = 'v3'; project.generalSummaryBenchmark = []; project.generalSummaryContractSum = 0; project.revisionCode = 'Rev 0 (draft built from scope of works)';
@@ -11514,8 +11530,8 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
           state.schImport = { fileName: project.schedule.fileName || 'Current schedule', tasks: JSON.parse(JSON.stringify(project.schedule.tasks)), droppedSummaries: 0, as: 'EDIT' };
           renderApp();
         });
-        on('schClearBtn', 'click', () => {
-          if (!confirm('Remove the loaded schedule and its progress history from this project?')) return;
+        on('schClearBtn', 'click', async () => {
+          if (!(await promConfirm('Remove the loaded schedule and its progress history from this project?'))) return;
           appendImmutableAuditEntry(project, { projectSection: 'Schedule & Programme', fieldChanged: 'Schedule removed', oldValue: `${(project.schedule.tasks || []).length} tasks`, newValue: 'none', reasonNote: 'PM removed the loaded schedule' });
           project.schedule = null; project.scheduleBaseline = null; project.scheduleHistory = []; project.scheduleProgressLog = []; state.schAi = null; persistState(); renderApp();
         });
@@ -16153,11 +16169,11 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           const f = e.target.files && e.target.files[0];
           if (!f) return;
           const rd = new FileReader();
-          rd.onload = () => {
+          rd.onload = async () => {
             try {
               const obj = JSON.parse(String(rd.result));
               if (!obj || obj.format !== 'prometheus-backup' || !obj.data || !Array.isArray(obj.data.projects)) throw new Error('This is not a PROMETHEUS backup file.');
-              if (!window.confirm('Import "' + f.name + '" (' + obj.data.projects.length + ' project(s))?\n\nThis REPLACES everything currently saved in this copy of PROMETHEUS.')) return;
+              if (!(await promConfirm('Import "' + f.name + '" (' + obj.data.projects.length + ' project(s))?\n\nThis REPLACES everything currently saved in this copy of PROMETHEUS.'))) return;
               localStorage.setItem(MODULE1_STORAGE_KEY, JSON.stringify(obj.data));
               if (obj.cloudCode) localStorage.setItem(CLOUD_CODE_KEY, obj.cloudCode);
               if (obj.roleUserName) localStorage.setItem('prom_role_user_name', obj.roleUserName);
@@ -16249,11 +16265,11 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
 
         // PM signs off a drawing that both Engineer and QS signed off -> creates a Procurement package.
         document.querySelectorAll('[data-m6-pm-signoff]').forEach((btn) => {
-          btn.addEventListener('click', () => {
+          btn.addEventListener('click', async () => {
             const project = getCurrentProject();
             const sub = (project.drawingSubmissions || []).find((d) => d.id === btn.getAttribute('data-m6-pm-signoff'));
             if (!sub || getM6Gate(sub).stage !== 'READY_FOR_PM') return;
-            if (!window.confirm(`Sign off ${sub.drawingRef || 'this drawing'} and send it to Procurement?`)) return;
+            if (!(await promConfirm(`Sign off ${sub.drawingRef || 'this drawing'} and send it to Procurement?`))) return;
             sub.pmDecision = 'SIGNED_OFF';
             sub.pmDecisionNote = '';
             sub.pmDecidedAt = new Date().toISOString();
@@ -16924,13 +16940,13 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         });
 
         document.querySelectorAll('[data-pm-send-to-qs]').forEach((btn) => {
-          btn.addEventListener('click', () => {
+          btn.addEventListener('click', async () => {
             const role = state.security.currentRole;
             if (role && role !== 'PM') return;
             const project = getCurrentProject();
             const subj = resolveQsSubject(project, btn.getAttribute('data-pm-send-to-qs'));
             if (!subj) return;
-            if (!window.confirm(`Send ${subj.label} to the QS for review?`)) return;
+            if (!(await promConfirm(`Send ${subj.label} to the QS for review?`))) return;
             const now = new Date().toISOString();
             const prev = subj.obj.qsReview;
             subj.obj.qsReview = { status: 'WITH_QS', sentAt: now, decidedAt: '', by: '', reason: '', history: (prev && prev.history) || [] };
@@ -17006,7 +17022,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '9-Dec-zzzzzz';
+      const APP_BUILD = '9-Dec-zzzzzzz';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -19314,10 +19330,10 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             renderApp();
           });
         });
-        document.getElementById('voRollPeriodBtn')?.addEventListener('click', () => {
+        document.getElementById('voRollPeriodBtn')?.addEventListener('click', async () => {
           const project = getCurrentProject();
           const vo = (project.variationOrders || []).find((v) => v.id === state.voBreakdownModalId);
-          if (!vo || !window.confirm('Close this valuation period? Present quantities move into Previous and reset to zero.')) return;
+          if (!vo || !(await promConfirm('Close this valuation period? Present quantities move into Previous and reset to zero.'))) return;
           const before = voTotals(vo).toDate;
           (vo.items || []).forEach((l) => { l.prevQty = (Number(l.prevQty) || 0) + (Number(l.presentQty) || 0); l.presentQty = 0; });
           appendImmutableAuditEntry(project, {
@@ -19787,14 +19803,14 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         });
 
         document.querySelectorAll('[data-m5-delete-project-report]').forEach((btn) => {
-          btn.addEventListener('click', () => {
+          btn.addEventListener('click', async () => {
             const projId = btn.getAttribute('data-m5-proj-id');
             const repId = btn.getAttribute('data-m5-delete-project-report');
             const project = (state.projects || []).find((p) => p.id === projId);
             if (!project) return;
             const rep = (project.monthlyReportArchive || []).find((r) => r.id === repId);
             if (!rep) return;
-            if (!window.confirm(`Delete the archived "${rep.monthLabel}" report for ${project.name}? This only removes the saved copy — you can always generate a fresh one again.`)) return;
+            if (!(await promConfirm(`Delete the archived "${rep.monthLabel}" report for ${project.name}? This only removes the saved copy — you can always generate a fresh one again.`))) return;
             project.monthlyReportArchive = (project.monthlyReportArchive || []).filter((r) => r.id !== repId);
             persistState();
             notify(`🗑 Deleted archived report: ${project.name} (${rep.monthLabel})`);
@@ -19803,11 +19819,11 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         });
 
         document.querySelectorAll('[data-m5-delete-portfolio-report]').forEach((btn) => {
-          btn.addEventListener('click', () => {
+          btn.addEventListener('click', async () => {
             const repId = btn.getAttribute('data-m5-delete-portfolio-report');
             const rep = (state.monthlyPortfolioReportArchive || []).find((r) => r.id === repId);
             if (!rep) return;
-            if (!window.confirm(`Delete the archived portfolio report for ${rep.monthLabel}? This only removes the saved copy — you can always generate a fresh one again.`)) return;
+            if (!(await promConfirm(`Delete the archived portfolio report for ${rep.monthLabel}? This only removes the saved copy — you can always generate a fresh one again.`))) return;
             state.monthlyPortfolioReportArchive = (state.monthlyPortfolioReportArchive || []).filter((r) => r.id !== repId);
             persistState();
             notify(`🗑 Deleted archived portfolio report: ${rep.monthLabel}`);
@@ -20334,9 +20350,9 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         el.addEventListener('change', handler);
       }
       function bindModule2Events() {
-        document.getElementById('m2CloseClaimBtn')?.addEventListener('click', () => {
+        document.getElementById('m2CloseClaimBtn')?.addEventListener('click', async () => {
           const project = getCurrentProject(); if (!project) return; const num = project.activeClaim.claimNumber;
-          if (!window.confirm('Save ' + num + ' to the claim history and open the next claim?')) return;
+          if (!(await promConfirm('Save ' + num + ' to the claim history and open the next claim?'))) return;
           const rec = m2CloseActiveClaim(project); if (rec) { notify('📚 ' + rec.ipcNumber + ' saved to history — ' + project.activeClaim.claimNumber + ' is ready for upload'); renderApp(); }
         });
         document.querySelectorAll('[data-open-pay]').forEach((b) => b.addEventListener('click', () => { state.payModal = true; renderApp(); }));
@@ -20360,17 +20376,17 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           if (el.paid && el.paid.checked && Number(el.net.value) > 0) m2RecordPayment(project, r.rec.id, Math.round(Number(el.net.value) * 100) / 100, el.paidDate.value || el.date.value, (el.voucher.value || '').trim());
           notify('📚 ' + r.rec.ipcNumber + ' added to history' + (r.rec.grossEstimated ? ' (certified figure estimated from the payment)' : '')); renderApp();
         });
-        document.querySelectorAll('[data-m2hist-del]').forEach((b) => b.addEventListener('click', () => {
+        document.querySelectorAll('[data-m2hist-del]').forEach((b) => b.addEventListener('click', async () => {
           const project = getCurrentProject(); if (!project) return; const id = b.getAttribute('data-m2hist-del'); const k = project.certifiedCertificates.findIndex((x) => x.id === id); if (k < 0) return; const c = project.certifiedCertificates[k];
-          if (!window.confirm('Delete ' + c.ipcNumber + ' (' + formatJMD(c.grossThisPeriod) + ' certified) from this project?\n\nIt will also disappear from the Payment Tracker and the Executive payout figures.')) return;
+          if (!(await promConfirm('Delete ' + c.ipcNumber + ' (' + formatJMD(c.grossThisPeriod) + ' certified) from this project?\n\nIt will also disappear from the Payment Tracker and the Executive payout figures.'))) return;
           project.certifiedCertificates.splice(k, 1);
           const t = project.payTracker; if (t) { t.claims = (t.claims || []).filter((r) => r.ai !== k).map((r) => { if (r.ai != null && r.ai > k) r.ai -= 1; return r; }); t.hiddenAi = (t.hiddenAi || []).filter((x) => x !== k).map((x) => (x > k ? x - 1 : x)); }
           appendImmutableAuditEntry(project, { projectSection: `Claims & IPC • ${c.ipcNumber}`, fieldChanged: 'IPC Deleted', oldValue: `${c.ipcNumber} dated ${c.valuationDate}`, newValue: '—', reasonNote: 'Claim deleted by user.' });
           persistState(); renderApp();
         }));
-        document.getElementById('m2DiscardClaimBtn')?.addEventListener('click', () => {
+        document.getElementById('m2DiscardClaimBtn')?.addEventListener('click', async () => {
           const project = getCurrentProject(); if (!project || !project.activeClaim) return; const cl = project.activeClaim;
-          if (!window.confirm('Discard ' + cl.claimNumber + ' (the current claim) and clear all its uploaded quantities?\n\nSaved history claims are not touched.')) return;
+          if (!(await promConfirm('Discard ' + cl.claimNumber + ' (the current claim) and clear all its uploaded quantities?\n\nSaved history claims are not touched.'))) return;
           (cl.lines || []).forEach((l) => { l.totalClaimedQty = 0; l.presentQty = 0; l.claimedPct = 0; l.claimedRate = l.contractRate; });
           cl.status = 'DRAFT_FOR_REVIEW'; cl.sourceFileName = ''; cl.payments = []; cl.payoutStage = ''; cl.approvedAt = ''; cl.approvedReason = '';
           appendImmutableAuditEntry(project, { projectSection: `Claims & IPC • ${cl.claimNumber}`, fieldChanged: 'Current Claim Discarded', oldValue: cl.claimNumber, newValue: '—', reasonNote: 'Current claim discarded by user.' });
@@ -20388,9 +20404,9 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           const amt = Math.round((Number(f.elements.amt.value) || 0) * 100) / 100; if (!(amt > 0)) { notify('Enter the amount that was paid.'); return; }
           if (m2RecordPayment(project, f.getAttribute('data-m2pay-form'), amt, f.elements.date.value, f.elements.ref.value.trim())) renderApp();
         }));
-        document.querySelectorAll('[data-m2pay-del]').forEach((b) => b.addEventListener('click', () => {
+        document.querySelectorAll('[data-m2pay-del]').forEach((b) => b.addEventListener('click', async () => {
           const [cid, i] = b.getAttribute('data-m2pay-del').split('|'); const project = getCurrentProject(); if (!project) return;
-          if (!window.confirm('Remove this payment?')) return; m2RemovePayment(project, cid, Number(i)); renderApp();
+          if (!(await promConfirm('Remove this payment?'))) return; m2RemovePayment(project, cid, Number(i)); renderApp();
         }));
         document.querySelectorAll('[data-m2-subtab]').forEach((btn) => {
           btn.addEventListener('click', () => {
@@ -20488,12 +20504,12 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           const project = getCurrentProject();
           ensureModule2ProjectData(project);
           if (project.activeClaim.status === 'ADMIN_APPROVED_LOCKED' && !(project.certifiedCertificates || []).some((c) => c.ipcNumber === project.activeClaim.claimNumber)) {
-            if (!window.confirm(project.activeClaim.claimNumber + ' is approved & locked. Save it to the claim history and read this file as the next claim?')) { e.target.value = ''; return; }
+            if (!(await promConfirm(project.activeClaim.claimNumber + ' is approved & locked. Save it to the claim history and read this file as the next claim?'))) { e.target.value = ''; return; }
             const closed = m2CloseActiveClaim(project);
             if (closed) notify('📚 ' + closed.ipcNumber + ' saved to history — reading this file as ' + project.activeClaim.claimNumber);
           }
           if (project.activeClaim.status !== 'ADMIN_APPROVED_LOCKED' && project.activeClaim.sourceFileName && project.activeClaim.sourceFileName !== file.name) {
-            if (!window.confirm(project.activeClaim.claimNumber + ' already holds figures from "' + project.activeClaim.sourceFileName + '" and is not approved yet.\n\nUploading "' + file.name + '" will REPLACE those figures (it will not become a second claim).\n\nTo keep the first as its own claim: Cancel, approve & lock it, then upload this file.\n\nReplace now?')) { e.target.value = ''; return; }
+            if (!(await promConfirm(project.activeClaim.claimNumber + ' already holds figures from "' + project.activeClaim.sourceFileName + '" and is not approved yet.\n\nUploading "' + file.name + '" will REPLACE those figures (it will not become a second claim).\n\nTo keep the first as its own claim: Cancel, approve & lock it, then upload this file.\n\nReplace now?'))) { e.target.value = ''; return; }
           }
           const mode = project.activeClaim.ingestionMode || 'MODE_A';
           const res = await ingestContractorClaimFile(file, project, mode);
