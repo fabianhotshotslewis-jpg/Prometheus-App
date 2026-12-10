@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="9-Dec-zzzzzzzzzzzzzz">
+<meta name="prom-build" content="9-Dec-zzzzzzzzzzzzzzz">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -85,6 +85,28 @@ html[data-theme="light"] body .prom-ret{color:#475569!important;border-color:#cb
 html[data-theme="light"] body .prom-ret strong{color:#0f172a!important}
 html body .prom-tabs{scrollbar-width:none}
 html body .prom-tabs::-webkit-scrollbar{display:none}
+@media (max-width:640px){
+  body{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+  header.sticky{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:#0b1020!important}
+  header.sticky>div:first-child{flex-wrap:nowrap!important;align-items:flex-start!important}
+  header.sticky>div:first-child>div:first-child{flex:1 1 auto;min-width:0;display:flex;flex-wrap:wrap;gap:8px}
+  header .prom-hdr-logo{flex:1 0 100%}
+  header .prom-phase{display:none!important}
+  header select{flex:1 1 0;min-width:0;max-width:none!important}
+  header .prom-newbtn{font-size:0!important;padding:6px 12px!important}
+  header .prom-newbtn::before{content:'+';font-size:18px;line-height:1;font-weight:900}
+  header.sticky>div:nth-child(2){padding:0!important;margin:0!important;border:0!important;position:static!important}
+  header .prom-tabs{position:fixed!important;left:0;right:0;bottom:0;z-index:60;background:#0b1020;border-top:1px solid #1e293b;padding:6px 8px calc(6px + env(safe-area-inset-bottom));gap:4px!important;box-shadow:0 -8px 24px rgba(0,0,0,.35);scroll-snap-type:x proximity}
+  header .prom-tabs>*{flex:0 0 auto;scroll-snap-align:start;font-size:12px!important;padding:9px 12px!important;border-radius:12px!important;white-space:nowrap}
+  .prom-card .font-mono-num.font-black,.prom-card .font-mono-num.text-lg,.prom-card .font-mono-num.text-xl,.prom-card .font-mono-num.text-2xl{font-size:13.5px!important;white-space:nowrap;letter-spacing:-.02em}
+  .prom-card{border-radius:16px}
+  main,#root>main{padding-left:12px!important;padding-right:12px!important}
+  #promToast{bottom:76px!important;top:auto!important}
+  .overflow-x-auto{-webkit-overflow-scrolling:touch}
+  button[data-open-project]{flex-wrap:wrap!important}
+  button[data-open-project] .flex-1{flex:1 0 100%!important;order:5}
+  #prometheusModule1Root table{display:block;overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}
+}
 html body [data-module1-tab="module2_claims"]{--tc:#8b5cf6}
 html body [data-module1-tab="module3_variations"]{--tc:#f59e0b}
 html body [data-module1-tab="module3_additional"]{--tc:#ec4899}
@@ -7302,12 +7324,12 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           <header class="bg-slate-950/95 border-b border-slate-800 px-3 sm:px-5 py-2.5 sticky top-0 z-30 backdrop-blur-md">
             <div class="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-2.5">
-                <div class="flex items-center gap-2">
+                <div class="flex items-center gap-2 prom-hdr-logo">
                   ${prometheusLogoMark(40)}
                   <div>
                     <div class="flex items-center gap-1.5">
                       <span class="text-sm font-black tracking-wider text-white">PROMETHEUS</span>
-                      <span class="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-[9px] font-mono-num font-bold text-emerald-300">
+                      <span class="prom-phase px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-[9px] font-mono-num font-bold text-emerald-300">
                         PHASE 1 • MODULE 1
                       </span>
                       ${
@@ -7343,7 +7365,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
 
                 ${
                   state.security.currentRole === 'PM' || !state.security.currentRole
-                    ? `<button type="button" id="openNewProjectBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-emerald-300 cursor-pointer">
+                    ? `<button type="button" id="openNewProjectBtn" class="prom-newbtn px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-emerald-300 cursor-pointer">
                         + New Project
                       </button>`
                     : ''
@@ -17102,7 +17124,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '9-Dec-zzzzzzzzzzzzzz';
+      const APP_BUILD = '9-Dec-zzzzzzzzzzzzzzz';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
