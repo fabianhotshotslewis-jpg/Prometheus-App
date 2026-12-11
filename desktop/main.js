@@ -3,6 +3,7 @@ const path = require('path');
 const backup = require('./backup');
 const updater = require('./updater');
 const { net } = require('electron');
+const { execFile } = require('child_process');
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 
@@ -36,6 +37,18 @@ function createWindow() {
   });
 }
 const cfgFile = () => path.join(app.getPath('userData'), 'backup-config.json');
+// Windows location (for the PM Diary): Electron's own browser location needs a Google key, so ask Windows directly
+ipcMain.handle('loc:get', () => new Promise((res) => {
+  if (process.platform !== 'win32') return res({ error: 'unsupported' });
+  const ps = "Add-Type -AssemblyName System.Device; $w = New-Object System.Device.Location.GeoCoordinateWatcher([System.Device.Location.GeoPositionAccuracy]::High); $null = $w.TryStart($false, [TimeSpan]::FromSeconds(10)); $t = 0; while (($w.Status -ne 'Ready') -and ($t -lt 100) -and ($w.Permission -ne 'Denied')) { Start-Sleep -Milliseconds 100; $t++ }; $c = $w.Position.Location; if ($w.Permission -eq 'Denied') { 'DENIED' } elseif ($c.IsUnknown) { 'UNKNOWN' } else { '' + $c.Latitude + ',' + $c.Longitude + ',' + $c.HorizontalAccuracy }";
+  execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { timeout: 20000, windowsHide: true }, (err, out) => {
+    const o = String(out || '').trim();
+    if (/DENIED/.test(o)) return res({ error: 'denied' });
+    const mm = o.match(/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),?([\d.]*)/);
+    if (mm) return res({ lat: Number(mm[1]), lng: Number(mm[2]), acc: Number(mm[3]) || null });
+    res({ error: err && err.killed ? 'timeout' : 'unavailable' });
+  });
+}));
 ipcMain.handle('backup:info', () => {
   const c = backup.readConfig(cfgFile());
   return { folder: c.folder || '', lastBackupAt: c.lastBackupAt || '', count: c.folder ? backup.listBackups(c.folder).length : 0, keep: backup.KEEP };

@@ -37,8 +37,8 @@ jobs:
           }
           J
           npx cap add android
-          # camera for site photos
-          sed -i 's#<application#<uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <application#' android/app/src/main/AndroidManifest.xml
+          # camera for site photos, location for the PM Diary
+          sed -i 's#<application#<uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-feature android:name="android.hardware.location.gps" android:required="false" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <application#' android/app/src/main/AndroidManifest.xml
           # launcher icon from the PROMETHEUS icon
           rm -rf android/app/src/main/res/mipmap-anydpi-v26 android/app/src/main/res/drawable-v24 android/app/src/main/res/drawable/ic_launcher_background.xml 2>/dev/null || true
           for d in android/app/src/main/res/mipmap-*; do cp icon.png $d/ic_launcher.png; cp icon.png $d/ic_launcher_round.png; cp icon.png $d/ic_launcher_foreground.png; done
