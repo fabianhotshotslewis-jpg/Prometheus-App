@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="10-Dec-p">
+<meta name="prom-build" content="10-Dec-q">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -83,6 +83,15 @@
       html body .ov-form{margin-top:8px;padding:10px;border-radius:12px;background:#ffffff;color:#0f172a}
       html body .ov-form input{background:#f8fafc!important;border:1px solid #cbd5e1!important;color:#0f172a!important}
       html body .ov-form label,html body .ov-form .text-slate-400{color:#475569!important}
+      /* ---- Sub-tabs everywhere ---- */
+      html body .st-bar{display:flex!important;flex-wrap:wrap!important;overflow-x:auto;gap:4px!important;padding:4px;border-radius:14px;background:rgba(148,163,184,.14);scrollbar-width:none;max-width:100%}
+      html body .st-bar::-webkit-scrollbar{display:none}
+      @media(max-width:700px){html body .st-bar{flex-wrap:nowrap!important}}
+      html[data-skin] body .st-bar > button.st,html body .st-bar > button.st{padding:7px 13px!important;border-radius:10px!important;border:0!important;font-size:13px!important;font-weight:650!important;text-transform:none!important;letter-spacing:0!important;white-space:nowrap;flex:none;background:transparent!important;background-image:none!important;color:#cbd5e1!important;box-shadow:none!important}
+      html[data-theme="light"][data-skin] body .st-bar > button.st,html[data-theme="light"] body .st-bar > button.st{color:#334155!important}
+      html[data-skin] body .st-bar > button.st:hover{background:rgba(148,163,184,.2)!important}
+      html[data-skin] body .st-bar > button.st.st-on,html body .st-bar > button.st.st-on{background:linear-gradient(135deg,var(--accent),var(--accent2))!important;color:var(--accent-ink)!important;font-weight:800!important;box-shadow:0 4px 12px rgba(var(--glow,16,185,129),.28)!important}
+      html body .st-bar > button.st.st-on *{color:inherit!important}
       /* ---- Project tabs ---- */
       html body header .prom-tabs{gap:4px;padding:4px;border-radius:14px;background:rgba(148,163,184,.12);flex:1 1 auto}
       html body header .prom-tabs [data-module1-tab].prom-tab{padding:7px 13px!important;border-radius:10px!important;border:0!important;font-size:13px!important;font-weight:650!important;white-space:nowrap;color:#cbd5e1!important;background:transparent}
@@ -7442,7 +7451,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         const remainingSeconds = unlocked
           ? Math.max(0, Math.ceil((state.security.adminUnlockedUntil - Date.now()) / 1000))
           : 0;
-        const onPortfolio = state.activeTab === 'home' || state.activeTab === 'payment_tracker';
+        const onPortfolio = state.activeTab === 'home' || state.activeTab === 'payment_tracker' || state.activeTab === 'pm_diary';
         const auditFindings = onPortfolio ? [] : runForensicPreAudit(project);
         const highCount = auditFindings.filter((f) => f.severity === 'HIGH').length;
 
@@ -7530,6 +7539,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                     label: 'QS & Engineering', badge: computeModule6Summary(project).pendingCount || '',
                     alert: computeModule6Summary(project).pendingCount > 0 || computeModule6Summary(project).referralCount > 0
                   },
+                  { id: 'pm_diary', label: 'PM Diary', badge: (project.pmDiary || []).length || '', alert: false },
                   {
                     id: 'module8_schedule',
                     label: 'Schedule', badge: (project.schedule && project.schedule.tasks && project.schedule.tasks.length) || '',
@@ -8308,7 +8318,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                     ? chip('✅ Nothing needs attention', ok)
                     : `${totalCritical ? chip(`🔴 ${totalCritical} critical`, bad) : ''}${totalAttention ? chip(`🟠 ${totalAttention} need attention`, warn) : ''}`
                 }
-                <button type="button" data-module1-tab="payment_tracker" class="hdr-select" style="display:inline-flex;align-items:center;gap:6px;font-weight:700">💳 Payment Tracker</button>
+                <button type="button" data-module1-tab="pm_diary" data-pd-all="1" class="hdr-select" style="display:inline-flex;align-items:center;gap:6px;font-weight:700">📓 PM Diary</button><button type="button" data-module1-tab="payment_tracker" class="hdr-select" style="display:inline-flex;align-items:center;gap:6px;font-weight:700">💳 Payment Tracker</button>
 
               </div>
             </div>
@@ -9058,7 +9068,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         r.skipList = String(r.skipWords || '').split(/[,\n;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
         return r;
       }
-      const PROM_MANUAL = [["1. What PROMETHEUS is and how it is laid out", "<p>PROMETHEUS tracks a construction contract from the Bill of Quantities (BQ) to payment: claims from the contractor, your review, variations, site records and money paid.</p>\n<ul><li><b>Portfolio</b> is the first screen after you sign in. Tap a project there, or pick one from <b>Open a project…</b> in the top bar.</li>\n<li><b>The top bar</b> shows the Prometheus logo (tap it to go back to the Portfolio), your name and role, the project picker, <b>+ New project</b> and the <b>gear</b> for Settings.</li>\n<li><b>Inside a project</b> the tabs sit in a bar under the top bar; the open tab is filled with the theme colour. Tabs: Overview, BQ, Claims &amp; IPC, Variations, Additional Works, Site &amp; Field, Executive, QS &amp; Engineering, Schedule, Procurement.</li>\n<li><b>Your role</b> (PM, QS, Engineer, Procurement) is chosen on the sign-in screen and decides what you can change. The QS can only accept, reject or send a claim back to you.</li>\n<li>Everything saves on this device automatically and syncs to the cloud when you are online.</li></ul>"], ["2. Setting up a new project", "<ol><li>Create the project with <b>+ New project</b> in the top bar and upload the BQ. Check the contract sum matches the contractor's.</li>\n<li>Set the contract dates on Overview: tap <b>＋ Add contract dates</b> (or <b>Edit dates</b>) on the Time tile, or under Portfolio &gt; <b>⚙ Manage projects</b>. Enter any two of start date, duration and official end date and the third is worked out. If you only know the <b>official end date</b>, enter that alone: Time used then shows days left (or days past the end date) instead of a percentage.</li>\n<li>Under Portfolio &gt; <b>⚙ Manage projects</b>, enter the QS, Engineer and Procurement names for the project.</li>\n<li>On <b>Claims &amp; IPC</b> &gt; Claim Ingestion, set <b>Retention</b> and <b>GCT</b> for the contract (retention applies to the open claim; saved claims keep the retention they were recorded with).</li>\n<li>Check the Settings &gt; Forensic audit rules before you load the first claim (see section 6).</li>\n<li><b>New device?</b> Finish the first-time setup, then open Settings &gt; Cloud Sync and enter your sync code to load your projects.</li></ol>"], ["3. Reading the Overview and Portfolio figures", "<p><b>Portfolio</b></p><ul><li><b>Coloured tiles</b> across the top: contract value, recorded to date, physical progress, recorded-not-paid, open SIs &amp; NCRs and programme. Amounts are shortened (e.g. JMD 1.58B); hover a tile for the full figure. A tile turns red when something is overdue or behind.</li>\n<li><b>Donut charts</b>: contract value by project, how much of the total is recorded, and programme status (behind / slipping / on track / no schedule).</li>\n<li><b>Projects</b> chart: one row per project, worst first, with bars for Physical (green), Recorded (purple) and Time used (blue). A bar turns red/orange when recorded value runs more than 10 points ahead of physical work, or time used more than 15 points ahead of work done. Tap a row to open the project.</li>\n<li>The small buttons <b>Needs attention</b>, <b>Where the contract value comes from</b> and <b>Manage projects</b> open in a pop-up. Close with ✕ or tap outside.</li></ul>\n<p><b>Overview (inside a project)</b></p><ul><li>Three coloured tiles at the top: <b>Physical progress</b> (green), <b>Financial progress</b> (purple) and <b>Time</b> (blue; orange when time used runs well ahead of work, red when past the end date). Hover a tile for the full figures behind it.</li><li><b>Recorded to date</b> is the value of claims you have locked into history. <b>Recorded, not yet paid</b> is what is locked but still unpaid.</li>\n<li><b>Financial progress</b> is how much of the contract value is recorded. <b>Time used</b> is days gone against the contract period.</li>\n<li>The app does not call anything \"certified\": the QS certifies. You record what you signed off and what was paid.</li></ul>"], ["4. Handling a contractor claim (Claims & IPC)", "<ol><li><b>Upload the claim</b> in Claim Ingestion (Modes A/B/C). PDFs, spreadsheets and scanned PDFs are read; scans use built-in text recognition and can take a minute. If a scan is poor, ask the contractor for the original file.</li>\n<li><b>Check the cover sheet figures</b>: \"What this claim is asking you to pay now\" and \"Contractor's own summary vs what PROMETHEUS reads\". Tap the ⓘ buttons for the explanation.</li>\n<li><b>Review each item</b>: enter your verified % on the BQ lines. Red flags show where the claim looks wrong (section 5).</li>\n<li><b>PM review complete, send to QS</b>. The QS accepts, rejects or sends it back with reasons.</li>\n<li><b>Approve and lock</b> the claim and save it to history. This opens the next claim.</li>\n<li>Review <b>Net payable</b>: signed-off to date, less retention, levy, earlier amounts and mobilization recovery.</li></ol>\n<p><b>If an earlier claim is missing from history</b>, a red banner warns that net payable still includes it. Use <b>Add Claim N to history</b>.</p><p>At the top of the claim, the green box shows what <b>this</b> claim is asking you to pay now. The bar <b>Contractor's own summary vs what PROMETHEUS reads from the lines</b> is collapsed and shows the headline difference; tap it to see the full comparison.</p>"], ["5. Claim History, back-dated claims and corrections", "<ul><li><b>Add an earlier (back-dated) IPC</b> for claims made before you began using the app. Enter the claimed amount, the date and what was paid. If you leave the signed-off figure blank, the claimed amount is used.</li>\n<li>Each back-dated claim has <b>Signed off to date</b> and <b>Date</b> boxes and a <b>Correct</b> button. Use it to fix a figure or date; the change is logged.</li>\n<li>Keep claims in date order: Claim 1 must be dated before Claim 2.</li>\n<li><b>Deleting</b> a claim asks for the Admin PIN and a reason, and is stamped in the System Audit.</li></ul>"], ["6. Forensic audit: flags, overrides and rules", "<p>The audit checks each claim for altered rates, quantities over 100%, Provisional Sum or Contingency items claimed without instruction, Preliminaries ahead of physical progress and front-loading.</p>\n<ul><li><b>Dismiss flag, keep my %</b> on any card clears that item's flags and keeps your signed-off %. A reason is required and logged. <b>Dismiss all</b> does it for the whole list. Dismissed items are listed below with <b>Restore flag</b>.</li>\n<li><b>Open a flag card</b> to set your own % (PM override), with a reason.</li>\n<li><b>Settings &gt; Forensic audit rules</b> lets you turn flag types on or off, set the margins, switch off the Preliminaries limit, and list words to skip (for example welfare, temporary, sheds). Save for one project or all projects.</li>\n<li>Rules apply when a claim is read, so change them before uploading, or re-upload afterwards.</li></ul>"], ["7. Variations and Additional Works", "<ul><li><b>Variations increase the contract</b>. Funded from Provisional Sums, Contingency or additional funds.</li>\n<li><b>Additional Works</b> are taken from the existing budget and do not increase the contract sum.</li>\n<li>Each has its own number series, register and approval steps. You can upload a contractor's invoice or claim and the app reads the lines; check the totals against the invoice, and note any difference to raise with the contractor.</li></ul>"], ["8. Recording payments", "<ul><li>Use <b>💳 Record a payment</b> on the Overview, or the <b>Payments Received</b> panel in Claims &amp; IPC, to enter the amount paid, the date and the voucher.</li>\n<li><b>Made a mistake?</b> Each payment has <b>✎ Redo</b> (deletes it and reopens the form with the same figures so you can correct them) and <b>🗑 Delete</b> (removes it completely; the IPC goes back to not paid).</li>\n<li>An IPC that was created from a payment with \"No IPC on file\" also has <b>🗑 Delete this IPC and its payments</b>, to start again from scratch.</li>\n<li>The <b>Payment Tracker</b> lists every claim. A locked claim shows as <b>Recorded</b>; it becomes paid only when you enter a payment against it.</li>\n<li>If a payment is entered that exceeds what is due, the tracker adds a note rather than changing your figure.</li></ul>"], ["9. Site photos and site mode", "<ul><li>On <b>Site &amp; Field</b>, take a photo or <b>choose many from the gallery</b> at once. Pick the section, location and a note; they apply to the whole batch. Remove any photo with the ✕ before saving.</li>\n<li>Photos keep full quality on the device and upload to the cloud when online (the cloud bucket must be set up once). A smaller copy is used on screen.</li>\n<li>Tap a photo to open it full screen, with a close button. Photos are shown in pages, so the screen does not grow forever.</li>\n<li><b>Phone site mode</b> is a simplified screen for use on site on a phone. It is hidden on a laptop; open it from Settings on a phone.</li></ul>"], ["10. Schedule and programme", "<ul><li>Load the contractor's programme (MS Project, Primavera or Excel export) on the <b>Schedule</b> tab. Each task is linked to a BQ section so its progress can be measured.</li>\n<li><b>Auto-linking</b>: a task that names a block (e.g. \"Block B &gt; Supply and install LED lamps\") is only linked to that block's BQ sections. If the section names are not enough, PROMETHEUS reads the descriptions of the BQ items in those sections to find the best match. If two sections match equally, the task is left unlinked for you to choose.</li>\n<li>Press <b>🔗 Auto-link by block &amp; name</b> (on the import screen, or in the amber \"not linked\" warning on the Schedule tab) to link tasks that are still unlinked. Tasks you linked by hand are not changed.</li>\n<li>Tasks with no block or matching BQ wording (e.g. \"Mobilization\") stay unlinked; set them in the section dropdown.</li></ul>"], ["11. Settings, themes, updates and the apps", "<ul><li>Tap the <b>gear</b> in the top bar for Settings: Appearance (themes), App version (build number, Get the latest version, phone site mode, Android app), your Project Manager name, Cloud Sync, Forensic audit rules and this manual.</li>\n<li><b>Themes</b>: seven, all with the same modern layout. Light: Daylight (indigo), Mint (green), Sand (warm). Dark: Aurora (indigo), Emerald (green), Ocean (teal), Sunset (warm). The Portfolio tiles and charts keep the same colours in every theme.</li>\n<li><b>Updates</b>: use <b>Get the latest version</b> in Settings, or close the app and reopen it. (It is no longer on the sign-in screen.)</li>\n<li><b>Windows app</b>: installs from the same releases page and updates itself.</li>\n<li><b>Android app (APK)</b>: built through the \"Build Android APK\" workflow in the GitHub project; install it from Releases.</li></ul>"], ["12. Backup, safety and the audit trail", "<ul><li>Take regular <b>backups</b> from the backup panel and keep them off the device.</li>\n<li>The <b>System Audit</b> records overrides, dismissed flags, deletions, corrections and rule changes with the reason.</li>\n<li>Sensitive actions (such as deleting a claim) need the <b>Admin PIN</b>.</li></ul>"], ["13. If something looks wrong", "<ul><li><b>Net payable looks far too high</b>: an earlier claim is missing from Claim History. Add it.</li>\n<li><b>Claim will not read</b>: try the original spreadsheet or PDF, not a photo or scan. For scans, wait for the reading to finish.</li>\n<li><b>Too many red flags</b>: adjust Forensic audit rules, or dismiss with a reason.</li>\n<li><b>Text box will not take typing</b> (desktop app): click another window and back. Pop-up questions now appear inside the app to avoid this.</li>\n<li><b>Old version showing</b>: Settings &gt; Check for updates, then restart.</li></ul>"], ["14. Words used in the app", "<ul><li><b>BQ</b>: Bill of Quantities, the priced list of work.</li><li><b>IPC</b>: Interim Payment Certificate, the contractor's periodic claim.</li><li><b>PS</b>: Provisional Sum, an allowance for work not yet defined.</li><li><b>Retention</b>: a percentage held back from each payment until the work is complete.</li><li><b>GCT / levy</b>: general consumption tax and the statutory levy on payments.</li><li><b>MOS</b>: materials on site.</li><li><b>Mobilization</b>: an advance to the contractor, repaid from later claims.</li><li><b>Signed off</b>: the value you accepted after reviewing the claim.</li></ul>"]];
+      const PROM_MANUAL = [["1. What PROMETHEUS is and how it is laid out", "<p>PROMETHEUS tracks a construction contract from the Bill of Quantities (BQ) to payment: claims from the contractor, your review, variations, site records and money paid.</p>\n<ul><li><b>Portfolio</b> is the first screen after you sign in. Tap a project there, or pick one from <b>Open a project…</b> in the top bar.</li>\n<li><b>The top bar</b> shows the Prometheus logo (tap it to go back to the Portfolio), your name and role, the project picker, <b>+ New project</b> and the <b>gear</b> for Settings.</li>\n<li><b>Inside a project</b> the tabs sit in a bar under the top bar; the open tab is filled with the theme colour. Tabs: Overview, BQ, Claims &amp; IPC, Variations, Additional Works, Site &amp; Field, Executive, QS &amp; Engineering, PM Diary, Schedule, Procurement. Sections inside a tab (e.g. Claim Ingestion, Payments Received, Claim History) use the same pill style; the open one is filled with the theme colour.</li>\n<li><b>Your role</b> (PM, QS, Engineer, Procurement) is chosen on the sign-in screen and decides what you can change. The QS can only accept, reject or send a claim back to you.</li>\n<li>Everything saves on this device automatically and syncs to the cloud when you are online.</li></ul>"], ["2. Setting up a new project", "<ol><li>Create the project with <b>+ New project</b> in the top bar and upload the BQ. Check the contract sum matches the contractor's.</li>\n<li>Set the contract dates on Overview: tap <b>＋ Add contract dates</b> (or <b>Edit dates</b>) on the Time tile, or under Portfolio &gt; <b>⚙ Manage projects</b>. Enter any two of start date, duration and official end date and the third is worked out. If you only know the <b>official end date</b>, enter that alone: Time used then shows days left (or days past the end date) instead of a percentage.</li>\n<li>Under Portfolio &gt; <b>⚙ Manage projects</b>, enter the QS, Engineer and Procurement names for the project.</li>\n<li>On <b>Claims &amp; IPC</b> &gt; Claim Ingestion, set <b>Retention</b> and <b>GCT</b> for the contract (retention applies to the open claim; saved claims keep the retention they were recorded with).</li>\n<li>Check the Settings &gt; Forensic audit rules before you load the first claim (see section 6).</li>\n<li><b>New device?</b> Finish the first-time setup, then open Settings &gt; Cloud Sync and enter your sync code to load your projects.</li></ol>"], ["3. Reading the Overview and Portfolio figures", "<p><b>Portfolio</b></p><ul><li><b>Coloured tiles</b> across the top: contract value, recorded to date, physical progress, recorded-not-paid, open SIs &amp; NCRs and programme. Amounts are shortened (e.g. JMD 1.58B); hover a tile for the full figure. A tile turns red when something is overdue or behind.</li>\n<li><b>Donut charts</b>: contract value by project, how much of the total is recorded, and programme status (behind / slipping / on track / no schedule).</li>\n<li><b>Projects</b> chart: one row per project, worst first, with bars for Physical (green), Recorded (purple) and Time used (blue). A bar turns red/orange when recorded value runs more than 10 points ahead of physical work, or time used more than 15 points ahead of work done. Tap a row to open the project.</li>\n<li>The small buttons <b>Needs attention</b>, <b>Where the contract value comes from</b> and <b>Manage projects</b> open in a pop-up. Close with ✕ or tap outside.</li></ul>\n<p><b>Overview (inside a project)</b></p><ul><li>Three coloured tiles at the top: <b>Physical progress</b> (green), <b>Financial progress</b> (purple) and <b>Time</b> (blue; orange when time used runs well ahead of work, red when past the end date). Hover a tile for the full figures behind it.</li><li><b>Recorded to date</b> is the value of claims you have locked into history. <b>Recorded, not yet paid</b> is what is locked but still unpaid.</li>\n<li><b>Financial progress</b> is how much of the contract value is recorded. <b>Time used</b> is days gone against the contract period.</li>\n<li>The app does not call anything \"certified\": the QS certifies. You record what you signed off and what was paid.</li></ul>"], ["4. Handling a contractor claim (Claims & IPC)", "<ol><li><b>Upload the claim</b> in Claim Ingestion (Modes A/B/C). PDFs, spreadsheets and scanned PDFs are read; scans use built-in text recognition and can take a minute. If a scan is poor, ask the contractor for the original file.</li>\n<li><b>Check the cover sheet figures</b>: \"What this claim is asking you to pay now\" and \"Contractor's own summary vs what PROMETHEUS reads\". Tap the ⓘ buttons for the explanation.</li>\n<li><b>Review each item</b>: enter your verified % on the BQ lines. Red flags show where the claim looks wrong (section 5).</li>\n<li><b>PM review complete, send to QS</b>. The QS accepts, rejects or sends it back with reasons.</li>\n<li><b>Approve and lock</b> the claim and save it to history. This opens the next claim.</li>\n<li>Review <b>Net payable</b>: signed-off to date, less retention, levy, earlier amounts and mobilization recovery.</li></ol>\n<p><b>If an earlier claim is missing from history</b>, a red banner warns that net payable still includes it. Use <b>Add Claim N to history</b>.</p><p>At the top of the claim, the green box shows what <b>this</b> claim is asking you to pay now. The bar <b>Contractor's own summary vs what PROMETHEUS reads from the lines</b> is collapsed and shows the headline difference; tap it to see the full comparison.</p>"], ["5. Claim History, back-dated claims and corrections", "<ul><li><b>Add an earlier (back-dated) IPC</b> for claims made before you began using the app. Enter the claimed amount, the date and what was paid. If you leave the signed-off figure blank, the claimed amount is used.</li>\n<li>Each back-dated claim has <b>Signed off to date</b> and <b>Date</b> boxes and a <b>Correct</b> button. Use it to fix a figure or date; the change is logged.</li>\n<li>Keep claims in date order: Claim 1 must be dated before Claim 2.</li>\n<li><b>Deleting</b> a claim asks for the Admin PIN and a reason, and is stamped in the System Audit.</li></ul>"], ["6. Forensic audit: flags, overrides and rules", "<p>The audit checks each claim for altered rates, quantities over 100%, Provisional Sum or Contingency items claimed without instruction, Preliminaries ahead of physical progress and front-loading.</p>\n<ul><li><b>Dismiss flag, keep my %</b> on any card clears that item's flags and keeps your signed-off %. A reason is required and logged. <b>Dismiss all</b> does it for the whole list. Dismissed items are listed below with <b>Restore flag</b>.</li>\n<li><b>Open a flag card</b> to set your own % (PM override), with a reason.</li>\n<li><b>Settings &gt; Forensic audit rules</b> lets you turn flag types on or off, set the margins, switch off the Preliminaries limit, and list words to skip (for example welfare, temporary, sheds). Save for one project or all projects.</li>\n<li>Rules apply when a claim is read, so change them before uploading, or re-upload afterwards.</li></ul>"], ["7. Variations and Additional Works", "<ul><li><b>Variations increase the contract</b>. Funded from Provisional Sums, Contingency or additional funds.</li>\n<li><b>Additional Works</b> are taken from the existing budget and do not increase the contract sum.</li>\n<li>Each has its own number series, register and approval steps. You can upload a contractor's invoice or claim and the app reads the lines; check the totals against the invoice, and note any difference to raise with the contractor.</li></ul>"], ["8. Recording payments", "<ul><li>Use <b>💳 Record a payment</b> on the Overview, or the <b>Payments Received</b> panel in Claims &amp; IPC, to enter the amount paid, the date and the voucher.</li>\n<li><b>Made a mistake?</b> Each payment has <b>✎ Redo</b> (deletes it and reopens the form with the same figures so you can correct them) and <b>🗑 Delete</b> (removes it completely; the IPC goes back to not paid).</li>\n<li>An IPC that was created from a payment with \"No IPC on file\" also has <b>🗑 Delete this IPC and its payments</b>, to start again from scratch.</li>\n<li>The <b>Payment Tracker</b> lists every claim. A locked claim shows as <b>Recorded</b>; it becomes paid only when you enter a payment against it.</li>\n<li>If a payment is entered that exceeds what is due, the tracker adds a note rather than changing your figure.</li></ul>"], ["9. Site photos and site mode", "<ul><li>On <b>Site &amp; Field</b>, take a photo or <b>choose many from the gallery</b> at once. Pick the section, location and a note; they apply to the whole batch. Remove any photo with the ✕ before saving.</li>\n<li>Photos keep full quality on the device and upload to the cloud when online (the cloud bucket must be set up once). A smaller copy is used on screen.</li>\n<li>Tap a photo to open it full screen, with a close button. Photos are shown in pages, so the screen does not grow forever.</li>\n<li><b>Phone site mode</b> is a simplified screen for use on site on a phone. It is hidden on a laptop; open it from Settings on a phone.</li></ul>"], ["10. PM Diary", "<ul><li>Your own notes from site visits, inspections, meetings and calls. Open it from the Portfolio (<b>📓 PM Diary</b>), from the <b>PM Diary</b> tab inside a project, or <b>🗒 My notes</b> in phone site mode.</li>\n<li><b>The school is filled in for you</b>, in this order: (1) from where a photo you add was taken (the photo's GPS), (2) from where your phone is now (tap <b>📍 Where am I?</b>, or it is checked when you open the diary), (3) from a school named in what you write, (4) the project you came from. A green line shows which school was picked and how. You can change it before saving.</li>\n<li><b>Teach it a school's location once</b>: the first time you save an entry while standing on a school's site (and pick the school yourself), that spot is saved as the school's site. After that, photos and your location there pick the school automatically.</li>\n<li>A photo's date and time also fill in the entry's date and time.</li>\n<li>Add who was there, the type (site visit, inspection, meeting, phone call, note), your notes and photos. Entries are listed newest first by date; filter by school with <b>Show</b>. Each entry has ✎ Edit and 🗑 Delete; tap a photo to see it full size.</li>\n<li>Photos are kept on the device and upload to the cloud with your other site photos.</li>\n<li>Note: some phones remove the location from photos picked from the gallery. Photos taken in the camera with location turned on work best; otherwise the phone's location is used.</li></ul>"], ["11. Schedule and programme", "<ul><li>Load the contractor's programme (MS Project, Primavera or Excel export) on the <b>Schedule</b> tab. Each task is linked to a BQ section so its progress can be measured.</li>\n<li><b>Auto-linking</b>: a task that names a block (e.g. \"Block B &gt; Supply and install LED lamps\") is only linked to that block's BQ sections. If the section names are not enough, PROMETHEUS reads the descriptions of the BQ items in those sections to find the best match. If two sections match equally, the task is left unlinked for you to choose.</li>\n<li>Press <b>🔗 Auto-link by block &amp; name</b> (on the import screen, or in the amber \"not linked\" warning on the Schedule tab) to link tasks that are still unlinked. Tasks you linked by hand are not changed.</li>\n<li>Tasks with no block or matching BQ wording (e.g. \"Mobilization\") stay unlinked; set them in the section dropdown.</li></ul>"], ["12. Settings, themes, updates and the apps", "<ul><li>Tap the <b>gear</b> in the top bar for Settings: Appearance (themes), App version (build number, Get the latest version, phone site mode, Android app), your Project Manager name, Cloud Sync, Forensic audit rules and this manual.</li>\n<li><b>Themes</b>: seven, all with the same modern layout. Light: Daylight (indigo), Mint (green), Sand (warm). Dark: Aurora (indigo), Emerald (green), Ocean (teal), Sunset (warm). The Portfolio tiles and charts keep the same colours in every theme.</li>\n<li><b>Updates</b>: use <b>Get the latest version</b> in Settings, or close the app and reopen it. (It is no longer on the sign-in screen.)</li>\n<li><b>Windows app</b>: installs from the same releases page and updates itself.</li>\n<li><b>Android app (APK)</b>: built through the \"Build Android APK\" workflow in the GitHub project; install it from Releases.</li></ul>"], ["13. Backup, safety and the audit trail", "<ul><li>Take regular <b>backups</b> from the backup panel and keep them off the device.</li>\n<li>The <b>System Audit</b> records overrides, dismissed flags, deletions, corrections and rule changes with the reason.</li>\n<li>Sensitive actions (such as deleting a claim) need the <b>Admin PIN</b>.</li></ul>"], ["14. If something looks wrong", "<ul><li><b>Net payable looks far too high</b>: an earlier claim is missing from Claim History. Add it.</li>\n<li><b>Claim will not read</b>: try the original spreadsheet or PDF, not a photo or scan. For scans, wait for the reading to finish.</li>\n<li><b>Too many red flags</b>: adjust Forensic audit rules, or dismiss with a reason.</li>\n<li><b>Text box will not take typing</b> (desktop app): click another window and back. Pop-up questions now appear inside the app to avoid this.</li>\n<li><b>Old version showing</b>: Settings &gt; Check for updates, then restart.</li></ul>"], ["15. Words used in the app", "<ul><li><b>BQ</b>: Bill of Quantities, the priced list of work.</li><li><b>IPC</b>: Interim Payment Certificate, the contractor's periodic claim.</li><li><b>PS</b>: Provisional Sum, an allowance for work not yet defined.</li><li><b>Retention</b>: a percentage held back from each payment until the work is complete.</li><li><b>GCT / levy</b>: general consumption tax and the statutory levy on payments.</li><li><b>MOS</b>: materials on site.</li><li><b>Mobilization</b>: an advance to the contractor, repaid from later claims.</li><li><b>Signed off</b>: the value you accepted after reviewing the claim.</li></ul>"]];
       function renderManualModal() {
         if (!state.manualOpen) return '';
         return `<div class="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"><div class="prom-card max-w-2xl w-full p-5 flex flex-col gap-3 max-h-[92vh]">
@@ -17316,7 +17326,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '10-Dec-p';
+      const APP_BUILD = '10-Dec-q';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -17554,8 +17564,21 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         __baseRenderApp3();
         applyReadOnlyRoleGuard();
         try { promCompactMoney(); } catch (e) {}
+        try { promTabify(); } catch (e) {}
       };
       // On narrow screens, shorten money figures that would not fit their tile (full amount stays in the tooltip).
+      // One look for every sub-tab row in the app (module sub-tabs, IPC sheets, BQ sections): pills on a soft strip, open tab filled with the theme colour
+      const PROM_SUBTAB_SEL = '[data-m2-subtab],[data-m3-subtab],[data-m4-subtab],[data-m5-subtab],[data-m6-subtab],[data-m7-subtab],[data-bq-subtab],[data-bq-heading-tab],[data-m2-ipc-sheet]';
+      function promTabify() {
+        const btns = document.querySelectorAll(PROM_SUBTAB_SEL);
+        btns.forEach((b) => {
+          const on = b.getAttribute('aria-selected') === 'true' || Array.from(b.classList).some((c) => /^bg-(?!slate|black|white|transparent)[a-z]+-(300|400|500|600)$/.test(c));
+          b.classList.add('st'); b.classList.toggle('st-on', on);
+          if (b.parentElement) b.parentElement.classList.add('st-bar');
+          const tn = Array.from(b.childNodes).find((n) => n.nodeType === 3 && n.textContent.trim());
+          if (tn && /^\s*\d+\.\s+/.test(tn.textContent)) tn.textContent = tn.textContent.replace(/^(\s*)\d+\.\s+/, '$1');
+        });
+      }
       function promCompactMoney() {
         if (window.innerWidth > 640) return;
         const root = document.getElementById('prometheusModule1Root'); if (!root) return;
@@ -17671,6 +17694,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       function photoPendingList() {
         const out = [];
         (state.projects || []).forEach((pr) => (pr.sitePhotoLog || []).forEach((r) => { if (r && r.hasFull && !r.cloudPath) out.push({ pr, r }); }));
+        (state.projects || []).forEach((pr) => (pr.pmDiary || []).forEach((e) => (e.photos || []).forEach((r) => { if (r && r.hasFull && !r.cloudPath) out.push({ pr, r }); })));
         return out;
       }
       async function photoSyncQueue(manual) {
@@ -17819,6 +17843,166 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         return newSi;
       }
 
+      // ===== PM DIARY: the PM's own notes, auto-tagged with the school from photo GPS, the phone's location or the text =====
+      function pdDist(a, b, c, d) { const R = 6371000, r = Math.PI / 180; const x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); }
+      function pdNearest(lat, lng) {
+        let best = null;
+        (state.projects || []).forEach((p) => { const g = p.siteGeo; if (!g || !isFinite(g.lat)) return; const dd = pdDist(lat, lng, g.lat, g.lng); if (!best || dd < best.dist) best = { p, dist: dd }; });
+        return best && best.dist <= 1500 ? best : null;
+      }
+      function pdTextMatch(text) {
+        const t = String(text || '').toLowerCase(); if (t.length < 4) return null;
+        const STOP = new Set(['primary', 'infant', 'school', 'high', 'college', 'technical', 'all', 'age', 'junior', 'basic', 'and', 'the', 'goj', 'of', 'repair', 'repairs', 'works']);
+        let best = null;
+        (state.projects || []).forEach((p) => { const words = String(p.name || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length > 3 && !STOP.has(w)); const hits = words.filter((w) => new RegExp('\\b' + w).test(t)).length; if (hits && (!best || hits > best.hits)) best = { p, hits }; });
+        return best ? best.p : null;
+      }
+      function pdGetLocation(ms) {
+        return new Promise((res) => { if (!navigator.geolocation) return res(null); let done = false; const fin = (v) => { if (!done) { done = true; res(v); } }; setTimeout(() => fin(null), ms || 9000);
+          try { navigator.geolocation.getCurrentPosition((p) => fin({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }), () => fin(null), { enableHighAccuracy: true, timeout: ms || 9000, maximumAge: 120000 }); } catch (e) { fin(null); } });
+      }
+      // Read the GPS position and the time a photo was taken from its EXIF block (before the photo is shrunk, which drops EXIF)
+      async function pdExif(file) {
+        try {
+          const buf = await file.slice(0, 262144).arrayBuffer(); const v = new DataView(buf); if (v.byteLength < 4 || v.getUint16(0) !== 0xFFD8) return {};
+          let o = 2;
+          while (o < v.byteLength - 10) { const m = v.getUint16(o); if ((m & 0xFF00) !== 0xFF00) break; if (m === 0xFFE1 && v.getUint32(o + 4) === 0x45786966) return pdTiff(v, o + 10); o += 2 + v.getUint16(o + 2); }
+        } catch (e) { /* not a readable JPEG */ }
+        return {};
+      }
+      function pdTiff(v, t) {
+        const le = v.getUint16(t) === 0x4949; const u16 = (p) => v.getUint16(p, le); const u32 = (p) => v.getUint32(p, le);
+        const ifd = (p) => { const n = u16(p); const out = {}; for (let i = 0; i < n; i++) { const e = p + 2 + i * 12; out[u16(e)] = { count: u32(e + 4), off: e + 8 }; } return out; };
+        const res = {}; const ifd0 = ifd(t + u32(t + 4));
+        const rat = (p) => u32(p) / (u32(p + 4) || 1);
+        const str = (en) => { const p = en.count > 4 ? t + u32(en.off) : en.off; let s = ''; for (let i = 0; i < en.count - 1; i++) s += String.fromCharCode(v.getUint8(p + i)); return s; };
+        try { if (ifd0[0x8769]) { const ex = ifd(t + u32(ifd0[0x8769].off)); const d = ex[0x9003] || ex[0x9004]; if (d) { const m = str(d).match(/(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2})/); if (m) { res.date = m[1] + '-' + m[2] + '-' + m[3]; res.time = m[4] + ':' + m[5]; } } } } catch (e) { /* ignore */ }
+        try { if (ifd0[0x8825]) { const g = ifd(t + u32(ifd0[0x8825].off)); const dms = (en) => { const p = t + u32(en.off); return rat(p) + rat(p + 8) / 60 + rat(p + 16) / 3600; };
+          if (g[2] && g[4]) { let lat = dms(g[2]); let lng = dms(g[4]); const ref = (en) => (en ? String.fromCharCode(v.getUint8(en.off)) : ''); if (ref(g[1]) === 'S') lat = -lat; if (ref(g[3]) === 'W') lng = -lng; if (isFinite(lat) && isFinite(lng) && (lat || lng)) { res.lat = lat; res.lng = lng; } } } } catch (e) { /* ignore */ }
+        return res;
+      }
+      const PD_TYPES = ['Site visit', 'Inspection', 'Meeting', 'Phone call', 'Note'];
+      function pdNow() { const d = new Date(); return { date: siteToday(), time: String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') }; }
+      function pdNewDraft() { const n = pdNow(); const pre = state.pdFilter && state.pdFilter !== 'ALL' ? state.pdFilter : ''; return { projectId: pre, how: pre ? 'open' : '', date: n.date, time: n.time, type: 'Site visit', who: '', text: '', photos: [], lat: null, lng: null }; }
+      function pdSetProject(d, p, how) { if (!p) return; if (d.how === 'you') return; d.projectId = p.id; d.how = how; }
+      async function pdAutoLocate(manual) {
+        const d = state.pdDraft; if (!d) return;
+        if (manual) notify('📍 Finding where you are…');
+        const loc = await pdGetLocation(9000); if (!state.pdDraft) return;
+        if (!loc) { if (manual) notify('⚠️ Could not get your location (allow location for PROMETHEUS, or pick the school).'); return; }
+        d.lat = loc.lat; d.lng = loc.lng;
+        const near = pdNearest(loc.lat, loc.lng);
+        if (near) { pdSetProject(d, near.p, 'location'); d.howDist = Math.round(near.dist); }
+        else if (manual) notify('📍 Location found, but no school has a saved site location near here yet. Pick the school once and it will be remembered.');
+        if (state.activeTab === 'pm_diary') renderApp();
+      }
+      function pdPhotoList() { const out = []; (state.projects || []).forEach((pr) => (pr.pmDiary || []).forEach((e) => (e.photos || []).forEach((r) => out.push({ pr, e, r })))); return out; }
+      function renderPmDiary() {
+        if (!state.pdDraft) state.pdDraft = pdNewDraft();
+        const d = state.pdDraft; const projects = state.projects || [];
+        const pSel = projects.find((p) => p.id === d.projectId);
+        const howTxt = { photo: '📷 from the photo\'s location', location: '📍 from where you are' + (d.howDist != null ? ' (' + (d.howDist < 1000 ? d.howDist + ' m' : (d.howDist / 1000).toFixed(1) + ' km') + ' away)' : ''), text: '✍ from what you wrote', open: 'the project you had open', you: 'chosen by you' }[d.how] || '';
+        const filter = state.pdFilter || 'ALL';
+        const all = []; projects.forEach((p) => (p.pmDiary || []).forEach((e) => all.push({ p, e })));
+        const list = all.filter((x) => filter === 'ALL' || x.p.id === filter).sort((a, b) => String(b.e.date + b.e.time).localeCompare(String(a.e.date + a.e.time)));
+        const inp = 'w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white';
+        const byDate = {}; list.forEach((x) => { (byDate[x.e.date] = byDate[x.e.date] || []).push(x); });
+        const fmtD = (iso) => { const dt = new Date(iso + 'T12:00:00'); return isNaN(dt) ? iso : dt.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }); };
+        const listHtml = Object.keys(byDate).map((dk) => `<div class="flex flex-col gap-2"><div class="text-[11px] font-black uppercase tracking-wider text-slate-400 pt-2">${escapeHTML(fmtD(dk))}</div>
+          ${byDate[dk].map(({ p, e }) => `<div class="prom-card p-3.5 flex flex-col gap-2">
+            <div class="flex flex-wrap items-center gap-2"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-black" style="background:#e0e7ff;color:#3730a3">${escapeHTML(p.name)}</span><span class="text-[11px] font-bold text-slate-400">${escapeHTML(e.time || '')} · ${escapeHTML(e.type || '')}</span>${e.how && e.how !== 'you' ? `<span class="text-[10px] text-slate-500">school picked ${escapeHTML({ photo: 'from photo location', location: 'from your location', text: 'from your note', open: 'from open project' }[e.how] || '')}</span>` : ''}
+              <span class="ml-auto flex gap-1.5"><button type="button" data-pd-edit="${escapeHTML(p.id)}|${escapeHTML(e.id)}" class="px-2 py-0.5 rounded-md text-[10px] font-black cursor-pointer" style="background:#dbeafe;color:#1e40af">✎ Edit</button><button type="button" data-pd-del="${escapeHTML(p.id)}|${escapeHTML(e.id)}" class="px-2 py-0.5 rounded-md text-[10px] font-black cursor-pointer" style="background:#ffe4e6;color:#9f1239">🗑</button></span></div>
+            ${e.who ? `<div class="text-[11px] text-slate-400"><b>With:</b> ${escapeHTML(e.who)}</div>` : ''}
+            <div class="text-sm text-white whitespace-pre-wrap leading-relaxed">${escapeHTML(e.text || '')}</div>
+            ${(e.photos || []).length ? `<div class="flex flex-wrap gap-2">${e.photos.map((ph) => `<button type="button" data-pd-view="${escapeHTML(p.id)}|${escapeHTML(e.id)}|${escapeHTML(ph.id)}" class="cursor-pointer p-0 border-0 bg-transparent"><img src="${ph.imageDataUrl}" alt="Diary photo" class="w-20 h-20 object-cover rounded-lg"/></button>`).join('')}</div>` : ''}
+          </div>`).join('')}</div>`).join('');
+        return `<div class="flex flex-col gap-4 max-w-3xl w-full mx-auto">
+          <div class="flex flex-wrap items-end justify-between gap-2"><div><h2 class="text-2xl font-black text-white tracking-tight">PM Diary</h2><div class="text-xs text-slate-400">Your own notes from site visits, meetings and calls. ${promExplain('Add photos and the school is picked for you from where the photo was taken. If the photo has no location, PROMETHEUS uses where your phone is, then any school named in your note. The first time you pick a school while standing on its site, that spot is remembered for next time. You can always change the school before saving.', 'How the school is picked')}</div></div>
+            <label class="text-[11px] font-bold text-slate-400">Show<select id="pdFilter" class="hdr-select ml-1">${['<option value="ALL">All schools</option>'].concat(projects.map((p) => `<option value="${escapeHTML(p.id)}" ${filter === p.id ? 'selected' : ''}>${escapeHTML(p.name)}</option>`)).join('')}</select></label></div>
+          <div class="prom-card p-4 flex flex-col gap-3">
+            <div class="flex items-center justify-between gap-2"><div class="text-sm font-black uppercase tracking-wider text-white">${d.editId ? 'Edit entry' : 'New entry'}</div>${d.editId ? '<button type="button" id="pdCancelEdit" class="text-xs font-bold text-slate-400 cursor-pointer">Cancel edit</button>' : ''}</div>
+            <div class="flex flex-col gap-1"><div class="flex gap-2 items-center"><select id="pdProject" class="${inp} font-bold"><option value="">— Which school? —</option>${projects.map((p) => `<option value="${escapeHTML(p.id)}" ${d.projectId === p.id ? 'selected' : ''}>${escapeHTML(p.name)}</option>`).join('')}</select><button type="button" id="pdLocate" class="shrink-0 px-3 py-2 rounded-xl text-xs font-black cursor-pointer" style="background:#e0f2fe;color:#075985" title="Use my location">📍 Where am I?</button></div>
+              ${pSel && howTxt ? `<div class="text-[11px] font-bold" style="color:#059669">✓ ${escapeHTML(pSel.name)} — ${escapeHTML(howTxt)}</div>` : '<div class="text-[11px] text-slate-500">Add a photo or tap 📍 and the school is filled in for you.</div>'}</div>
+            <div class="grid grid-cols-3 gap-2"><input type="date" id="pdDate" value="${escapeHTML(d.date)}" class="${inp}"/><input type="time" id="pdTime" value="${escapeHTML(d.time)}" class="${inp}"/><select id="pdType" class="${inp}">${PD_TYPES.map((x) => `<option ${d.type === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+            <input type="text" id="pdWho" value="${escapeHTML(d.who)}" placeholder="Who was there (optional) — e.g. contractor's foreman, principal, QS" class="${inp}"/>
+            <textarea id="pdText" rows="6" placeholder="What did you see, agree or instruct? Progress, quality, safety, delays, materials on site, follow-ups…" class="${inp} leading-relaxed">${escapeHTML(d.text)}</textarea>
+            <div class="flex flex-wrap gap-2 items-center">${d.photos.map((ph, i) => `<div class="relative"><img src="${ph.url}" alt="" class="w-20 h-20 object-cover rounded-lg"/><button type="button" data-pd-rm="${i}" class="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full text-xs font-black cursor-pointer" style="background:#e11d48;color:#fff">✕</button></div>`).join('')}
+              <label class="w-20 h-20 rounded-lg flex flex-col items-center justify-center text-[11px] font-black cursor-pointer" style="border:2px dashed #94a3b8;color:#64748b">📷<span>Add photos</span><input type="file" id="pdPhotos" accept="image/*" multiple class="hidden"/></label></div>
+            <button type="button" id="pdSave" class="py-3 rounded-xl text-sm font-black cursor-pointer" style="background:linear-gradient(135deg,var(--accent),var(--accent2));color:var(--accent-ink)">${d.editId ? 'Save changes' : 'Save diary entry'}</button>
+          </div>
+          ${list.length ? listHtml : '<div class="prom-card p-6 text-center text-sm text-slate-400">No diary entries yet.</div>'}
+          ${state.pdView ? `<div class="pf-modal" data-pd-close><div class="pf-modal-card prom-card" style="max-width:1000px"><div class="flex justify-end mb-2"><button type="button" data-pd-close class="pf-x">✕</button></div><img src="${state.pdView}" alt="Diary photo" class="w-full rounded-xl"/></div></div>` : ''}
+        </div>`;
+      }
+      function bindPmDiary() {
+        const $ = (id) => document.getElementById(id); const d = state.pdDraft; if (!d) return;
+        if (!state.pdLocTried && !d.editId && !d.projectId) { state.pdLocTried = true; pdAutoLocate(false); }
+        $('pdFilter')?.addEventListener('change', (e) => { state.pdFilter = e.target.value; renderApp(); });
+        $('pdProject')?.addEventListener('change', (e) => { d.projectId = e.target.value; d.how = e.target.value ? 'you' : ''; d.howDist = null; renderApp(); });
+        $('pdLocate')?.addEventListener('click', () => { if (d.how === 'you') d.how = ''; pdAutoLocate(true); });
+        $('pdDate')?.addEventListener('change', (e) => { d.date = e.target.value; });
+        $('pdTime')?.addEventListener('change', (e) => { d.time = e.target.value; });
+        $('pdType')?.addEventListener('change', (e) => { d.type = e.target.value; });
+        $('pdWho')?.addEventListener('input', (e) => { d.who = e.target.value; });
+        $('pdText')?.addEventListener('input', (e) => { d.text = e.target.value; });
+        $('pdText')?.addEventListener('blur', () => { if (!d.projectId) { const m = pdTextMatch(d.text); if (m) { pdSetProject(d, m, 'text'); renderApp(); } } });
+        $('pdCancelEdit')?.addEventListener('click', () => { state.pdDraft = pdNewDraft(); renderApp(); });
+        document.querySelectorAll('[data-pd-rm]').forEach((b) => b.addEventListener('click', () => { d.photos.splice(Number(b.getAttribute('data-pd-rm')), 1); renderApp(); }));
+        $('pdPhotos')?.addEventListener('change', async (e) => {
+          const files = Array.from(e.target.files || []); e.target.value = ''; if (!files.length) return;
+          let gpsHit = null; let bad = 0;
+          for (let i = 0; i < files.length; i++) {
+            notify(`Preparing photo ${i + 1} of ${files.length}…`);
+            try {
+              const ex = await pdExif(files[i]); const url = await siteShrinkImage(files[i], 2048, 0.85);
+              d.photos.push({ url, lat: ex.lat ?? null, lng: ex.lng ?? null, takenDate: ex.date || '', takenTime: ex.time || '' });
+              if (ex.lat != null && !gpsHit) { gpsHit = ex; const near = pdNearest(ex.lat, ex.lng); if (near) { pdSetProject(d, near.p, 'photo'); d.howDist = null; } if (d.lat == null) { d.lat = ex.lat; d.lng = ex.lng; } }
+              if (ex.date && !d.editId && i === 0 && d.photos.length === 1) { d.date = ex.date; if (ex.time) d.time = ex.time; }
+            } catch (err) { bad++; }
+          }
+          if (!d.projectId && !gpsHit) { const m = pdTextMatch(d.text); if (m) pdSetProject(d, m, 'text'); }
+          if (!d.projectId && !gpsHit && !state.pdLocTried2) { state.pdLocTried2 = true; pdAutoLocate(false); }
+          notify(bad ? `⚠️ ${bad} photo(s) could not be read` : (gpsHit ? (d.projectId ? '📷 School picked from the photo location' : '📷 Photo location read — pick the school once and it will be remembered') : '📷 Photo added (no location stored in this photo)'));
+          renderApp();
+        });
+        $('pdSave')?.addEventListener('click', async () => {
+          const p = (state.projects || []).find((x) => x.id === d.projectId);
+          if (!p) { notify('⚠️ Pick which school this entry is for.'); return; }
+          if (!String(d.text).trim() && !d.photos.length) { notify('⚠️ Write something or add a photo.'); return; }
+          p.pmDiary = p.pmDiary || [];
+          let entry = d.editId ? p.pmDiary.find((x) => x.id === d.editId) : null;
+          if (d.editId && !entry) { // school was changed while editing: move the entry
+            (state.projects || []).forEach((q) => { const k = (q.pmDiary || []).findIndex((x) => x.id === d.editId); if (k >= 0) entry = q.pmDiary.splice(k, 1)[0]; });
+            if (entry) p.pmDiary.push(entry);
+          }
+          if (!entry) { entry = { id: 'pd-' + Date.now().toString(36), photos: [], createdAt: new Date().toISOString(), by: promPmName() }; p.pmDiary.push(entry); }
+          Object.assign(entry, { date: d.date, time: d.time, type: d.type, who: String(d.who || '').trim(), text: String(d.text || '').trim(), how: d.how || 'you', lat: d.lat, lng: d.lng, updatedAt: new Date().toISOString() });
+          for (const ph of d.photos) {
+            const id = entry.id + '-' + Math.random().toString(36).slice(2, 8); let hasFull = false;
+            try { await photoPutFull(id, ph.url); hasFull = true; } catch (e) { /* no big store: keep preview only */ }
+            entry.photos.push({ id, imageDataUrl: await photoMakeThumb(ph.url, 420, 0.55), hasFull, lat: ph.lat, lng: ph.lng });
+          }
+          let learnt = false;
+          if (!p.siteGeo && d.lat != null && (d.how === 'you' || d.how === 'text' || d.how === 'open')) { p.siteGeo = { lat: d.lat, lng: d.lng, setAt: new Date().toISOString() }; learnt = true; }
+          const ok = persistState(); state.pdDraft = pdNewDraft(); state.pdLocTried = true;
+          notify(!ok ? '⚠️ Saved, but this device is low on storage — sync to the cloud soon.' : learnt ? '📓 Saved. 📍 This spot is now remembered as ' + p.name + "'s site." : '📓 Diary entry saved');
+          renderApp(); try { photoSyncQueue(false); } catch (e) { /* ignore */ }
+        });
+        document.querySelectorAll('[data-pd-edit]').forEach((b) => b.addEventListener('click', () => {
+          const [pid, eid] = b.getAttribute('data-pd-edit').split('|'); const p = (state.projects || []).find((x) => x.id === pid); const e = p && (p.pmDiary || []).find((x) => x.id === eid); if (!e) return;
+          state.pdDraft = { editId: eid, projectId: pid, how: 'you', date: e.date, time: e.time, type: e.type || 'Note', who: e.who || '', text: e.text || '', photos: [], lat: e.lat, lng: e.lng }; renderApp(); window.scrollTo(0, 0);
+        }));
+        document.querySelectorAll('[data-pd-del]').forEach((b) => b.addEventListener('click', async () => {
+          const [pid, eid] = b.getAttribute('data-pd-del').split('|'); const p = (state.projects || []).find((x) => x.id === pid); if (!p) return;
+          if (!(await promConfirm('Delete this diary entry and its photos?'))) return;
+          p.pmDiary = (p.pmDiary || []).filter((x) => x.id !== eid); persistState(); renderApp();
+        }));
+        document.querySelectorAll('[data-pd-view]').forEach((b) => b.addEventListener('click', async () => {
+          const [pid, eid, phid] = b.getAttribute('data-pd-view').split('|'); const p = (state.projects || []).find((x) => x.id === pid); const e = p && (p.pmDiary || []).find((x) => x.id === eid); const ph = e && (e.photos || []).find((x) => x.id === phid); if (!ph) return;
+          let src = ''; if (ph.hasFull) src = await photoGetFull(ph.id); if (!src && ph.cloudPath) src = photoPublicUrl(ph.cloudPath); state.pdView = src || ph.imageDataUrl; renderApp();
+        }));
+        document.querySelectorAll('[data-pd-close]').forEach((b) => b.addEventListener('click', (ev) => { if (ev.target !== b) return; state.pdView = null; renderApp(); }));
+      }
       function renderSiteMode(project) {
         const tab = state.siteTab || 'progress';
         const secs = (project.computed?.sections || []).map((s) => s.sectionName);
@@ -17908,21 +18092,21 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             </div>
             ${di.length ? `<div class="prom-card p-3 flex flex-col gap-1.5"><div class="text-[11px] font-bold uppercase text-slate-400">Recent entries</div>${di.map((e) => `<div class="text-xs text-slate-300">${escapeHTML(e.diaryRef)} · ${escapeHTML(e.date)} · ${escapeHTML(String(e.workSummary || '').slice(0, 60))}</div>`).join('')}</div>` : ''}`;
         }
-        const nav = [['progress', '📈', 'Progress'], ['photo', '📷', 'Photo'], ['si', '📋', 'Instruct'], ['diary', '📓', 'Diary']];
+        const nav = [['progress', '📈', 'Progress'], ['photo', '📷', 'Photo'], ['si', '📋', 'Instruct'], ['diary', '📓', 'Site diary'], ['pmdiary', '🗒', 'My notes']];
         return `<div class="min-h-screen flex flex-col pb-24" id="siteModeRoot">
           <div class="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 py-2 flex items-center gap-2">
             <select id="siteProjectSel" class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-bold text-white">${state.projects.map((p) => `<option value="${p.id}" ${p.id === project.id ? 'selected' : ''}>${escapeHTML(p.name)}</option>`).join('')}</select>
             <button type="button" id="siteExit" class="px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-200 cursor-pointer whitespace-nowrap">Full app</button>
           </div>
           <div class="p-3 flex flex-col gap-3 max-w-xl w-full mx-auto">${body}<div class="text-[10px] text-slate-600 text-center pt-2">PROMETHEUS site mode · build 9-Dec-zzz<br/><span id="cloudSyncBadge" class="${CLOUD_STATUS_MAP[__cloudStatus][0]} text-[10px] font-bold">${CLOUD_STATUS_MAP[__cloudStatus][1]}${__cloudStatus === 'error' && window.__cloudErrMsg ? ' — ' + escapeHTML(window.__cloudErrMsg) : ''}</span></div></div>
-          <nav class="fixed bottom-0 inset-x-0 z-40 bg-slate-950/95 backdrop-blur border-t border-slate-800 grid grid-cols-4">${nav.map(([id, ic, lb]) => `<button type="button" data-site-tab="${id}" class="py-3 flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer ${tab === id ? 'text-emerald-300 border-t-2 border-emerald-400' : 'text-slate-400 border-t-2 border-transparent'}"><span class="text-xl leading-none">${ic}</span>${lb}</button>`).join('')}</nav>
+          <nav class="fixed bottom-0 inset-x-0 z-40 bg-slate-950/95 backdrop-blur border-t border-slate-800 grid grid-cols-5">${nav.map(([id, ic, lb]) => `<button type="button" data-site-tab="${id}" class="py-3 flex flex-col items-center gap-0.5 text-[11px] font-bold cursor-pointer ${tab === id ? 'text-emerald-300 border-t-2 border-emerald-400' : 'text-slate-400 border-t-2 border-transparent'}"><span class="text-xl leading-none">${ic}</span>${lb}</button>`).join('')}</nav>
         </div>`;
       }
 
       function bindSiteMode(project) {
         const $ = (id) => document.getElementById(id);
         const val = (id) => ($(id) ? $(id).value : '');
-        document.querySelectorAll('[data-site-tab]').forEach((b) => b.addEventListener('click', () => { state.siteTab = b.getAttribute('data-site-tab'); renderApp(); window.scrollTo(0, 0); }));
+        document.querySelectorAll('[data-site-tab]').forEach((b) => b.addEventListener('click', () => { if (b.getAttribute('data-site-tab') === 'pmdiary') { state.pdFilter = state.activeProjectId || 'ALL'; state.pdDraft = null; state.activeTab = 'pm_diary'; renderApp(); window.scrollTo(0, 0); return; } state.siteTab = b.getAttribute('data-site-tab'); renderApp(); window.scrollTo(0, 0); }));
         $('siteExit')?.addEventListener('click', () => { state.activeTab = 'project_home'; renderApp(); window.scrollTo(0, 0); });
         $('siteProjectSel')?.addEventListener('change', (e) => { state.activeProjectId = e.target.value; state.siteSel = null; state.sitePct = null; persistState({ skipCloud: true }); renderApp(); });
         // Progress
@@ -18071,6 +18255,9 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         } else if (state.activeTab === 'payment_tracker') {
           if (__restrictedRole) { state.activeTab = 'home'; return renderApp(); }
           mainPanelHtml = renderPaymentTracker();
+        } else if (state.activeTab === 'pm_diary') {
+          if (__restrictedRole) { state.activeTab = 'home'; return renderApp(); }
+          mainPanelHtml = renderPmDiary();
         } else if (state.activeTab === 'project_home') {
           mainPanelHtml = __restrictedRole ? renderRoleHome(project) : renderHomeTab(project);
         } else if (state.activeTab === 'pre_audit') {
@@ -18108,7 +18295,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           ${renderHeaderBar(project)}
           <main class="max-w-[1600px] w-full mx-auto px-3 sm:px-5 py-4 flex-1 flex flex-col gap-4">
             ${['bq_baseline', 'pre_audit', 'revisions'].includes(state.activeTab) && state.security.currentRole !== 'ENGINEER' ? renderTwoPoolSummaryCards(project) : ''}
-            ${state.activeTab === 'home' || state.activeTab === 'project_home' || state.activeTab === 'payment_tracker'
+            ${state.activeTab === 'home' || state.activeTab === 'project_home' || state.activeTab === 'payment_tracker' || state.activeTab === 'pm_diary'
               ? `<div class="flex flex-col gap-3">${mainPanelHtml}</div>`
               : `<div class="flex flex-col gap-4">
               <div class="flex flex-col gap-3 w-full min-w-0">
@@ -18565,6 +18752,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
 
         document.querySelectorAll('[data-module1-tab]').forEach((btn) => {
           btn.addEventListener('click', () => {
+            if (btn.getAttribute('data-module1-tab') === 'pm_diary') { state.pdFilter = btn.hasAttribute('data-pd-all') ? 'ALL' : (state.activeProjectId || 'ALL'); if (!(state.pdDraft && state.pdDraft.text)) state.pdDraft = null; }
             state.activeTab = btn.getAttribute('data-module1-tab');
             renderApp();
           });
@@ -18728,6 +18916,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
 
         if (state.activeTab === 'module8_schedule') bindScheduleTab();
         if (state.activeTab === 'payment_tracker') bindPaymentTracker();
+        if (state.activeTab === 'pm_diary') bindPmDiary();
         document.querySelectorAll('select[data-set-part]').forEach((sel) => {
           sel.addEventListener('change', () => {
             const val = sel.value;
