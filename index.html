@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="10-Dec-a">
+<meta name="prom-build" content="10-Dec-b">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -93,6 +93,7 @@ html body .prom-tabs::-webkit-scrollbar{display:none}
   header .prom-hdr-logo{flex:1 0 100%}
   header .prom-phase{display:none!important}
   header select{flex:1 1 0;min-width:0;max-width:none!important}
+  header span.tracking-wider{white-space:nowrap!important;max-width:100%;overflow:hidden;text-overflow:ellipsis}
   header .prom-newbtn{font-size:0!important;padding:6px 12px!important}
   header .prom-newbtn::before{content:'+';font-size:18px;line-height:1;font-weight:900}
   header.sticky>div:nth-child(2){padding:0!important;margin:0!important;border:0!important;position:static!important}
@@ -17131,7 +17132,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '10-Dec-a';
+      const APP_BUILD = '10-Dec-b';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -17369,7 +17370,23 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       renderApp = function () {
         __baseRenderApp3();
         applyReadOnlyRoleGuard();
+        try { promCompactMoney(); } catch (e) {}
       };
+      // On narrow screens, shorten money figures that would not fit their tile (full amount stays in the tooltip).
+      function promCompactMoney() {
+        if (window.innerWidth > 640) return;
+        const root = document.getElementById('prometheusModule1Root'); if (!root) return;
+        root.querySelectorAll('.font-mono-num').forEach((el) => {
+          if (el.children.length) return;
+          const m = /^\s*(-?)JMD\s+([\d,]+(?:\.\d+)?)\s*$/.exec(el.textContent || ''); if (!m) return;
+          const box = el.closest('.prom-card') || el.parentElement; if (!box) return;
+          const over = el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > box.getBoundingClientRect().right - 6;
+          if (!over) return;
+          const v = Number(m[2].replace(/,/g, '')); if (!isFinite(v)) return;
+          const f = v >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : v >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(1) + 'K' : v.toFixed(2);
+          el.title = el.textContent.trim(); el.textContent = m[1] + 'JMD ' + f;
+        });
+      }
 
       // Tester access gate: a simple speed-bump while the preview is shared with testers.
       // (A code stored in a client-side file keeps casual visitors out; it is not real security.)
