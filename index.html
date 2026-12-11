@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="10-Dec-j">
+<meta name="prom-build" content="10-Dec-l">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -42,6 +42,34 @@
         border-radius: 0.85rem;
         box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
       }
+      html body .pf-kpi{border-radius:18px;padding:14px 16px;color:#fff!important;box-shadow:0 10px 24px rgba(15,23,42,.18);min-width:0;overflow:hidden}
+      html body .pf-kpi-l{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:rgba(255,255,255,.9)!important}
+      html body .pf-kpi-v{font-size:22px;font-weight:900;margin-top:4px;color:#fff!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:ui-monospace,SFMono-Regular,monospace}
+      html body .pf-kpi-s{font-size:11px;font-weight:600;margin-top:2px;color:rgba(255,255,255,.92)!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .pf-chart{display:grid;grid-template-columns:140px 1fr;gap:14px;align-items:center}
+      .pf-donut{width:140px;height:140px}
+      .pf-dc{font-size:17px;font-weight:900;fill:#f8fafc;font-family:ui-monospace,monospace}
+      .pf-ds{font-size:10px;font-weight:700;fill:#94a3b8}
+      html[data-theme="light"] body .pf-dc{fill:#0f172a}
+      @media(max-width:640px){html body .pf-kpi-v{font-size:17px}html body .pf-kpi{padding:12px}.pf-chart{grid-template-columns:1fr;justify-items:center}.pf-chart>div{width:100%}}
+      .pf-pill{padding:6px 12px;border-radius:999px;font-size:12px;font-weight:800;cursor:pointer;border:0;box-shadow:0 2px 6px rgba(15,23,42,.12)}
+      .pf-row{display:grid;grid-template-columns:minmax(170px,260px) 1fr 150px;gap:16px;align-items:center;padding:10px 8px;border-top:1px solid rgba(100,116,139,.25);border-radius:10px;background:transparent}
+      .pf-row:first-child{border-top:0}
+      .pf-row:hover{background:rgba(var(--glow,16,185,129),.08)}
+      .pf-net{text-align:right}
+      @media(max-width:700px){.pf-row{grid-template-columns:1fr;gap:8px}.pf-net{text-align:left;padding-left:16px}}
+      .pf-barrow{display:grid;grid-template-columns:62px 1fr 38px;align-items:center;gap:8px}
+      .pf-blab{font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase}
+      .pf-track{height:8px;border-radius:4px;background:#1e293b;overflow:hidden}
+      html[data-theme="light"] body .pf-track{background:#e2e8f0}
+      .pf-fill{height:100%;border-radius:4px}
+      .pf-bval{font-size:11px;font-weight:800;text-align:right;font-family:ui-monospace,monospace}
+      .pf-key{display:inline-block;width:10px;height:10px;border-radius:3px}
+      .pf-dot{display:inline-block;width:9px;height:9px;border-radius:50%;flex:none}
+      .pf-modal{position:fixed;inset:0;z-index:60;background:rgba(15,23,42,.7);display:flex;align-items:flex-start;justify-content:center;padding:40px 12px;overflow-y:auto}
+      .pf-modal-card{max-width:900px;width:100%;padding:18px}
+      .pf-modal details>summary{list-style:none;pointer-events:none;display:none}
+      .pf-x{width:32px;height:32px;border-radius:10px;font-weight:900;cursor:pointer;background:#e2e8f0;color:#0f172a;border:0}
       .pf-cards{display:none}
       @media(max-width:700px){.pf-cards{display:block}.pf-table{display:none}}
       /* ---- Modern sign-in screen ---- */
@@ -8229,14 +8257,36 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               </div>
             </div>
 
-            <div class="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
-              ${kpi('Total contract value', formatJMD(port.totalAdjustedContractSum), `${projects.length} project${projects.length === 1 ? '' : 's'}`, '#10b981')}
-              ${kpi('Recorded to date', formatJMD(totalCertified), `${port.portfolioFinancialPct.toFixed(1)}% of contract value`, '#8b5cf6')}
-              ${kpi('Physical progress', `${port.portfolioPhysicalPct.toFixed(1)}%`, 'weighted across projects', '#0ea5e9')}
-              ${kpi('Recorded, not yet paid', formatJMD(port.totalUnpaidCertifiedExposure), `${port.overdueCertificatesCount} past the ${state.m5AgingThresholdDays}-day limit`, port.overdueCertificatesCount > 0 ? '#f43f5e' : '#f59e0b')}
-              ${kpi('Open SIs & NCRs', port.totalOpenSisAndNcrs, `Contingency left ${formatJMD(port.totalRemainingContingency)}`, '#f59e0b')}
-              ${kpi('Programme', schedRows.length ? `${schBehind} behind · ${schSlip} slipping · ${schOk} ok` : 'No schedules loaded', schedRows.length ? `${schedRows.length} of ${projects.length} scheduled · planned ${schPlan.toFixed(0)}% vs verified ${schAct.toFixed(0)}%` : 'Load a contractor schedule in each project', schBehind ? '#f43f5e' : schSlip ? '#fbbf24' : '#34d399')}
-            </div>
+            ${(() => {
+              const sh = (v) => { v = Number(v) || 0; const a = Math.abs(v); return 'JMD ' + (a >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : a >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : a >= 1e3 ? (v / 1e3).toFixed(0) + 'K' : v.toFixed(0)); };
+              const tile = (label, big, sub, bg, full) => `<div class="pf-kpi" style="background:${bg}" ${full ? `title="${escapeHTML(full)}"` : ''}><div class="pf-kpi-l">${label}</div><div class="pf-kpi-v">${big}</div><div class="pf-kpi-s">${sub}</div></div>`;
+              const PAL = ['#4f46e5', '#059669', '#f59e0b', '#e11d48', '#0284c7', '#7c3aed', '#ea580c', '#0d9488'];
+              const donut = (segs, center, sub) => { const tot = segs.reduce((a, x) => a + Math.max(0, x.v), 0) || 1; let off = 0; const R = 54, C = 2 * Math.PI * R;
+                const arcs = segs.filter((x) => x.v > 0).map((x) => { const len = C * x.v / tot; const gap = segs.filter((y) => y.v > 0).length > 1 ? 2 : 0; const el = `<circle r="${R}" cx="70" cy="70" fill="none" stroke="${x.c}" stroke-width="22" stroke-dasharray="${Math.max(0, len - gap)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 70 70)"><title>${escapeHTML(x.n)}: ${x.t || (x.v / tot * 100).toFixed(0) + '%'}</title></circle>`; off += len; return el; }).join('');
+                return `<svg viewBox="0 0 140 140" class="pf-donut"><circle r="${R}" cx="70" cy="70" fill="none" stroke="#e2e8f0" stroke-width="22" opacity=".35"/>${arcs}<text x="70" y="68" text-anchor="middle" class="pf-dc">${center}</text><text x="70" y="86" text-anchor="middle" class="pf-ds">${sub}</text></svg>`; };
+              const leg = (segs) => `<div class="flex flex-col gap-1 min-w-0">${segs.map((x) => `<div class="flex items-center gap-2 text-[11px] min-w-0"><i class="pf-key" style="background:${x.c}"></i><span class="truncate text-slate-300 font-bold">${escapeHTML(x.n)}</span><span class="ml-auto font-mono-num font-black text-white whitespace-nowrap">${x.t}</span></div>`).join('')}</div>`;
+              const cv = Number(port.totalAdjustedContractSum) || 0;
+              const byP = summaries.map((x) => ({ n: x.p.name, v: Number(x.h.adjustedSum) || 0 })).sort((a, b) => b.v - a.v);
+              const top = byP.slice(0, 7); const rest = byP.slice(7).reduce((a, x) => a + x.v, 0); if (rest > 0) top.push({ n: 'Other', v: rest });
+              const s1 = top.map((x, i) => ({ ...x, c: x.n === 'Other' ? '#94a3b8' : PAL[i % PAL.length], t: sh(x.v) }));
+              const unpaid = Number(port.totalUnpaidCertifiedExposure) || 0;
+              const s2 = [{ n: 'Recorded to date', v: totalCertified, c: '#7c3aed', t: sh(totalCertified) }, { n: 'Not yet recorded', v: Math.max(0, cv - totalCertified), c: '#cbd5e1', t: sh(Math.max(0, cv - totalCertified)) }];
+              const noSch = summaries.length - schedRows.length;
+              const s3 = [{ n: 'Behind', v: schBehind, c: '#e11d48' }, { n: 'Slipping', v: schSlip, c: '#f59e0b' }, { n: 'On track / not started', v: schOk, c: '#059669' }, { n: 'No schedule', v: noSch, c: '#94a3b8' }].map((x) => ({ ...x, t: String(x.v) }));
+              return `<div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+                ${tile('Contract value', sh(cv), summaries.length + ' projects', 'linear-gradient(135deg,#4f46e5,#7c3aed)', formatJMD(cv))}
+                ${tile('Recorded to date', sh(totalCertified), port.portfolioFinancialPct.toFixed(1) + '% of contract', 'linear-gradient(135deg,#7c3aed,#c026d3)', formatJMD(totalCertified))}
+                ${tile('Physical progress', port.portfolioPhysicalPct.toFixed(1) + '%', 'weighted by value', 'linear-gradient(135deg,#059669,#10b981)')}
+                ${tile('Recorded, not paid', sh(unpaid), port.overdueCertificatesCount + ' past ' + state.m5AgingThresholdDays + ' days', port.overdueCertificatesCount ? 'linear-gradient(135deg,#e11d48,#f43f5e)' : 'linear-gradient(135deg,#d97706,#f59e0b)', formatJMD(unpaid))}
+                ${tile('Open SIs & NCRs', String(port.totalOpenSisAndNcrs), 'Contingency left ' + sh(port.totalRemainingContingency), 'linear-gradient(135deg,#0284c7,#0ea5e9)', formatJMD(port.totalRemainingContingency))}
+                ${tile('Programme', schedRows.length ? schBehind + ' behind' : 'No schedules', schedRows.length ? schSlip + ' slipping · ' + schOk + ' ok · plan ' + schPlan.toFixed(0) + '% vs ' + schAct.toFixed(0) + '%' : 'load one per project', schBehind ? 'linear-gradient(135deg,#be123c,#e11d48)' : 'linear-gradient(135deg,#0d9488,#14b8a6)')}
+              </div>
+              ${summaries.length ? `<div class="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                <div class="prom-card p-4"><div class="text-xs font-black uppercase tracking-wider text-white mb-2">Contract value by project</div><div class="pf-chart">${donut(s1, sh(cv).replace('JMD ', ''), 'JMD total')}${leg(s1)}</div></div>
+                <div class="prom-card p-4"><div class="text-xs font-black uppercase tracking-wider text-white mb-2">How much is recorded</div><div class="pf-chart">${donut(s2, (cv ? totalCertified / cv * 100 : 0).toFixed(0) + '%', 'recorded')}${leg(s2.concat([{ n: 'Recorded, not yet paid', c: '#f59e0b', t: sh(unpaid) }]))}</div></div>
+                <div class="prom-card p-4"><div class="text-xs font-black uppercase tracking-wider text-white mb-2">Programme status</div><div class="pf-chart">${donut(s3, String(summaries.length), 'projects')}${leg(s3)}</div></div>
+              </div>` : ''}`;
+            })()}
             ${
               summaries.length === 0
                 ? `<div class="prom-card p-10 flex flex-col items-center justify-center text-center gap-2">
@@ -8246,6 +8296,11 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   </div>`
                 : ''
             }
+            ${summaries.length ? `<div class="flex flex-wrap gap-2">
+              <button type="button" data-pf-modal="attn" class="pf-pill" style="${totalCritical ? 'background:#e11d48;color:#fff' : totalAttention ? 'background:#f59e0b;color:#1a1200' : 'background:#d1fae5;color:#065f46'}">⚠ Needs attention (${topItems.length})</button>
+              <button type="button" data-pf-modal="value" class="pf-pill" style="background:#e0e7ff;color:#3730a3">📊 Where the contract value comes from</button>
+              <button type="button" data-pf-modal="manage" class="pf-pill" style="background:#e2e8f0;color:#1e293b">⚙ Manage projects</button>
+            </div>` : ''}
             ${summaries.length ? (() => {
               const SOL = { ok: 'background:#d1fae5;color:#065f46', warn: 'background:#fef3c7;color:#92400e', bad: 'background:#ffe4e6;color:#9f1239', mute: 'background:#e2e8f0;color:#334155', info: 'background:#dbeafe;color:#1e40af' };
               const pill = (t, k) => `<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-black whitespace-nowrap" style="${SOL[k]}">${t}</span>`;
@@ -8265,17 +8320,28 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               const stat = (r) => r.crit ? pill('🔴 ' + r.crit + ' critical', 'bad') : r.att ? pill('🟠 ' + r.att + ' attention', 'warn') : r.flags.length ? pill('🟡 Watch', 'warn') : pill('✅ On track', 'ok');
               const timeCell = (r) => r.h.datesSet ? mb(r.h.timePct, r.timeBehind ? '#e11d48' : '#0284c7') : r.h.endOnly ? `<span class="font-mono-num text-xs font-black whitespace-nowrap" style="color:${r.h.daysToEnd < 0 ? '#e11d48' : '#0284c7'}">${r.h.daysToEnd < 0 ? Math.abs(r.h.daysToEnd) + ' d past' : r.h.daysToEnd + ' d left'}</span>` : `<span class="text-[11px] text-slate-500">not set</span>`;
               const progCell = (r) => !r.sc ? `<span class="text-[11px] text-slate-500">no schedule</span>` : pill({ ON_TRACK: 'On track', COMPLETE: 'Complete', SLIPPING: 'Slipping', BEHIND: 'Behind', NOT_STARTED: 'Not started' }[r.sc.status] || r.sc.status, r.sc.status === 'BEHIND' ? 'bad' : r.sc.status === 'SLIPPING' ? 'warn' : r.sc.status === 'NOT_STARTED' ? 'mute' : 'ok');
-              return `<div class="prom-card p-0 overflow-hidden"><div class="flex flex-wrap items-center justify-between gap-2 px-4 pt-3.5 pb-2"><h3 class="text-sm font-black uppercase tracking-wider text-white">All projects · worst first</h3><span class="text-[11px] text-slate-400">${promExplain('Projects are ordered by how much needs your attention. Physical = verified work done. Recorded = value signed off against the contract. Time = share of the contract period used. A flag appears when recorded value runs more than 10 points ahead of physical progress, or when time used runs more than 15 points ahead of work done. Tap a project to open it.', 'How to read this')}</span></div>
-                <div class="pf-cards">${rowsH.map((r) => `<div class="px-4 py-3 border-t border-slate-800 flex flex-col gap-2"><div class="flex items-start justify-between gap-2"><button type="button" data-open-project="${escapeHTML(r.p.id)}" class="text-left cursor-pointer min-w-0"><div class="font-black text-white leading-snug">${escapeHTML(r.p.name)}</div><div class="text-[10px] text-slate-400">${escapeHTML(r.p.contractorName || '')}</div></button>${stat(r)}</div><div class="grid grid-cols-3 gap-3"><div><div class="text-[9px] font-bold uppercase text-slate-400">Physical</div>${mb(r.h.physicalPct, '#10b981')}</div><div><div class="text-[9px] font-bold uppercase text-slate-400">Recorded</div>${mb(r.h.financialPct, r.paidAhead ? '#e11d48' : '#8b5cf6')}</div><div><div class="text-[9px] font-bold uppercase text-slate-400">Time</div>${timeCell(r)}</div></div><div class="flex flex-wrap items-center justify-between gap-2 text-[11px]"><span>${progCell(r)}</span><span class="font-mono-num font-bold text-white">${formatJMD(r.h.m2.netPayableToContractor)} <span class="font-normal text-slate-400">${escapeHTML(r.h.claim.claimNumber || '')} ${r.h.claimLocked ? 'signed off' : 'draft'}</span></span></div>${r.flags.map((t) => `<div class="text-[11px]" style="color:#be123c;font-weight:700">⚠ ${escapeHTML(t)}</div>`).join('')}<button type="button" data-open-project="${escapeHTML(r.p.id)}" class="self-stretch py-2 rounded-lg bg-emerald-500 text-slate-950 text-xs font-black cursor-pointer">Open project →</button></div>`).join('')}</div>
-                <div class="overflow-x-auto pf-table"><table class="w-full text-xs" style="min-width:860px"><thead><tr class="text-[10px] uppercase text-slate-400 text-left"><th class="px-4 py-2">Project</th><th class="px-2">Status</th><th class="px-2">Physical</th><th class="px-2">Recorded</th><th class="px-2">Time</th><th class="px-2">Programme</th><th class="px-2 text-right">Net payable</th><th class="px-2 text-center">NCR / SI</th><th class="px-2">Watch</th><th class="px-4"></th></tr></thead><tbody>
-                ${rowsH.map((r) => `<tr class="border-t border-slate-800 align-middle hover:bg-slate-900/40"><td class="px-4 py-2.5"><button type="button" data-open-project="${escapeHTML(r.p.id)}" class="text-left cursor-pointer"><div class="font-black text-white leading-snug">${escapeHTML(r.p.name)}</div><div class="text-[10px] text-slate-400">${escapeHTML(r.p.contractorName || '')}${r.p.contractRef ? ' · ' + escapeHTML(r.p.contractRef) : ''}</div></button></td><td class="px-2">${stat(r)}</td><td class="px-2">${mb(r.h.physicalPct, '#10b981')}</td><td class="px-2">${mb(r.h.financialPct, r.paidAhead ? '#e11d48' : '#8b5cf6')}</td><td class="px-2">${timeCell(r)}</td><td class="px-2">${progCell(r)}</td><td class="px-2 text-right font-mono-num font-bold text-white whitespace-nowrap">${formatJMD(r.h.m2.netPayableToContractor)}<div class="text-[10px] font-normal text-slate-400">${escapeHTML(r.h.claim.claimNumber || '—')} ${r.h.claimLocked ? 'signed off' : 'draft'}</div></td><td class="px-2 text-center font-mono-num font-bold ${r.h.m4.openNcrs ? 'text-amber-300' : 'text-white'}">${r.h.m4.openNcrs} / ${r.h.openSis.length}</td><td class="px-2 text-[11px]" style="max-width:220px">${r.flags.length ? r.flags.map((t) => `<div style="color:#be123c;font-weight:700">⚠ ${escapeHTML(t)}</div>`).join('') : '<span class="text-slate-500">—</span>'}</td><td class="px-4 text-right"><button type="button" data-open-project="${escapeHTML(r.p.id)}" class="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 text-[11px] font-black cursor-pointer whitespace-nowrap">Open →</button></td></tr>`).join('')}
-                </tbody></table></div></div>`;
+              const bar = (pct, color, lbl) => `<div class="pf-barrow"><span class="pf-blab">${lbl}</span><div class="pf-track"><div class="pf-fill" style="width:${Math.max(1, Math.min(100, pct))}%;background:${color}"></div></div><span class="pf-bval">${pct.toFixed(0)}%</span></div>`;
+              const C = { phys: '#059669', rec: '#7c3aed', recBad: '#e11d48', time: '#0284c7', timeBad: '#ea580c' };
+              return `<div class="prom-card p-4"><div class="flex flex-wrap items-center justify-between gap-2 mb-3"><h3 class="text-sm font-black uppercase tracking-wider text-white">All projects · worst first</h3>
+                <div class="flex flex-wrap items-center gap-3 text-[11px] font-bold text-slate-300"><span class="flex items-center gap-1"><i class="pf-key" style="background:${C.phys}"></i>Physical</span><span class="flex items-center gap-1"><i class="pf-key" style="background:${C.rec}"></i>Recorded</span><span class="flex items-center gap-1"><i class="pf-key" style="background:${C.time}"></i>Time used</span>${promExplain('Physical = verified work done. Recorded = value signed off against the contract. Time used = share of the contract period gone. A bar turns red/orange when recorded value runs more than 10 points ahead of physical progress, or time used runs more than 15 points ahead of work done. Tap a project to open it.', 'How to read this')}</div></div>
+                <div class="flex flex-col">${rowsH.map((r) => { const dot = r.crit ? '#e11d48' : r.att ? '#f59e0b' : r.flags.length ? '#eab308' : '#10b981';
+                  const tl = r.h.datesSet ? bar(r.h.timePct, r.timeBehind ? C.timeBad : C.time, 'Time') : `<div class="pf-barrow"><span class="pf-blab">Time</span><span class="text-[11px] font-bold" style="color:${r.h.endOnly ? (r.h.daysToEnd < 0 ? '#e11d48' : '#0284c7') : '#94a3b8'}">${r.h.endOnly ? (r.h.daysToEnd < 0 ? Math.abs(r.h.daysToEnd) + ' days past end date' : r.h.daysToEnd + ' days left') : 'dates not set'}</span></div>`;
+                  const prog = r.sc ? ({ ON_TRACK: 'Programme on track', COMPLETE: 'Complete', SLIPPING: 'Programme slipping', BEHIND: 'Programme behind', NOT_STARTED: 'Not started' }[r.sc.status] || '') : '';
+                  return `<button type="button" data-open-project="${escapeHTML(r.p.id)}" class="pf-row text-left cursor-pointer" title="Open ${escapeHTML(r.p.name)}">
+                    <div class="min-w-0"><div class="flex items-center gap-2"><i class="pf-dot" style="background:${dot}"></i><span class="font-black text-white text-[13px] leading-snug truncate">${escapeHTML(r.p.name)}</span></div>
+                      <div class="text-[10px] text-slate-400 truncate pl-4">${escapeHTML(r.p.contractorName || '')}</div>
+                      <div class="text-[10px] pl-4 mt-0.5 font-bold" style="color:${r.crit ? '#be123c' : r.att ? '#b45309' : '#64748b'}">${r.crit ? r.crit + ' critical' : r.att ? r.att + ' need attention' : 'On track'}${prog ? ' · ' + prog : ''}</div></div>
+                    <div class="flex flex-col gap-1">${bar(r.h.physicalPct, C.phys, 'Physical')}${bar(r.h.financialPct, r.paidAhead ? C.recBad : C.rec, 'Recorded')}${tl}
+                      ${r.flags.length ? `<div class="text-[10px] font-bold" style="color:#be123c">⚠ ${r.flags.map(escapeHTML).join(' · ')}</div>` : ''}</div>
+                    <div class="pf-net"><div class="font-mono-num text-[12px] font-black text-white whitespace-nowrap">${formatJMD(r.h.m2.netPayableToContractor)}</div><div class="text-[10px] text-slate-400">${escapeHTML(r.h.claim.claimNumber || '—')} ${r.h.claimLocked ? 'signed off' : 'draft'}</div></div>
+                  </button>`; }).join('')}</div></div>`;
             })() : ''}
+            ${state.pfModal === 'attn' ? `<div class="pf-modal" data-pf-close><div class="pf-modal-card prom-card"><div class="flex items-center justify-between gap-2 mb-2"><h3 class="text-sm font-black uppercase text-white">Needs attention across all projects</h3><button type="button" data-pf-close class="pf-x">✕</button></div>
             ${
               topItems.length
                 ? `<div class="prom-card p-4">
-                    <button type="button" data-attn-toggle="portfolio" class="w-full flex items-center justify-between text-left cursor-pointer ${state.attnCollapsedPortfolio ? '' : 'mb-2'}" aria-expanded="${state.attnCollapsedPortfolio ? 'false' : 'true'}"><span class="text-xs font-black uppercase tracking-wider text-white">Needs attention across all projects <span class="text-slate-400 normal-case font-bold">(${topItems.length})</span></span><span class="text-slate-400 text-xs">${state.attnCollapsedPortfolio ? '▸ Show' : '▾ Hide'}</span></button>
-                    <div class="flex flex-col gap-1.5 ${state.attnCollapsedPortfolio ? 'hidden' : ''}">
+                    <button type="button" data-attn-toggle="portfolio" class="w-full flex items-center justify-between text-left cursor-pointer ${false ? '' : 'mb-2'}" aria-expanded="${false ? 'false' : 'true'}"><span class="text-xs font-black uppercase tracking-wider text-white">Needs attention across all projects <span class="text-slate-400 normal-case font-bold">(${topItems.length})</span></span><span class="text-slate-400 text-xs">${false ? '▸ Show' : '▾ Hide'}</span></button>
+                    <div class="flex flex-col gap-1.5 ${false ? 'hidden' : ''}">
                       ${topItems
                         .map(
                           (i) => `
@@ -8293,6 +8359,8 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 : ''
             }
 
+            </div></div>` : ''}
+            ${state.pfModal === 'value' ? `<div class="pf-modal" data-pf-close><div class="pf-modal-card prom-card"><div class="flex items-center justify-between gap-2 mb-2"><h3 class="text-sm font-black uppercase text-white">Where the total contract value comes from</h3><button type="button" data-pf-close class="pf-x">✕</button></div>
             ${(() => {
               const seenKey = {};
               const rows = port.projectRows.map((r) => {
@@ -8306,12 +8374,14 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 return { p, orig: r.originalContractSum, adj: r.adjustedContractSum, n, fl, dup, own: (p.certifiedCertificates || []).length + ' cert · ' + (p.variationOrders || []).length + ' VO · ' + (p.siteDiaryEntries || []).length + ' diary' };
               }).sort((x, y) => y.adj - x.adj);
               const tot = rows.reduce((a, x) => a + x.adj, 0); const bad = rows.filter((x) => x.fl.length).length;
-              return `<details class="prom-card p-3"${bad ? ' open' : ''}><summary class="cursor-pointer text-xs font-bold text-slate-300">Where the total contract value comes from (${rows.length} projects)${bad ? ` <span class="text-amber-400">· ${bad} to check</span>` : ''}</summary>
+              return `<details class="p-1" open><summary class="cursor-pointer text-xs font-bold text-slate-300">Where the total contract value comes from (${rows.length} projects)${bad ? ` <span class="text-amber-400">· ${bad} to check</span>` : ''}</summary>
                 <div class="overflow-x-auto mt-2"><table class="w-full text-xs"><thead><tr class="text-[10px] uppercase text-slate-400"><th class="text-left py-1">Project</th><th class="text-right">Original (BQ)</th><th class="text-right">Adjusted (with VOs)</th><th class="text-right">Share</th><th class="text-right">BQ lines</th><th class="text-left pl-3">Holds</th><th class="text-left pl-3">Check</th></tr></thead><tbody class="font-mono-num divide-y divide-slate-800/70">
                 ${rows.map((x) => `<tr><td class="py-1.5 font-sans text-white">${escapeHTML(x.p.name)}</td><td class="text-right">${formatJMD(x.orig)}</td><td class="text-right text-white font-bold">${formatJMD(x.adj)}</td><td class="text-right text-slate-400">${tot ? (x.adj / tot * 100).toFixed(1) : 0}%</td><td class="text-right text-slate-400">${x.n}</td><td class="pl-3 font-sans text-slate-400 whitespace-nowrap">${x.own}</td><td class="pl-3 font-sans ${x.fl.length ? 'text-amber-300' : 'text-emerald-400'}">${x.fl.length ? escapeHTML(x.fl.join('; ')) : 'OK'}${x.dup ? ` <button type="button" data-delete-project="${escapeHTML(x.p.id)}" class="ml-2 px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-black uppercase cursor-pointer">Remove this duplicate</button>` : ''}</td></tr>`).join('')}
                 </tbody></table></div></details>`;
             })()}
-            ${summaries.length ? `<details class="prom-card p-3"><summary class="cursor-pointer text-xs font-bold text-slate-300">Manage projects — team, dates, delete</summary>
+            </div></div>` : ''}
+            ${state.pfModal === 'manage' ? `<div class="pf-modal" data-pf-close><div class="pf-modal-card prom-card"><div class="flex items-center justify-between gap-2 mb-2"><h3 class="text-sm font-black uppercase text-white">Manage projects — team, dates, delete</h3><button type="button" data-pf-close class="pf-x">✕</button></div>
+            ${summaries.length ? `<details class="p-1" open><summary class="cursor-pointer text-xs font-bold text-slate-300">Manage projects — team, dates, delete</summary>
               <div class="mt-3 flex flex-col gap-3">${summaries.map(({ p, h }) => `<div class="rounded-xl border border-slate-800 p-3 flex flex-col gap-2"><div class="flex flex-wrap items-center justify-between gap-2"><div class="text-sm font-black text-white">${escapeHTML(p.name)}</div><button type="button" data-delete-project="${escapeHTML(p.id)}" class="px-2.5 py-1 rounded-lg border border-rose-300 text-[11px] font-bold cursor-pointer" style="background:#ffe4e6;color:#9f1239" title="Permanently delete this project">Delete</button></div>
                 <div class="grid grid-cols-2 md:grid-cols-3 gap-2">
                   <label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-500">Contract start<input type="date" data-date-field="start" data-date-pid="${escapeHTML(p.id)}" value="${h.datesSet ? escapeHTML(p.contractStartDate || '') : ''}" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-white normal-case font-normal" /></label>
@@ -8319,6 +8389,8 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   <label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-500">Official end date<input type="date" data-date-field="end" data-date-pid="${escapeHTML(p.id)}" value="${escapeHTML(p.contractEndDate || '')}" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-white normal-case font-normal" /></label>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">${[['qs','QS'],['engineer','Engineer'],['procurement','Procurement']].map(([k,l]) => `<label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-500">${l}<input type="text" data-team-field="${k}" data-team-pid="${escapeHTML(p.id)}" value="${escapeHTML((p.team && p.team[k]) || '')}" placeholder="name(s)" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-white normal-case font-normal" /></label>`).join('')}</div></div>`).join('')}</div></details>` : ''}
+            </div></div>` : ''}
+
           </div>`;
       }
 
@@ -17193,7 +17265,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '10-Dec-j';
+      const APP_BUILD = '10-Dec-l';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -20558,6 +20630,9 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           const rec = m2CloseActiveClaim(project); if (rec) { notify('📚 ' + rec.ipcNumber + ' saved to history — ' + project.activeClaim.claimNumber + ' is ready for upload'); renderApp(); }
         });
         document.querySelectorAll('[data-open-pay]').forEach((b) => b.addEventListener('click', () => { state.payModal = true; renderApp(); }));
+        document.querySelectorAll('[data-pf-modal]').forEach((b) => b.addEventListener('click', () => { state.pfModal = b.getAttribute('data-pf-modal'); renderApp(); }));
+        document.querySelectorAll('[data-pf-close]').forEach((b) => b.addEventListener('click', (e) => { if (e.target !== b) return; state.pfModal = null; renderApp(); }));
+        document.querySelectorAll('[data-open-project]').forEach((b) => b.addEventListener('click', () => { state.pfModal = null; }, true));
         ['payModalClose', 'payModalCancel'].forEach((id) => document.getElementById(id)?.addEventListener('click', () => { state.payModal = false; renderApp(); }));
         document.getElementById('payTarget')?.addEventListener('change', (e) => { document.getElementById('payNewNumRow')?.classList.toggle('hidden', e.target.value !== '__NEW__'); });
         document.getElementById('payModalForm')?.addEventListener('submit', (e) => {
