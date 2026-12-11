@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="10-Dec-g">
+<meta name="prom-build" content="10-Dec-h">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -42,6 +42,46 @@
         border-radius: 0.85rem;
         box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
       }
+      /* ---- Modern sign-in screen ---- */
+      html body .gate-wrap{background:radial-gradient(1200px 600px at 50% -10%,rgba(var(--glow,16,185,129),.22),transparent 60%),#0a0f1f}
+      html[data-theme="light"] body .gate-wrap{background:radial-gradient(1200px 600px at 50% -10%,rgba(var(--glow,16,185,129),.16),transparent 60%),#eef2f7}
+      html body .gate-card{background:#111a2e;border:1px solid #243049;border-radius:26px;padding:30px 24px 22px;box-shadow:0 30px 70px rgba(0,0,0,.5)}
+      html[data-theme="light"] body .gate-card{background:#ffffff;border:1px solid #e2e8f0;box-shadow:0 30px 70px rgba(30,41,59,.14)}
+      .gate-brand{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding-bottom:4px}
+      .gate-logo{width:76px;height:76px;border-radius:22px;display:flex;align-items:center;justify-content:center;background:#0b1224;border:1px solid #243049;box-shadow:0 10px 28px rgba(0,0,0,.35);overflow:hidden}
+      html[data-theme="light"] body .gate-logo{background:#f1f5f9;border-color:#e2e8f0;box-shadow:0 10px 24px rgba(30,41,59,.12)}
+      .gate-title{font-size:26px;font-weight:900;letter-spacing:.14em;color:#f8fafc;margin-top:6px}
+      html[data-theme="light"] body .gate-title{color:#0f172a}
+      .gate-sub{font-size:13px;font-weight:600;color:#94a3b8}
+      html[data-theme="light"] body .gate-sub{color:#64748b}
+      .gate-seg{display:grid;grid-template-columns:repeat(2,1fr);gap:4px;background:#0b1224;border:1px solid #243049;border-radius:14px;padding:4px}
+      @media(min-width:420px){.gate-seg{grid-template-columns:repeat(4,1fr)}}
+      html[data-theme="light"] body .gate-seg{background:#f1f5f9;border-color:#e2e8f0}
+      .gate-seg-btn{padding:9px 4px;border-radius:10px;font-size:12px;font-weight:800;color:#94a3b8;cursor:pointer;text-align:center;line-height:1.15;background:transparent;border:0}
+      .gate-seg-btn:hover{color:#f8fafc}
+      html[data-theme="light"] body .gate-seg-btn:hover{color:#0f172a}
+      html body .gate-seg-btn.on{background:linear-gradient(135deg,var(--accent),var(--accent2));color:var(--accent-ink);box-shadow:0 6px 16px rgba(var(--glow,16,185,129),.35)}
+      html body .gate-wrap label{text-transform:none!important;letter-spacing:0!important;font-size:12px!important;font-weight:700!important;color:#94a3b8!important;margin-bottom:6px!important}
+      html[data-theme="light"] body .gate-wrap label{color:#475569!important}
+      html body .gate-wrap input[type=text],html body .gate-wrap input[type=password]{height:48px;border-radius:12px!important;padding:0 14px!important;font-size:15px!important;background:#0b1224!important;border:1.5px solid #2a3855!important;color:#f8fafc!important;outline:none!important;transition:border-color .15s,box-shadow .15s}
+      html[data-theme="light"] body .gate-wrap input[type=text],html[data-theme="light"] body .gate-wrap input[type=password]{background:#f8fafc!important;border-color:#cbd5e1!important;color:#0f172a!important}
+      html body .gate-wrap input[type=text]:focus,html body .gate-wrap input[type=password]:focus{border-color:var(--accent)!important;box-shadow:0 0 0 4px rgba(var(--glow,16,185,129),.22)!important}
+      html body .gate-wrap button[type=submit]{height:50px;border-radius:14px!important;font-size:15px!important;font-weight:900!important;text-transform:none!important;letter-spacing:.01em!important;margin-top:2px;box-shadow:0 12px 26px rgba(var(--glow,16,185,129),.35)}
+      html body .gate-wrap details{border:0!important;padding-top:0!important}
+      html body .gate-wrap details>summary{font-size:13px;font-weight:700!important;color:#94a3b8!important;padding:6px 2px;list-style:none;cursor:pointer}
+      html[data-theme="light"] body .gate-wrap details>summary{color:#64748b!important}
+      html body .gate-wrap details>summary::-webkit-details-marker{display:none}
+      html body .gate-wrap details>summary:hover{color:var(--accent)!important}
+      html body .gate-wrap details[open]>summary{color:var(--accent)!important}
+      html body .gate-wrap details.gate-note{background:#3b2a07;border-radius:12px;padding:2px 12px!important}
+      html[data-theme="light"] body .gate-wrap details.gate-note{background:#fef3c7}
+      html body .gate-wrap details.gate-note>summary{color:#fde68a!important}
+      html[data-theme="light"] body .gate-wrap details.gate-note>summary{color:#78350f!important}
+      .gate-note-body{font-size:12px;line-height:1.5;color:#fde68a;padding-bottom:10px}
+      html[data-theme="light"] body .gate-note-body{color:#78350f}
+      .gate-foot{display:flex;align-items:center;justify-content:center;gap:10px;font-size:11px;font-weight:600;color:#64748b;border-top:1px solid #243049;padding-top:14px}
+      html[data-theme="light"] body .gate-foot{border-top-color:#e2e8f0;color:#94a3b8}
+      .gate-chip{font-size:10px;font-weight:800;padding:2px 8px;border-radius:999px;background:rgba(var(--glow,16,185,129),.16);color:var(--accent)}
       .prom-subcard {
         background: rgba(2, 6, 23, 0.75);
         border: 1px solid rgba(30, 41, 59, 0.95);
@@ -7144,14 +7184,12 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       function renderAccessGateScreen() {
         const isFirstRun = !state.security.isInitialized;
         return `
-          <div class="min-h-screen flex items-center justify-center p-4">
-            <div class="prom-card max-w-md w-full p-6 border-emerald-500/40 flex flex-col gap-5">
-              <div class="flex items-center gap-3 border-b border-slate-800 pb-4">
-                ${prometheusLogoMark(56)}
-                <div>
-                  <div class="text-[10px] font-mono-num font-bold uppercase tracking-widest text-emerald-400">Module 1 • Access Gate & BQ Baseline</div>
-                  <h1 class="text-xl font-black tracking-tight text-white">PROMETHEUS</h1>
-                </div>
+          <div class="gate-wrap min-h-screen flex items-center justify-center p-4">
+            <div class="gate-card max-w-md w-full flex flex-col gap-5">
+              <div class="gate-brand">
+                <div class="gate-logo">${prometheusLogoMark(60)}</div>
+                <h1 class="gate-title">PROMETHEUS</h1>
+                <div class="gate-sub">${isFirstRun ? 'Create your secure workspace' : 'Sign in to your project workspace'}</div>
               </div>
 
               ${
@@ -7161,7 +7199,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               }
               ${
                 !isFirstRun
-                  ? `<div class="flex items-center gap-1 bg-slate-900 border border-slate-800 rounded-lg p-1">
+                  ? `<div class="gate-seg">
                       ${[
                         { id: 'PM', label: 'Project Manager' },
                         { id: 'QS', label: 'Quantity Surveyor' },
@@ -7169,9 +7207,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                         { id: 'PROCUREMENT', label: 'Procurement' }
                       ]
                         .map(
-                          (r) => `<button type="button" data-access-gate-role="${r.id}" class="flex-1 px-2 py-1.5 rounded-lg text-[11px] font-black uppercase cursor-pointer transition ${
-                            state.accessGateRole === r.id ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'
-                          }">${r.label}</button>`
+                          (r) => `<button type="button" data-access-gate-role="${r.id}" class="gate-seg-btn ${state.accessGateRole === r.id ? 'on' : ''}">${r.label}</button>`
                         )
                         .join('')}
                     </div>`
@@ -7214,11 +7250,11 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 isFirstRun || state.accessGateRole === 'PM'
                   ? isFirstRun
                   ? `
-                <div class="bg-amber-500/10 border border-amber-400/40 rounded-lg p-3 text-xs text-amber-200">
-                  <strong>First-time setup — you will create two separate passwords:</strong>
+                <details class="gate-note"><summary>ⓘ First-time setup: you will create two passwords</summary><div class="gate-note-body">
                   <div class="mt-1.5">1. <strong>PM Session Password</strong> — signs you in each time you open PROMETHEUS.</div>
                   <div>2. <strong>Master Access Password</strong> — unlocks every protected area: baseline locks, BQ edits, deletions, claim approval and deletion, overrides, and security settings. Keep it private; it is asked for again whenever one of those actions is used.</div>
-                </div>
+                  <div class="mt-1.5">Already use PROMETHEUS on another device? Finish this setup, then open ⚙ Settings → Cloud Sync and enter your sync code to load your projects.</div>
+                </div></details>
                 <form id="firstRunSetupForm" class="flex flex-col gap-3">
                   ${gateNameField()}
                   <div>
@@ -7276,20 +7312,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                   : ''
               }
 
-              <details class="text-xs text-slate-300 border-t border-slate-800 pt-3" ${isFirstRun ? 'open' : ''}>
-                <summary class="cursor-pointer font-bold text-cyan-300">Already use PROMETHEUS on another device? Connect with your Sync Code</summary>
-                <form id="gateCloudCodeForm" class="flex flex-col gap-2 mt-3">
-                  <p class="text-slate-400">On your computer: ⚙ Settings → Security / PIN Settings → Cloud Sync. Type that code here and your projects load on this device. (You still set this device's own passwords.)</p>
-                  <input type="text" id="gateCloudCodeInput" autocapitalize="characters" placeholder="Sync code, e.g. K7M2QX9P" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-3 text-base font-mono-num tracking-widest text-white" />
-                  <div id="gateCloudCodeMsg" class="text-xs font-bold text-slate-300"></div>
-                  <button type="submit" class="py-2.5 rounded-lg bg-cyan-500 text-slate-950 font-black uppercase cursor-pointer">Connect</button>
-                </form>
-              </details>
-              <button type="button" id="refreshAppBtn" class="w-full py-2 rounded-lg border border-cyan-500/50 text-cyan-300 text-xs font-bold uppercase cursor-pointer">Get the latest version (build 9-Dec-zzz)</button>
-              <div class="text-[11px] text-slate-400 border-t border-slate-800 pt-3 flex items-center justify-between">
-                <span>Jurisdiction: Jamaica GOJ / SMM2 (JMD)</span>
-                <span class="font-mono-num text-emerald-400">Phase 1 Sandbox</span>
-              </div>
+              <div class="gate-foot"><span>Jamaica GOJ · SMM2 (JMD)</span><span class="gate-chip">Phase 1</span></div>
             </div>
           </div>
         `;
@@ -17214,7 +17237,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '10-Dec-g';
+      const APP_BUILD = '10-Dec-h';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
