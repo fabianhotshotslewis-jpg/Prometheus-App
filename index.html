@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="10-Dec-e">
+<meta name="prom-build" content="10-Dec-f">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -2303,10 +2303,9 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
           .filter((e) => e.status !== 'APPROVED_LOCKED' && e.status !== 'REJECTED')
           .reduce((sum, e) => sum + (Number(e.claimedDays) || 0), 0);
 
-        const originalCompletionDate = addDaysToIsoDate(
-          project.contractStartDate,
-          project.originalDurationDays
-        );
+        const originalCompletionDate = (project.contractEndDate && project.contractDatesSet !== true)
+          ? project.contractEndDate
+          : addDaysToIsoDate(project.contractStartDate, project.originalDurationDays);
         const revisedCompletionDate = addDaysToIsoDate(originalCompletionDate, approvedEotDays);
 
         const lockedBackChargesTotal = ncrs
@@ -7468,6 +7467,26 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       // =========================================================================
       // HOME: AT-A-GLANCE PROJECT SUMMARY ACROSS ALL MODULES
       // =========================================================================
+      // Reconcile start / duration / official end date: any two give the third; end alone is kept as an end-only deadline.
+      function promApplyDates(pr, v) {
+        const iso = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? String(x) : '');
+        const real = pr.contractDatesSet === true; // before dates are confirmed, the stored start/duration are only placeholders
+        let sd = iso(v.start !== undefined ? v.start : (real ? pr.contractStartDate : ''));
+        let dd = Math.round(Number(v.days !== undefined ? v.days : (real ? pr.originalDurationDays : 0))) || 0;
+        let ed = iso(v.end !== undefined ? v.end : pr.contractEndDate);
+        if (!ed && v.start !== undefined && !(dd > 0)) dd = 240;
+        if (!ed && v.days !== undefined && !sd) sd = new Date().toISOString().slice(0, 10);
+        const changed = v.end !== undefined ? 'end' : (v.days !== undefined ? 'days' : 'start');
+        if (sd && dd > 0 && (changed !== 'end')) ed = addDaysToIsoDate(sd, dd);
+        else if (ed && changed === 'end' && sd) dd = Math.max(1, homeDaysBetween(sd, ed));
+        else if (ed && dd > 0 && !sd) sd = addDaysToIsoDate(ed, -dd);
+        else if (ed && sd && !(dd > 0)) dd = Math.max(1, homeDaysBetween(sd, ed));
+        else if (sd && ed && dd > 0) ed = addDaysToIsoDate(sd, dd);
+        pr.contractEndDate = ed || '';
+        if (sd && dd > 0) { pr.contractStartDate = sd; pr.originalDurationDays = dd; pr.contractDatesSet = true; }
+        else { if (sd) pr.contractStartDate = sd; if (dd > 0) pr.originalDurationDays = dd; pr.contractDatesSet = false; }
+        return { sd, dd, ed };
+      }
       function homeDaysBetween(isoA, isoB) {
         const a = new Date(`${String(isoA).slice(0, 10)}T00:00:00`);
         const b = new Date(`${String(isoB).slice(0, 10)}T00:00:00`);
@@ -7509,6 +7528,9 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         const totalDays = (Number(project.originalDurationDays) || 0) + (Number(m4.approvedEotDays) || 0);
         const elapsedDays = Math.max(0, homeDaysBetween(project.contractStartDate, todayIso));
         const timePct = totalDays > 0 ? Math.min(100, (elapsedDays / totalDays) * 100) : 0;
+        const endOnly = project.contractDatesSet !== true && !!project.contractEndDate;
+        const endRevised = endOnly ? addDaysToIsoDate(project.contractEndDate, Number(m4.approvedEotDays) || 0) : '';
+        const daysToEnd = endOnly ? homeDaysBetween(todayIso, endRevised) : 0;
 
         const vos = project.variationOrders || [];
         const pendingVos = vos.filter((v) => v.status !== 'APPROVED_LOCKED' && v.status !== 'REJECTED');
@@ -7570,7 +7592,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         const datesSet = project.contractDatesSet === true;
         if (sched.has && sched.baseFinish && sched.baseSlip > 0)
           add('ATTENTION', `Revised programme finishes ${sched.baseSlip} days after the original (${schFmt(sched.baseFinish)} → ${schFmt(sched.finish)})`, 'module8_schedule');
-        return { c, m2, m3, m4, m5, audit, sched, datesSet, physicalPct, financialPct, timePct, elapsedDays, totalDays, adjustedSum,
+        return { c, m2, m3, m4, m5, audit, sched, datesSet, endOnly, endRevised, daysToEnd, physicalPct, financialPct, timePct, elapsedDays, totalDays, adjustedSum,
           pendingVos, pendingVoValue, openSis, diary, lastDiaryDate, highAudit, claim, claimLocked, items };
       }
 
@@ -8271,7 +8293,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                     <div class="grid grid-cols-3 gap-3">
                       ${bar('Physical', h.physicalPct, '#10b981')}
                       ${bar('Recorded', h.financialPct, '#8b5cf6')}
-                      ${h.datesSet ? bar('Time used', h.timePct, '#0ea5e9') : `<div><div class="text-[10px] font-bold uppercase text-slate-400">Time used</div><div class="mt-1 text-[11px] text-amber-300 font-bold">Set start date &amp; days below</div></div>`}
+                      ${h.datesSet ? bar('Time used', h.timePct, '#0ea5e9') : h.endOnly ? `<div><div class="text-[10px] font-bold uppercase text-slate-400">Time used</div><div class="mt-1 text-[12px] font-black" style="color:${h.daysToEnd < 0 ? '#e11d48' : '#0284c7'}">${h.daysToEnd < 0 ? Math.abs(h.daysToEnd) + ' d past end date' : h.daysToEnd + ' d left'} <span class="text-slate-400 font-normal">(end ${escapeHTML(h.endRevised)})</span></div></div>` : `<div><div class="text-[10px] font-bold uppercase text-slate-400">Time used</div><div class="mt-1 text-[11px] text-amber-300 font-bold">Set start date, days or end date below</div></div>`}
                     </div>
                     <div class="grid grid-cols-2 gap-y-0.5" style="column-gap:1.75rem">
                       ${kv('Contract value', formatJMD(h.adjustedSum))}
@@ -8301,9 +8323,10 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                       const lbl = { ON_TRACK: 'On track', COMPLETE: 'Complete', SLIPPING: 'Slipping', BEHIND: 'Behind', NOT_STARTED: 'Not started' }[sc.status];
                       return `<div class="pt-1 border-t border-slate-800/80 flex flex-col gap-1.5"><div class="flex flex-wrap items-center justify-between gap-2 text-[11px]"><span class="font-black uppercase" style="color:${col}">Programme: ${lbl}${sc.spi !== null ? ` · SPI ${sc.spi.toFixed(2)}` : ''}</span><span class="text-slate-300 font-mono-num">${sc.baseFinish ? `Original ${schFmt(sc.baseFinish)} · Revised ${schFmt(sc.finish)} · ` : ''}${sc.forecastFinish ? `Forecast ${schFmt(sc.forecastFinish)}${sc.daysLate > 0 ? ` (+${sc.daysLate} d)` : sc.daysLate < 0 ? ` (${sc.daysLate} d)` : ''}` : 'No forecast yet'}</span></div><div class="grid grid-cols-2 gap-3">${bar('Planned (schedule)', sc.planned, '#38bdf8')}${bar('Verified', sc.actual, col)}</div></div>`;
                     })()}
-                    <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-800/80">
+                    <div class="grid grid-cols-3 gap-2 pt-1 border-t border-slate-800/80">
                       <label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-500">Contract start<input type="date" data-date-field="start" data-date-pid="${escapeHTML(p.id)}" value="${h.datesSet ? escapeHTML(p.contractStartDate || '') : ''}" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-white normal-case font-normal" /></label>
                       <label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-500">Duration (days)<input type="number" min="1" data-date-field="days" data-date-pid="${escapeHTML(p.id)}" value="${h.datesSet ? (Number(p.originalDurationDays) || '') : ''}" placeholder="e.g. 240" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-white normal-case font-normal" /></label>
+                      <label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-500">Official end date<input type="date" data-date-field="end" data-date-pid="${escapeHTML(p.id)}" value="${escapeHTML(p.contractEndDate || '')}" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-white normal-case font-normal" /></label>
                     </div>
                     <div class="grid grid-cols-3 gap-2 pt-1 border-t border-slate-800/80">
                       ${[['qs','QS'],['engineer','Engineer'],['procurement','Procurement']].map(([k,l]) => `<label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-500">${l}<input type="text" data-team-field="${k}" data-team-pid="${escapeHTML(p.id)}" value="${escapeHTML((p.team && p.team[k]) || '')}" placeholder="name(s)" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-white normal-case font-normal" /></label>`).join('')}
@@ -8387,7 +8410,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
               ${meter('Physical progress', h.physicalPct, '#10b981', `PM-verified work vs the ${formatJMD(c.physicalPoolTotal)} physical pool`)}
               ${meter('Financial progress', h.financialPct, '#8b5cf6', `${formatJMD(m2.grossCertifiedToDate)} of ${formatJMD(h.adjustedSum)} recorded to date`)}
-              ${h.datesSet ? meter('Time used', h.timePct, '#0ea5e9', `Day ${h.elapsedDays} of ${h.totalDays} • revised completion ${escapeHTML(m4.revisedCompletionDate)}`) : `<div class="prom-card p-3.5 flex flex-col gap-2"><div class="text-xs font-black uppercase text-slate-300">Time used</div><div class="text-[11px] text-slate-400">Enter the contract start date and duration to see how much of the time has gone.</div><div class="grid grid-cols-2 gap-2"><label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-400">Contract start<input type="date" id="timeStartIn" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[12px] text-white normal-case font-normal" /></label><label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-400">Duration (days)<input type="number" min="1" id="timeDaysIn" placeholder="e.g. 240" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[12px] text-white normal-case font-normal" /></label></div><button type="button" id="timeSaveBtn" class="self-start px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase cursor-pointer">Save dates</button></div>`}
+              ${h.datesSet ? meter('Time used', h.timePct, '#0ea5e9', `Day ${h.elapsedDays} of ${h.totalDays} • revised completion ${escapeHTML(m4.revisedCompletionDate)}`) : (h.endOnly ? `<div class="prom-card p-3.5 flex flex-col gap-1"><div class="text-xs font-black uppercase text-slate-300">Time used</div><div class="text-lg font-black" style="color:${h.daysToEnd < 0 ? '#e11d48' : h.daysToEnd <= 30 ? '#d97706' : '#0284c7'}">${h.daysToEnd < 0 ? Math.abs(h.daysToEnd) + ' days past the end date' : h.daysToEnd + ' days left'}</div><div class="text-[11px] text-slate-400">Official end date ${escapeHTML(project.contractEndDate)}${h.endRevised !== project.contractEndDate ? ` · revised ${escapeHTML(h.endRevised)} with approved EOT` : ''}. Add the start date or duration to see the % of time used.</div><div class="grid grid-cols-3 gap-2 pt-1"><label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-400">Contract start<input type="date" id="timeStartIn" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[12px] text-white normal-case font-normal" /></label><label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-400">Duration (days)<input type="number" min="1" id="timeDaysIn" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[12px] text-white normal-case font-normal" /></label><label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-400">Official end date<input type="date" id="timeEndIn" value="${escapeHTML(project.contractEndDate)}" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[12px] text-white normal-case font-normal" /></label></div><button type="button" id="timeSaveBtn" class="self-start px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase cursor-pointer">Save dates</button></div>` : `<div class="prom-card p-3.5 flex flex-col gap-2"><div class="text-xs font-black uppercase text-slate-300">Time used</div><div class="text-[11px] text-slate-400">Enter the start date and duration to see how much of the time has gone. If you only know the official end date, enter that alone.</div><div class="grid grid-cols-3 gap-2"><label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-400">Contract start<input type="date" id="timeStartIn" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[12px] text-white normal-case font-normal" /></label><label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-400">Duration (days)<input type="number" min="1" id="timeDaysIn" placeholder="e.g. 240" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[12px] text-white normal-case font-normal" /></label><label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-400">Official end date<input type="date" id="timeEndIn" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[12px] text-white normal-case font-normal" /></label></div><button type="button" id="timeSaveBtn" class="self-start px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase cursor-pointer">Save dates</button></div>`)}
             </div>
 
             <div class="prom-card p-4">
@@ -17189,7 +17212,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '10-Dec-e';
+      const APP_BUILD = '10-Dec-f';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -18263,10 +18286,12 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
         });
         document.getElementById('timeSaveBtn')?.addEventListener('click', () => {
           const pr = getCurrentProject(); if (!pr) return;
-          const sd = document.getElementById('timeStartIn')?.value || ''; const dd = Math.round(Number(document.getElementById('timeDaysIn')?.value));
-          if (!sd || !(dd > 0)) { notify('⚠️ Enter both the contract start date and the duration in days.'); return; }
-          pr.contractStartDate = sd; pr.originalDurationDays = dd; pr.contractDatesSet = true;
-          try { appendImmutableAuditEntry(pr, { projectSection: 'Programme', fieldChanged: 'Contract start and duration', oldValue: '(not set)', newValue: sd + ' / ' + dd + ' days', reasonNote: 'Set from the project overview.' }); } catch (e) { /* ignore */ }
+          const sd = document.getElementById('timeStartIn')?.value || ''; const dd = Math.round(Number(document.getElementById('timeDaysIn')?.value)) || 0; const ed = document.getElementById('timeEndIn')?.value || '';
+          if (!ed && !(sd && dd > 0)) { notify('⚠️ Enter the official end date, or the start date and duration.'); return; }
+          const v = { start: sd || undefined, days: dd > 0 ? dd : undefined, end: ed || undefined };
+          if (ed && (sd || dd > 0)) { v.end = ed; }
+          const r = promApplyDates(pr, v);
+          try { appendImmutableAuditEntry(pr, { projectSection: 'Programme', fieldChanged: 'Contract dates', oldValue: '(not set)', newValue: (r.sd || '?') + ' / ' + (r.dd || '?') + ' days / end ' + (r.ed || '?'), reasonNote: 'Set from the project overview.' }); } catch (e) { /* ignore */ }
           persistState(); renderApp();
         });
         document.querySelectorAll('[data-date-field]').forEach((el) => {
@@ -18274,12 +18299,11 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
             const pr = (state.projects || []).find((x) => x.id === el.getAttribute('data-date-pid'));
             if (!pr) return;
             const k = el.getAttribute('data-date-field');
-            const oldS = pr.contractStartDate; const oldD = pr.originalDurationDays;
-            const wasSet = pr.contractDatesSet === true;
-            if (k === 'start') { if (!el.value) return; pr.contractStartDate = el.value; if (!wasSet) pr.originalDurationDays = Number(pr.originalDurationDays) || 240; }
-            else { const n = Math.round(Number(el.value)); if (!(n > 0)) return; pr.originalDurationDays = n; if (!wasSet && !pr.contractStartDate) pr.contractStartDate = new Date().toISOString().slice(0, 10); }
-            pr.contractDatesSet = true;
-            try { appendImmutableAuditEntry(pr, { projectSection: 'Programme', fieldChanged: k === 'start' ? 'Contract start date' : 'Contract duration (days)', oldValue: k === 'start' ? (wasSet ? oldS : '(not set)') : (wasSet ? oldD : '(not set)'), newValue: k === 'start' ? pr.contractStartDate : pr.originalDurationDays, reasonNote: 'PM set on Portfolio Home' }); } catch (e) {}
+            const before = (pr.contractStartDate || '?') + ' / ' + (pr.originalDurationDays || '?') + ' d / end ' + (pr.contractEndDate || '?');
+            if (k === 'start') { if (!el.value) return; promApplyDates(pr, { start: el.value }); }
+            else if (k === 'end') { if (!el.value) { pr.contractEndDate = ''; persistState(); renderApp(); return; } promApplyDates(pr, { end: el.value }); }
+            else { const n = Math.round(Number(el.value)); if (!(n > 0)) return; promApplyDates(pr, { days: n }); }
+            try { appendImmutableAuditEntry(pr, { projectSection: 'Programme', fieldChanged: k === 'start' ? 'Contract start date' : k === 'end' ? 'Official end date' : 'Contract duration (days)', oldValue: before, newValue: (pr.contractStartDate || '?') + ' / ' + (pr.originalDurationDays || '?') + ' d / end ' + (pr.contractEndDate || '?'), reasonNote: 'Edited from the project overview.' }); } catch (e) { /* ignore */ }
             persistState(); renderApp();
           });
         });
