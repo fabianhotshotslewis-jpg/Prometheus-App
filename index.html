@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="10-Dec-h">
+<meta name="prom-build" content="10-Dec-i">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -42,6 +42,8 @@
         border-radius: 0.85rem;
         box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
       }
+      .pf-cards{display:none}
+      @media(max-width:700px){.pf-cards{display:block}.pf-table{display:none}}
       /* ---- Modern sign-in screen ---- */
       html body .gate-wrap{background:radial-gradient(1200px 600px at 50% -10%,rgba(var(--glow,16,185,129),.22),transparent 60%),#0a0f1f}
       html[data-theme="light"] body .gate-wrap{background:radial-gradient(1200px 600px at 50% -10%,rgba(var(--glow,16,185,129),.16),transparent 60%),#eef2f7}
@@ -8204,7 +8206,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         const kpi = (label, value, sub, color) => `
           <div class="prom-card p-3.5 border-l-4" style="border-left-color:${color}">
             <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">${label}</div>
-            <div class="font-mono-num text-lg font-black text-white mt-1">${value}</div>
+            <div class="font-mono-num text-base font-black text-white mt-1 whitespace-nowrap">${value}</div>
             <div class="text-[11px] text-slate-400 mt-0.5">${sub}</div>
           </div>`;
 
@@ -8214,7 +8216,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               <div>
                 <div class="text-[10px] font-bold uppercase tracking-widest text-emerald-400">Portfolio Home</div>
                 <h2 class="text-xl font-black text-white">All running projects at a glance</h2>
-                <div class="text-xs text-slate-400">${projects.length} project${projects.length === 1 ? '' : 's'} • click a project to open its modules</div>
+                <div class="text-xs text-slate-400">${projects.length} project${projects.length === 1 ? '' : 's'} • tap a project to open it</div>
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 ${
@@ -8235,35 +8237,40 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               ${kpi('Open SIs & NCRs', port.totalOpenSisAndNcrs, `Contingency left ${formatJMD(port.totalRemainingContingency)}`, '#f59e0b')}
               ${kpi('Programme', schedRows.length ? `${schBehind} behind · ${schSlip} slipping · ${schOk} ok` : 'No schedules loaded', schedRows.length ? `${schedRows.length} of ${projects.length} scheduled · planned ${schPlan.toFixed(0)}% vs verified ${schAct.toFixed(0)}%` : 'Load a contractor schedule in each project', schBehind ? '#f43f5e' : schSlip ? '#fbbf24' : '#34d399')}
             </div>
-            ${(() => {
-              const seenKey = {};
-              const rows = port.projectRows.map((r) => {
-                const p = r.project;
-                const key = String(p.name || '').trim().toLowerCase().replace(/\s+/g, ' ') + '|' + Math.round(r.originalContractSum);
-                const dup = !!seenKey[key]; seenKey[key] = true; const gs = Number(p.generalSummaryContractSum) || 0; const tv = Number(p.payTracker && p.payTracker.contractValue) || 0;
-                const n = (p.bqItems || []).filter((x) => !x.omitted).length; const fl = [];
-                if (dup) fl.push('DUPLICATE of an earlier project with the same name and value'); if (!n) fl.push('No BQ imported'); if (!(r.adjustedContractSum > 0)) fl.push('Value is zero');
-                if (gs > 0 && Math.abs(r.originalContractSum - gs) / gs > 0.01) fl.push('BQ total differs from General Summary (' + formatJMD(gs) + ')');
-                if (tv > 0 && r.originalContractSum > 0 && Math.abs(tv - r.originalContractSum) / r.originalContractSum > 0.05) fl.push('Payment Tracker value differs (' + formatJMD(tv) + ')');
-                return { p, orig: r.originalContractSum, adj: r.adjustedContractSum, n, fl, dup, own: (p.certifiedCertificates || []).length + ' cert · ' + (p.variationOrders || []).length + ' VO · ' + (p.siteDiaryEntries || []).length + ' diary' };
-              }).sort((x, y) => y.adj - x.adj);
-              const tot = rows.reduce((a, x) => a + x.adj, 0); const bad = rows.filter((x) => x.fl.length).length;
-              return `<details class="prom-card p-3"${bad ? ' open' : ''}><summary class="cursor-pointer text-xs font-bold text-slate-300">Where the total contract value comes from (${rows.length} projects)${bad ? ` <span class="text-amber-400">· ${bad} to check</span>` : ''}</summary>
-                <div class="overflow-x-auto mt-2"><table class="w-full text-xs"><thead><tr class="text-[10px] uppercase text-slate-400"><th class="text-left py-1">Project</th><th class="text-right">Original (BQ)</th><th class="text-right">Adjusted (with VOs)</th><th class="text-right">Share</th><th class="text-right">BQ lines</th><th class="text-left pl-3">Holds</th><th class="text-left pl-3">Check</th></tr></thead><tbody class="font-mono-num divide-y divide-slate-800/70">
-                ${rows.map((x) => `<tr><td class="py-1.5 font-sans text-white">${escapeHTML(x.p.name)}</td><td class="text-right">${formatJMD(x.orig)}</td><td class="text-right text-white font-bold">${formatJMD(x.adj)}</td><td class="text-right text-slate-400">${tot ? (x.adj / tot * 100).toFixed(1) : 0}%</td><td class="text-right text-slate-400">${x.n}</td><td class="pl-3 font-sans text-slate-400 whitespace-nowrap">${x.own}</td><td class="pl-3 font-sans ${x.fl.length ? 'text-amber-300' : 'text-emerald-400'}">${x.fl.length ? escapeHTML(x.fl.join('; ')) : 'OK'}${x.dup ? ` <button type="button" data-delete-project="${escapeHTML(x.p.id)}" class="ml-2 px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-black uppercase cursor-pointer">Remove this duplicate</button>` : ''}</td></tr>`).join('')}
-                </tbody></table></div></details>`;
-            })()}
             ${
-              projects.length > HOME_SLOTS_MAX
-                ? `<div class="prom-card p-3 flex flex-wrap items-end gap-2">
-                    <div class="text-[11px] text-slate-400 mr-2">Showing ${shown.length} of ${projects.length} projects. Totals above cover all ${projects.length}.</div>
-                    <label class="text-[10px] uppercase font-bold text-slate-400">Bring up<select id="homeSwapIn" class="block mt-0.5 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs max-w-[300px]">${hidden.concat(shown).map((x) => `<option value="${escapeHTML(x.p.id)}">${escapeHTML(x.p.contractRef || x.p.name)} — ${escapeHTML(x.p.name).slice(0, 40)}${shown.includes(x) ? ' (on screen)' : ''}</option>`).join('')}</select></label>
-                    <label class="text-[10px] uppercase font-bold text-slate-400">in place of<select id="homeSwapOut" class="block mt-0.5 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs max-w-[300px]">${shown.map((x) => `<option value="${escapeHTML(x.p.id)}">${escapeHTML(x.p.contractRef || x.p.name)} — ${escapeHTML(x.p.name).slice(0, 40)}</option>`).join('')}</select></label>
-                    <button type="button" id="homeSwapBtn" class="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-black cursor-pointer">Swap</button>
+              summaries.length === 0
+                ? `<div class="prom-card p-10 flex flex-col items-center justify-center text-center gap-2">
+                    <div class="text-3xl">📁</div>
+                    <h3 class="text-sm font-black text-white">No projects yet</h3>
+                    <div class="text-xs text-slate-400 max-w-sm">Click "+ New Project" above to set one up.</div>
                   </div>`
                 : ''
             }
-
+            ${summaries.length ? (() => {
+              const SOL = { ok: 'background:#d1fae5;color:#065f46', warn: 'background:#fef3c7;color:#92400e', bad: 'background:#ffe4e6;color:#9f1239', mute: 'background:#e2e8f0;color:#334155', info: 'background:#dbeafe;color:#1e40af' };
+              const pill = (t, k) => `<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-black whitespace-nowrap" style="${SOL[k]}">${t}</span>`;
+              const mb = (pct, color) => `<div class="min-w-[84px]"><div class="font-mono-num text-xs font-black text-white">${pct.toFixed(0)}%</div><div class="mt-1 h-1.5 rounded-full overflow-hidden" style="background:#cbd5e1"><div class="h-full rounded-full" style="width:${Math.max(0, Math.min(100, pct))}%;background:${color}"></div></div></div>`;
+              const rowsH = summaries.map(({ p, h }) => {
+                const crit = h.items.filter((i) => i.level === 'CRITICAL').length; const att = h.items.filter((i) => i.level === 'ATTENTION').length;
+                const sc = h.sched && h.sched.has ? h.sched : null;
+                const paidAhead = h.financialPct - h.physicalPct > 10;
+                const timeBehind = h.datesSet && h.timePct - h.physicalPct > 15;
+                const flags = [];
+                if (paidAhead) flags.push('Recorded value is ahead of physical progress');
+                if (timeBehind) flags.push('More time used than work done');
+                if (h.endOnly && h.daysToEnd < 0) flags.push('Past the end date');
+                const score = crit * 100 + att * 10 + (sc && (sc.status === 'BEHIND') ? 5 : sc && sc.status === 'SLIPPING' ? 3 : 0) + flags.length;
+                return { p, h, crit, att, sc, paidAhead, timeBehind, flags, score };
+              }).sort((x, y) => y.score - x.score || String(x.p.name).localeCompare(String(y.p.name)));
+              const stat = (r) => r.crit ? pill('🔴 ' + r.crit + ' critical', 'bad') : r.att ? pill('🟠 ' + r.att + ' attention', 'warn') : r.flags.length ? pill('🟡 Watch', 'warn') : pill('✅ On track', 'ok');
+              const timeCell = (r) => r.h.datesSet ? mb(r.h.timePct, r.timeBehind ? '#e11d48' : '#0284c7') : r.h.endOnly ? `<span class="font-mono-num text-xs font-black whitespace-nowrap" style="color:${r.h.daysToEnd < 0 ? '#e11d48' : '#0284c7'}">${r.h.daysToEnd < 0 ? Math.abs(r.h.daysToEnd) + ' d past' : r.h.daysToEnd + ' d left'}</span>` : `<span class="text-[11px] text-slate-500">not set</span>`;
+              const progCell = (r) => !r.sc ? `<span class="text-[11px] text-slate-500">no schedule</span>` : pill({ ON_TRACK: 'On track', COMPLETE: 'Complete', SLIPPING: 'Slipping', BEHIND: 'Behind', NOT_STARTED: 'Not started' }[r.sc.status] || r.sc.status, r.sc.status === 'BEHIND' ? 'bad' : r.sc.status === 'SLIPPING' ? 'warn' : r.sc.status === 'NOT_STARTED' ? 'mute' : 'ok');
+              return `<div class="prom-card p-0 overflow-hidden"><div class="flex flex-wrap items-center justify-between gap-2 px-4 pt-3.5 pb-2"><h3 class="text-sm font-black uppercase tracking-wider text-white">All projects · worst first</h3><span class="text-[11px] text-slate-400">${promExplain('Projects are ordered by how much needs your attention. Physical = verified work done. Recorded = value signed off against the contract. Time = share of the contract period used. A flag appears when recorded value runs more than 10 points ahead of physical progress, or when time used runs more than 15 points ahead of work done. Tap a project to open it.', 'How to read this')}</span></div>
+                <div class="pf-cards">${rowsH.map((r) => `<div class="px-4 py-3 border-t border-slate-800 flex flex-col gap-2"><div class="flex items-start justify-between gap-2"><button type="button" data-open-project="${escapeHTML(r.p.id)}" class="text-left cursor-pointer min-w-0"><div class="font-black text-white leading-snug">${escapeHTML(r.p.name)}</div><div class="text-[10px] text-slate-400">${escapeHTML(r.p.contractorName || '')}</div></button>${stat(r)}</div><div class="grid grid-cols-3 gap-3"><div><div class="text-[9px] font-bold uppercase text-slate-400">Physical</div>${mb(r.h.physicalPct, '#10b981')}</div><div><div class="text-[9px] font-bold uppercase text-slate-400">Recorded</div>${mb(r.h.financialPct, r.paidAhead ? '#e11d48' : '#8b5cf6')}</div><div><div class="text-[9px] font-bold uppercase text-slate-400">Time</div>${timeCell(r)}</div></div><div class="flex flex-wrap items-center justify-between gap-2 text-[11px]"><span>${progCell(r)}</span><span class="font-mono-num font-bold text-white">${formatJMD(r.h.m2.netPayableToContractor)} <span class="font-normal text-slate-400">${escapeHTML(r.h.claim.claimNumber || '')} ${r.h.claimLocked ? 'signed off' : 'draft'}</span></span></div>${r.flags.map((t) => `<div class="text-[11px]" style="color:#be123c;font-weight:700">⚠ ${escapeHTML(t)}</div>`).join('')}<button type="button" data-open-project="${escapeHTML(r.p.id)}" class="self-stretch py-2 rounded-lg bg-emerald-500 text-slate-950 text-xs font-black cursor-pointer">Open project →</button></div>`).join('')}</div>
+                <div class="overflow-x-auto pf-table"><table class="w-full text-xs" style="min-width:860px"><thead><tr class="text-[10px] uppercase text-slate-400 text-left"><th class="px-4 py-2">Project</th><th class="px-2">Status</th><th class="px-2">Physical</th><th class="px-2">Recorded</th><th class="px-2">Time</th><th class="px-2">Programme</th><th class="px-2 text-right">Net payable</th><th class="px-2 text-center">NCR / SI</th><th class="px-2">Watch</th><th class="px-4"></th></tr></thead><tbody>
+                ${rowsH.map((r) => `<tr class="border-t border-slate-800 align-middle hover:bg-slate-900/40"><td class="px-4 py-2.5"><button type="button" data-open-project="${escapeHTML(r.p.id)}" class="text-left cursor-pointer"><div class="font-black text-white leading-snug">${escapeHTML(r.p.name)}</div><div class="text-[10px] text-slate-400">${escapeHTML(r.p.contractorName || '')}${r.p.contractRef ? ' · ' + escapeHTML(r.p.contractRef) : ''}</div></button></td><td class="px-2">${stat(r)}</td><td class="px-2">${mb(r.h.physicalPct, '#10b981')}</td><td class="px-2">${mb(r.h.financialPct, r.paidAhead ? '#e11d48' : '#8b5cf6')}</td><td class="px-2">${timeCell(r)}</td><td class="px-2">${progCell(r)}</td><td class="px-2 text-right font-mono-num font-bold text-white whitespace-nowrap">${formatJMD(r.h.m2.netPayableToContractor)}<div class="text-[10px] font-normal text-slate-400">${escapeHTML(r.h.claim.claimNumber || '—')} ${r.h.claimLocked ? 'signed off' : 'draft'}</div></td><td class="px-2 text-center font-mono-num font-bold ${r.h.m4.openNcrs ? 'text-amber-300' : 'text-white'}">${r.h.m4.openNcrs} / ${r.h.openSis.length}</td><td class="px-2 text-[11px]" style="max-width:220px">${r.flags.length ? r.flags.map((t) => `<div style="color:#be123c;font-weight:700">⚠ ${escapeHTML(t)}</div>`).join('') : '<span class="text-slate-500">—</span>'}</td><td class="px-4 text-right"><button type="button" data-open-project="${escapeHTML(r.p.id)}" class="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 text-[11px] font-black cursor-pointer whitespace-nowrap">Open →</button></td></tr>`).join('')}
+                </tbody></table></div></div>`;
+            })() : ''}
             ${
               topItems.length
                 ? `<div class="prom-card p-4">
@@ -8286,85 +8293,32 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                 : ''
             }
 
-            ${
-              summaries.length === 0
-                ? `<div class="prom-card p-10 flex flex-col items-center justify-center text-center gap-2">
-                    <div class="text-3xl">📁</div>
-                    <h3 class="text-sm font-black text-white">No projects yet</h3>
-                    <div class="text-xs text-slate-400 max-w-sm">Click "+ New Project" above to set one up.</div>
-                  </div>`
-                : ''
-            }
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              ${shown
-                .map(({ p, h }) => {
-                  const crit = h.items.filter((i) => i.level === 'CRITICAL').length;
-                  const att = h.items.filter((i) => i.level === 'ATTENTION').length;
-                  const status = crit ? chip(`🔴 ${crit} critical`, bad) : att ? chip(`🟠 ${att} need attention`, warn) : chip('✅ On track', ok);
-                  const contUsed = Number(h.m3.contingencyUsedPct) || 0;
-                  const isCurrent = p.id === state.activeProjectId;
-                  return `
-                  <div class="prom-card p-4 flex flex-col gap-3 ${isCurrent ? 'ring-1 ring-emerald-400/40' : ''}">
-                    <div class="flex flex-wrap items-start justify-between gap-2">
-                      <div class="min-w-0">
-                        <div class="text-[10px] font-mono-num font-bold uppercase text-emerald-400">${escapeHTML(p.contractRef || '')}</div>
-                        <h3 class="text-sm font-black text-white leading-snug">${escapeHTML(p.name)}</h3>
-                        <div class="text-[11px] text-slate-400">${escapeHTML(p.contractorName || '')}</div>
-                      </div>
-                      ${status}
-                    </div>
-                    <div class="grid grid-cols-3 gap-3">
-                      ${bar('Physical', h.physicalPct, '#10b981')}
-                      ${bar('Recorded', h.financialPct, '#8b5cf6')}
-                      ${h.datesSet ? bar('Time used', h.timePct, '#0ea5e9') : h.endOnly ? `<div><div class="text-[10px] font-bold uppercase text-slate-400">Time used</div><div class="mt-1 text-[12px] font-black" style="color:${h.daysToEnd < 0 ? '#e11d48' : '#0284c7'}">${h.daysToEnd < 0 ? Math.abs(h.daysToEnd) + ' d past end date' : h.daysToEnd + ' d left'} <span class="text-slate-400 font-normal">(end ${escapeHTML(h.endRevised)})</span></div></div>` : `<div><div class="text-[10px] font-bold uppercase text-slate-400">Time used</div><div class="mt-1 text-[11px] text-amber-300 font-bold">Set start date, days or end date below</div></div>`}
-                    </div>
-                    <div class="grid grid-cols-2 gap-y-0.5" style="column-gap:1.75rem">
-                      ${kv('Contract value', formatJMD(h.adjustedSum))}
-                      ${kv('Recorded to date', formatJMD(h.m2.grossCertifiedToDate))}
-                      ${kv('Current claim', `${escapeHTML(h.claim.claimNumber || '—')} ${h.claimLocked ? '(certified)' : '(draft)'}`)}
-                      ${kv('Net payable', formatJMD(h.m2.netPayableToContractor))}
-                      ${kv('Contingency used', `${contUsed.toFixed(0)}%`, contUsed >= 75 ? 'text-rose-300' : 'text-white')}
-                      ${kv('Open NCRs / SIs', `${h.m4.openNcrs} / ${h.openSis.length}`, h.m4.openNcrs ? 'text-amber-300' : 'text-white')}
-                      ${kv('Unrecovered mobilization', formatJMD(h.m2.unrecoveredMobilizationBalance))}
-                      ${kv('Last site diary', escapeHTML(h.lastDiaryDate))}
-                    </div>
-                    ${
-                      h.items.length
-                        ? `<div class="flex flex-col gap-1">
-                            ${h.items
-                              .filter((i) => i.level !== 'INFO')
-                              .slice(0, 2)
-                              .map((i) => `<div class="text-[11px] ${i.level === 'CRITICAL' ? 'text-rose-300' : 'text-amber-300'}">${LEVEL[i.level].icon} ${escapeHTML(i.text)}</div>`)
-                              .join('')}
-                          </div>`
-                        : ''
-                    }
-                    ${(() => {
-                      const sc = h.sched;
-                      if (!sc || !sc.has) return `<div class="text-[11px] text-slate-500 pt-1 border-t border-slate-800/80">Programme: no schedule loaded · <button type="button" data-open-project="${escapeHTML(p.id)}:module8_schedule" class="text-sky-300 font-bold cursor-pointer">Load one →</button></div>`;
-                      const col = { ON_TRACK: '#34d399', COMPLETE: '#34d399', SLIPPING: '#fbbf24', BEHIND: '#f43f5e', NOT_STARTED: '#94a3b8' }[sc.status];
-                      const lbl = { ON_TRACK: 'On track', COMPLETE: 'Complete', SLIPPING: 'Slipping', BEHIND: 'Behind', NOT_STARTED: 'Not started' }[sc.status];
-                      return `<div class="pt-1 border-t border-slate-800/80 flex flex-col gap-1.5"><div class="flex flex-wrap items-center justify-between gap-2 text-[11px]"><span class="font-black uppercase" style="color:${col}">Programme: ${lbl}${sc.spi !== null ? ` · SPI ${sc.spi.toFixed(2)}` : ''}</span><span class="text-slate-300 font-mono-num">${sc.baseFinish ? `Original ${schFmt(sc.baseFinish)} · Revised ${schFmt(sc.finish)} · ` : ''}${sc.forecastFinish ? `Forecast ${schFmt(sc.forecastFinish)}${sc.daysLate > 0 ? ` (+${sc.daysLate} d)` : sc.daysLate < 0 ? ` (${sc.daysLate} d)` : ''}` : 'No forecast yet'}</span></div><div class="grid grid-cols-2 gap-3">${bar('Planned (schedule)', sc.planned, '#38bdf8')}${bar('Verified', sc.actual, col)}</div></div>`;
-                    })()}
-                    <div class="grid grid-cols-3 gap-2 pt-1 border-t border-slate-800/80">
-                      <label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-500">Contract start<input type="date" data-date-field="start" data-date-pid="${escapeHTML(p.id)}" value="${h.datesSet ? escapeHTML(p.contractStartDate || '') : ''}" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-white normal-case font-normal" /></label>
-                      <label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-500">Duration (days)<input type="number" min="1" data-date-field="days" data-date-pid="${escapeHTML(p.id)}" value="${h.datesSet ? (Number(p.originalDurationDays) || '') : ''}" placeholder="e.g. 240" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-white normal-case font-normal" /></label>
-                      <label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-500">Official end date<input type="date" data-date-field="end" data-date-pid="${escapeHTML(p.id)}" value="${escapeHTML(p.contractEndDate || '')}" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-white normal-case font-normal" /></label>
-                    </div>
-                    <div class="grid grid-cols-3 gap-2 pt-1 border-t border-slate-800/80">
-                      ${[['qs','QS'],['engineer','Engineer'],['procurement','Procurement']].map(([k,l]) => `<label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-500">${l}<input type="text" data-team-field="${k}" data-team-pid="${escapeHTML(p.id)}" value="${escapeHTML((p.team && p.team[k]) || '')}" placeholder="name(s)" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-white normal-case font-normal" /></label>`).join('')}
-                    </div>
-                    <div class="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-800/80">
-                      <button type="button" data-open-project="${escapeHTML(p.id)}" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase cursor-pointer">Open project →</button>
-                      <button type="button" data-open-project="${escapeHTML(p.id)}:module2_claims" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-200 cursor-pointer">Claims</button>
-                      <button type="button" data-open-project="${escapeHTML(p.id)}:bq_baseline" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-200 cursor-pointer">Bill of Quantities</button>
-                      <button type="button" data-open-project="${escapeHTML(p.id)}:module8_schedule" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-200 cursor-pointer">Schedule</button>
-                      <button type="button" data-delete-project="${escapeHTML(p.id)}" class="ml-auto px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-rose-950 border border-rose-900/60 text-[11px] font-bold text-rose-300 cursor-pointer" title="Permanently delete this project">🗑 Delete</button>
-                    </div>
-                  </div>`;
-                })
-                .join('')}
-            </div>
+            ${(() => {
+              const seenKey = {};
+              const rows = port.projectRows.map((r) => {
+                const p = r.project;
+                const key = String(p.name || '').trim().toLowerCase().replace(/\s+/g, ' ') + '|' + Math.round(r.originalContractSum);
+                const dup = !!seenKey[key]; seenKey[key] = true; const gs = Number(p.generalSummaryContractSum) || 0; const tv = Number(p.payTracker && p.payTracker.contractValue) || 0;
+                const n = (p.bqItems || []).filter((x) => !x.omitted).length; const fl = [];
+                if (dup) fl.push('DUPLICATE of an earlier project with the same name and value'); if (!n) fl.push('No BQ imported'); if (!(r.adjustedContractSum > 0)) fl.push('Value is zero');
+                if (gs > 0 && Math.abs(r.originalContractSum - gs) / gs > 0.01) fl.push('BQ total differs from General Summary (' + formatJMD(gs) + ')');
+                if (tv > 0 && r.originalContractSum > 0 && Math.abs(tv - r.originalContractSum) / r.originalContractSum > 0.05) fl.push('Payment Tracker value differs (' + formatJMD(tv) + ')');
+                return { p, orig: r.originalContractSum, adj: r.adjustedContractSum, n, fl, dup, own: (p.certifiedCertificates || []).length + ' cert · ' + (p.variationOrders || []).length + ' VO · ' + (p.siteDiaryEntries || []).length + ' diary' };
+              }).sort((x, y) => y.adj - x.adj);
+              const tot = rows.reduce((a, x) => a + x.adj, 0); const bad = rows.filter((x) => x.fl.length).length;
+              return `<details class="prom-card p-3"${bad ? ' open' : ''}><summary class="cursor-pointer text-xs font-bold text-slate-300">Where the total contract value comes from (${rows.length} projects)${bad ? ` <span class="text-amber-400">· ${bad} to check</span>` : ''}</summary>
+                <div class="overflow-x-auto mt-2"><table class="w-full text-xs"><thead><tr class="text-[10px] uppercase text-slate-400"><th class="text-left py-1">Project</th><th class="text-right">Original (BQ)</th><th class="text-right">Adjusted (with VOs)</th><th class="text-right">Share</th><th class="text-right">BQ lines</th><th class="text-left pl-3">Holds</th><th class="text-left pl-3">Check</th></tr></thead><tbody class="font-mono-num divide-y divide-slate-800/70">
+                ${rows.map((x) => `<tr><td class="py-1.5 font-sans text-white">${escapeHTML(x.p.name)}</td><td class="text-right">${formatJMD(x.orig)}</td><td class="text-right text-white font-bold">${formatJMD(x.adj)}</td><td class="text-right text-slate-400">${tot ? (x.adj / tot * 100).toFixed(1) : 0}%</td><td class="text-right text-slate-400">${x.n}</td><td class="pl-3 font-sans text-slate-400 whitespace-nowrap">${x.own}</td><td class="pl-3 font-sans ${x.fl.length ? 'text-amber-300' : 'text-emerald-400'}">${x.fl.length ? escapeHTML(x.fl.join('; ')) : 'OK'}${x.dup ? ` <button type="button" data-delete-project="${escapeHTML(x.p.id)}" class="ml-2 px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-black uppercase cursor-pointer">Remove this duplicate</button>` : ''}</td></tr>`).join('')}
+                </tbody></table></div></details>`;
+            })()}
+            ${summaries.length ? `<details class="prom-card p-3"><summary class="cursor-pointer text-xs font-bold text-slate-300">Manage projects — team, dates, delete</summary>
+              <div class="mt-3 flex flex-col gap-3">${summaries.map(({ p, h }) => `<div class="rounded-xl border border-slate-800 p-3 flex flex-col gap-2"><div class="flex flex-wrap items-center justify-between gap-2"><div class="text-sm font-black text-white">${escapeHTML(p.name)}</div><button type="button" data-delete-project="${escapeHTML(p.id)}" class="px-2.5 py-1 rounded-lg border border-rose-300 text-[11px] font-bold cursor-pointer" style="background:#ffe4e6;color:#9f1239" title="Permanently delete this project">Delete</button></div>
+                <div class="grid grid-cols-2 md:grid-cols-3 gap-2">
+                  <label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-500">Contract start<input type="date" data-date-field="start" data-date-pid="${escapeHTML(p.id)}" value="${h.datesSet ? escapeHTML(p.contractStartDate || '') : ''}" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-white normal-case font-normal" /></label>
+                  <label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-500">Duration (days)<input type="number" min="1" data-date-field="days" data-date-pid="${escapeHTML(p.id)}" value="${h.datesSet ? (Number(p.originalDurationDays) || '') : ''}" placeholder="e.g. 240" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-white normal-case font-normal" /></label>
+                  <label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-500">Official end date<input type="date" data-date-field="end" data-date-pid="${escapeHTML(p.id)}" value="${escapeHTML(p.contractEndDate || '')}" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-white normal-case font-normal" /></label>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">${[['qs','QS'],['engineer','Engineer'],['procurement','Procurement']].map(([k,l]) => `<label class="flex flex-col gap-0.5 text-[9px] font-bold uppercase text-slate-500">${l}<input type="text" data-team-field="${k}" data-team-pid="${escapeHTML(p.id)}" value="${escapeHTML((p.team && p.team[k]) || '')}" placeholder="name(s)" class="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-white normal-case font-normal" /></label>`).join('')}</div></div>`).join('')}</div></details>` : ''}
           </div>`;
       }
 
@@ -17237,7 +17191,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '10-Dec-h';
+      const APP_BUILD = '10-Dec-i';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
