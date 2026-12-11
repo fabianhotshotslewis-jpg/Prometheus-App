@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="10-Dec-c">
+<meta name="prom-build" content="10-Dec-d">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -10505,15 +10505,30 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       function schTokens(s) {
         return String(s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !['and', 'the', 'for', 'works', 'work', 'all', 'with', 'new', 'installation', 'bill', 'block', 'items', 'item', 'sum', 'from', 'sheet', 'main'].includes(w)).map((w) => w.replace(/(ing|es|s)$/, ''));
       }
+      function schDesignators(str) {
+        const out = new Set(); const t = String(str || ''); const re = /\b(block|building|bldg|wing|bill)\s*(?:no\.?\s*)?([a-z]|\d+)\b/gi; let m;
+        while ((m = re.exec(t))) out.add(m[1].toLowerCase().replace('bldg', 'building') + ' ' + m[2].toLowerCase());
+        if (/linkway/i.test(t)) out.add('linkway');
+        return out;
+      }
       function schSuggestSection(taskName, sectionNames) {
-        const tt = schTokens(taskName); if (!tt.length) return '';
+        const tt = schTokens(taskName); if (!tt.length && !sectionNames.length) return '';
+        const prefix = String(taskName || '').split('>')[0];
+        const td = schDesignators(prefix.includes('>') || String(taskName).includes('>') ? prefix : taskName);
+        let cands = sectionNames; let narrowed = false;
+        if (td.size) {
+          const f = sectionNames.filter((sn) => { const sd = schDesignators(sn); return [...td].filter((k) => k !== 'linkway').every((k) => sd.has(k)) && sd.has('linkway') === td.has('linkway'); });
+          if (f.length) { cands = f; narrowed = true; }
+        }
         let best = ''; let bestScore = 0;
-        sectionNames.forEach((sn) => {
+        cands.forEach((sn) => {
           const st = schTokens(sn); if (!st.length) return;
           let sc = 0; tt.forEach((w) => { if (st.some((x) => x === w || x.startsWith(w) || w.startsWith(x))) sc += 1; });
           if (sc > bestScore) { bestScore = sc; best = sn; }
         });
-        return bestScore > 0 ? best : '';
+        if (bestScore > 0) return best;
+        if (narrowed) return cands.find((sn) => /\bbill\b/i.test(sn)) || (cands.length === 1 ? cands[0] : '');
+        return '';
       }
       // Parse an MS Project / Primavera / Excel schedule export into a flat task list.
       // A "task" that runs across the whole programme is almost always the project title row: leave it unticked.
@@ -11534,7 +11549,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
               <div class="w-full flex flex-wrap items-center gap-2 pb-1">${imp.indicative ? '<span class="text-[10px] text-emerald-300 font-bold">Indicative programme: standard building order, durations by BQ value, trades overlapping, spread over the contract period. Adjust any date, then apply. It is an estimate, not the contractor\'s programme.</span>' : ''}${imp.as === 'EDIT' ? '<span class="text-[10px] text-amber-300 font-bold">Editing the links of the current schedule. Dates and names are kept.</span>' : ''}<label class="text-[10px] uppercase font-bold text-slate-400 ${(imp.as === 'EDIT' || imp.indicative) ? 'hidden' : ''}">This file is the</label><select id="schImportAs" class="${(imp.as === 'EDIT' || imp.indicative) ? 'hidden ' : ''}bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs">${(project.schedule ? [['REVISED', 'Revised / current schedule (keep the original for comparison)'], ['BASELINE', 'Original baseline only (keep the current schedule as it is)'], ['BOTH', 'Original AND current (replace everything)']] : [['BOTH', 'Original and current (first schedule loaded)'], ['BASELINE', 'Original baseline only']]).map(([v, l]) => `<option value="${v}" ${imp.as === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="text-[10px] text-slate-500 ${imp.as === 'EDIT' ? 'hidden' : ''}">The original is what the contractor first promised; the revised one is the programme now being worked to. The app compares both.</span></div>
               <div><div class="text-xs font-black uppercase tracking-wider text-amber-300">Check the schedule before it is applied</div>${state.schMsg ? `<div class="mt-1 mb-1 px-2 py-1 rounded bg-rose-500/15 border border-rose-400/50 text-[11px] font-bold text-rose-200">${escapeHTML(state.schMsg)}</div>` : ''}${physSecs.length ? '' : '<div class="mt-1 mb-1 px-2 py-1 rounded bg-amber-500/15 border border-amber-400/50 text-[11px] font-bold text-amber-200">This project has no BQ section with physical work value yet, so there is nothing to link tasks to. Load or finish the BQ for this project first (Module 1).</div>'}
               <div class="text-[11px] text-slate-400">${escapeHTML(imp.fileName)} · ${imp.tasks.length} tasks read${imp.droppedSummaries ? ` · ${imp.droppedSummaries} summary rows left out` : ''}. Pick the BQ section each task belongs to — that is what links the contractor's dates to your verified progress. Untick anything that is not work on site.</div></div>
-              <div class="flex flex-wrap items-center gap-2"><select id="schBulkSec" class="bg-slate-950 border border-slate-700 rounded px-1 py-1 text-[11px] max-w-[220px]"><option value="">Link all unlinked tasks to…</option>${physSecs.map((x) => `<option value="${escapeHTML(x)}">${escapeHTML(x)}</option>`).join('')}</select><button type="button" id="schBulkBtn" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer">Apply to unlinked</button><button type="button" id="schApplyBtn" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer">Apply schedule</button><button type="button" id="schCancelBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer">Cancel</button></div>
+              <div class="flex flex-wrap items-center gap-2"><button type="button" id="schRelinkBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer" style="background:#059669;color:#fff">🔗 Auto-link by block &amp; name</button><select id="schBulkSec" class="bg-slate-950 border border-slate-700 rounded px-1 py-1 text-[11px] max-w-[220px]"><option value="">Link all unlinked tasks to…</option>${physSecs.map((x) => `<option value="${escapeHTML(x)}">${escapeHTML(x)}</option>`).join('')}</select><button type="button" id="schBulkBtn" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer">Apply to unlinked</button><button type="button" id="schApplyBtn" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer">Apply schedule</button><button type="button" id="schCancelBtn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer">Cancel</button></div>
             </div>
             <div class="overflow-x-auto max-h-[420px] overflow-y-auto"><table class="w-full text-xs"><thead><tr class="text-[10px] uppercase tracking-wider text-slate-400 border-b border-slate-800"><th class="py-1.5 px-2 text-left">Use</th><th class="py-1.5 px-2 text-left">Task</th><th class="py-1.5 px-2 text-left">Start</th><th class="py-1.5 px-2 text-left">Finish</th><th class="py-1.5 px-2 text-left">Contractor %</th><th class="py-1.5 px-2 text-left">BQ section</th><th class="py-1.5 px-2 text-left">BQ trade (optional, makes progress exact)</th></tr></thead><tbody class="divide-y divide-slate-800/70">
             ${imp.tasks.map((t, i) => `<tr><td class="py-1 px-2"><input type="checkbox" data-sch-imp-inc="${i}" ${t.include !== false ? 'checked' : ''}></td><td class="py-1 px-2 text-slate-100">${escapeHTML(t.name)}</td><td class="py-1 px-2 font-mono-num text-slate-300"><input type="date" data-sch-imp-start="${i}" value="${t.start}" class="bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-[11px]"></td><td class="py-1 px-2 font-mono-num text-slate-300"><input type="date" data-sch-imp-fin="${i}" value="${t.finish}" class="bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-[11px]"></td><td class="py-1 px-2 font-mono-num text-slate-400">${t.contractorPct === null || t.contractorPct === undefined ? '—' : t.contractorPct + '%'}</td><td class="py-1 px-2"><select data-sch-imp-sec="${i}" class="bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-[11px] max-w-[260px]"><option value="">— not linked —</option>${physSecs.map((s) => `<option value="${escapeHTML(s)}" ${t.section === s ? 'selected' : ''}>${escapeHTML(s)}</option>`).join('')}</select></td><td class="py-1 px-2"><select data-sch-imp-grp="${i}" class="bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-[11px] max-w-[260px]">${schGroupOptionsHtml(project, t.section, t.group)}</select></td></tr>`).join('')}
@@ -11596,7 +11611,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
             ${schSCurveSvg(m)}
             <div class="text-[10px] text-slate-500">The verified line builds up day by day from when this schedule was loaded. Projection = remaining work at ${m.recentRate > 0 ? 'the pace of the last weeks' : 'the average pace so far'}.</div></div>
           <div class="prom-card p-3"><div class="flex flex-wrap items-center justify-between gap-2 mb-2"><div class="text-xs font-black uppercase tracking-wider text-sky-300">Programme by BQ section — behind, on schedule or ahead</div><button type="button" id="schToggleTasks" class="px-2 py-1 rounded border border-slate-600 text-[10px] font-bold text-slate-200 hover:bg-slate-800 cursor-pointer">${state.schShowTasks ? 'Hide task detail' : 'Show task detail'}</button></div>${schGanttHtml(m, canEdit, !!state.schShowTasks)}</div>
-          ${m.unlinked.length ? `<div class="prom-card p-3 text-[11px]" style="background:#fef3c7;color:#78350f;border:1px solid #f59e0b"><b>⚠ ${m.unlinked.length} task${m.unlinked.length === 1 ? '' : 's'} not linked to a BQ section</b> — left out of the progress figures. ${((h) => `<details class="text-[11px] mt-1"><summary class="cursor-pointer select-none font-black inline-block px-2 py-0.5 rounded-full" style="background:#78350f;color:#fff">ⓘ Show the tasks</summary><div class="mt-1">${h}</div></details>`)('<div style="max-height:180px;overflow:auto">' + m.unlinked.map((t) => '• ' + escapeHTML(t.name)).join('<br>') + '</div><div style="margin-top:6px">Link each one to a BQ section in the schedule task list so its progress counts.</div>')}</div>` : ''}
+          ${m.unlinked.length ? `<div class="prom-card p-3 text-[11px]" style="background:#fef3c7;color:#78350f;border:1px solid #f59e0b"><b>⚠ ${m.unlinked.length} task${m.unlinked.length === 1 ? '' : 's'} not linked to a BQ section</b> — left out of the progress figures. ${((h) => `<details class="text-[11px] mt-1"><summary class="cursor-pointer select-none font-black inline-block px-2 py-0.5 rounded-full" style="background:#78350f;color:#fff">ⓘ Show the tasks</summary><div class="mt-1">${h}</div></details>`)('<div style="max-height:180px;overflow:auto">' + m.unlinked.map((t) => '• ' + escapeHTML(t.name)).join('<br>') + '</div><div style="margin-top:6px">Link each one to a BQ section in the schedule task list so its progress counts.</div>')}<div class="mt-2"><button type="button" id="schRelinkAppliedBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer" style="background:#059669;color:#fff">🔗 Auto-link by block &amp; name</button></div></div>` : ''}
           ${(SCH_SHOW_CONTRACTOR_VS_VERIFIED && m.tasks.some((t) => t.contractorPct !== null && t.contractorPct !== undefined)) ? `<div class="prom-card p-3"><div class="text-xs font-black uppercase tracking-wider text-sky-300 mb-1">What the contractor reports vs what you verified</div><div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="text-[10px] uppercase tracking-wider text-slate-400 border-b border-slate-800"><th class="py-1 px-2 text-left">Task</th><th class="py-1 px-2 text-right">Contractor %</th><th class="py-1 px-2 text-right">Verified %</th><th class="py-1 px-2 text-right">Difference</th></tr></thead><tbody class="divide-y divide-slate-800/70">${m.secRows.flatMap((s) => s.tasks).filter((t) => t.contractorPct !== null && t.contractorPct !== undefined).map((t) => { const d = t.contractorPct - t.actualPct; return `<tr><td class="py-1 px-2 text-slate-200">${escapeHTML(t.name)}</td><td class="py-1 px-2 text-right font-mono-num">${t.contractorPct}%</td><td class="py-1 px-2 text-right font-mono-num">${t.actualPct.toFixed(0)}%</td><td class="py-1 px-2 text-right font-mono-num font-black ${d > 10 ? 'text-rose-400' : 'text-slate-300'}">${d > 0 ? '+' : ''}${d.toFixed(0)} pts${d > 10 ? ' ⚠ over-reported?' : ''}</td></tr>`; }).join('')}</tbody></table></div></div>` : ''}
           <div class="prom-card p-4 border-emerald-400/40"><div class="flex flex-wrap items-center justify-between gap-2"><div><div class="text-xs font-black uppercase tracking-wider text-emerald-300">✨ Recommendations for the work</div><div class="text-[11px] text-slate-400">Reads the figures on this page and suggests actions. It only suggests — you decide.</div></div><button type="button" id="schAiBtn" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer">Get recommendations</button></div>
             ${ai ? `<div class="mt-3 text-xs text-slate-100 whitespace-pre-wrap leading-relaxed border-t border-slate-800 pt-3">${escapeHTML(ai.text)}<div class="text-[10px] text-slate-500 mt-2">Generated ${escapeHTML(ai.at)} from the figures above. Review before acting.</div></div>` : ''}</div>
@@ -11681,6 +11696,16 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
         document.querySelectorAll('[data-sch-imp-start]').forEach((el) => el.addEventListener('change', () => { if (el.value) state.schImport.tasks[+el.getAttribute('data-sch-imp-start')].start = el.value; }));
         document.querySelectorAll('[data-sch-imp-fin]').forEach((el) => el.addEventListener('change', () => { if (el.value) state.schImport.tasks[+el.getAttribute('data-sch-imp-fin')].finish = el.value; }));
         document.getElementById('schImportAs')?.addEventListener('change', (e) => { if (state.schImport) state.schImport.as = e.target.value; });
+        on('schRelinkBtn', 'click', () => {
+          if (!state.schImport) return; const names = ((project.computed && project.computed.sections) || []).filter((x) => x.physicalAmount > 0).map((x) => x.sectionName); let n = 0;
+          state.schImport.tasks.forEach((t) => { if (t.section) return; const sec = schSuggestSection(t.name, names); if (sec) { t.section = sec; t.group = schSuggestGroup(t.name, schGroupsFor(project, sec)); n++; } });
+          notify(n ? '🔗 Linked ' + n + ' task(s)' : 'No more tasks could be linked automatically'); renderApp();
+        });
+        on('schRelinkAppliedBtn', 'click', () => {
+          if (!project.schedule || !project.schedule.tasks) return; const names = ((project.computed && project.computed.sections) || []).filter((x) => x.physicalAmount > 0).map((x) => x.sectionName); let n = 0;
+          project.schedule.tasks.forEach((t) => { if (t.section) return; const sec = schSuggestSection(t.name, names); if (sec) { t.section = sec; t.group = schSuggestGroup(t.name, schGroupsFor(project, sec)); n++; } });
+          persistState(); notify(n ? '🔗 Linked ' + n + ' task(s) — check the section column' : 'No tasks could be linked automatically'); renderApp();
+        });
         on('schBulkBtn', 'click', () => {
           const v = document.getElementById('schBulkSec')?.value; if (!v || !state.schImport) { notify('⚠️ Pick a BQ section first.'); return; }
           state.schImport.tasks.forEach((t) => { if (!t.section) { t.section = v; t.group = schSuggestGroup(t.name, schGroupsFor(project, v)); } });
@@ -17134,7 +17159,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '10-Dec-c';
+      const APP_BUILD = '10-Dec-d';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
