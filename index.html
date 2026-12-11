@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="11-Dec-c">
+<meta name="prom-build" content="11-Dec-d">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -10029,7 +10029,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           ${pv.vos.map((v, i) => { const dupe = voClaimDupe(project, v); const ok = v.lines.length > 0; return `<label class="subcard rounded-lg border ${ok ? 'border-slate-700' : 'border-slate-800 opacity-70'} p-3 flex items-start gap-3 ${ok ? 'cursor-pointer' : ''}">
             <input type="checkbox" data-voclaim-i="${i}" ${v.include ? 'checked' : ''} ${ok ? '' : 'disabled'} class="mt-1"/>
             <div class="flex-1 min-w-0"><div class="text-sm font-black text-white">Variation #${v.no}${v.title ? ' — ' + escapeHTML(v.title) : ''}</div>
-              <div class="text-[11px] text-slate-300 mt-0.5">${ok ? v.lines.length + ' priced lines · <b class="text-emerald-300">' + formatJMD(v.total) + '</b>' : '<span class="text-amber-300">No priced amounts in this variation (quantities or amounts are blank), so there is nothing to import.</span>'}</div>
+              <div class="text-[11px] text-slate-300 mt-0.5">${ok ? v.lines.length + ' priced lines · <b class="text-emerald-300">' + formatJMD(v.total) + '</b>' : '<span style="color:#b45309;font-weight:700">The lines of this variation could not be read from this file (the PDF keeps the table columns apart). Use the <b>latest</b> claim instead (claims are cumulative, so it holds every variation to date), or the Excel copy of the claim.</span>'}</div>
               ${ok && v.checks != null ? `<div class="text-[11px] ${v.checks ? 'text-emerald-300' : 'text-rose-300'}">${v.checks ? '✔ Lines add up to the contractor’s “carried to collection” total (' + formatJMD(v.pageTotal) + ').' : '⚠ Lines add up to ' + formatJMD(v.total) + ' but the contractor’s page totals say ' + formatJMD(v.pageTotal) + ' — check the lines after importing.'}</div>` : ''}
               ${ok ? fundSel(v, i) : ''}
               ${dupe ? `<div class="text-[11px] font-bold" style="color:#0284c7">Already in your register as ${escapeHTML(((project.variationOrders || []).find((x) => x.id === v.existingId) || {}).voNumber || 'a variation')}: ticking it updates the work done from this claim (no second copy is made).</div>` : ''}
@@ -17439,7 +17439,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '11-Dec-c';
+      const APP_BUILD = '11-Dec-d';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
