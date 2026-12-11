@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="10-Dec-l">
+<meta name="prom-build" content="10-Dec-m">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#0f172a" />
     <link rel="icon" type="image/png" href="icons/icon-192.png" />
     <link rel="apple-touch-icon" href="icons/icon-192.png" />
-    <title>PROMETHEUS — Module 1: BQ Baseline & Two-Tier Security Engine</title>
+    <title>Prometheus — Project Control</title>
     <script src="https://cdn.tailwindcss.com/3.4.17"></script>
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -70,6 +70,26 @@
       .pf-modal-card{max-width:900px;width:100%;padding:18px}
       .pf-modal details>summary{list-style:none;pointer-events:none;display:none}
       .pf-x{width:32px;height:32px;border-radius:10px;font-weight:900;cursor:pointer;background:#e2e8f0;color:#0f172a;border:0}
+      /* ---- Modern header ---- */
+      html body header.prom-hdr{background:#0b1224;border-bottom:1px solid #1e2a44;box-shadow:0 4px 18px rgba(2,6,23,.25)}
+      html[data-theme="light"] body header.prom-hdr{background:#ffffff;border-bottom:1px solid #e2e8f0;box-shadow:0 4px 18px rgba(15,23,42,.06)}
+      .hdr-logo{width:40px;height:40px;border-radius:12px;overflow:hidden;display:flex;align-items:center;justify-content:center;cursor:pointer;border:0;padding:0;background:transparent;box-shadow:0 4px 12px rgba(15,23,42,.18)}
+      html body .hdr-word{font-size:17px;font-weight:800;letter-spacing:-.01em;color:#f8fafc}
+      html[data-theme="light"] body .hdr-word{color:#0f172a}
+      html body .hdr-tag{font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);margin-top:3px}
+      html body .hdr-user{display:inline-flex;align-items:center;gap:8px;margin-left:6px;padding:4px 12px 4px 4px;border-radius:999px;background:#131d33;border:1px solid #243049}
+      html[data-theme="light"] body .hdr-user{background:#f1f5f9;border-color:#e2e8f0}
+      .hdr-av{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:#fff;background:linear-gradient(135deg,var(--accent),var(--accent2))}
+      html body .hdr-un{font-size:12px;font-weight:700;color:#f8fafc}
+      html[data-theme="light"] body .hdr-un{color:#0f172a}
+      html body .hdr-ur{font-size:10px;font-weight:600;color:#94a3b8}
+      html body .hdr-select{height:38px;border-radius:12px;padding:0 12px;font-size:13px;font-weight:600;background:#131d33;border:1px solid #243049;color:#f8fafc;cursor:pointer;outline:none}
+      html[data-theme="light"] body .hdr-select{background:#f8fafc;border-color:#e2e8f0;color:#0f172a}
+      html body .hdr-select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(var(--glow,16,185,129),.2)}
+      html body .hdr-new{display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 14px;border-radius:12px;font-size:13px;font-weight:700;cursor:pointer;border:0;color:var(--accent-ink);background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 6px 14px rgba(var(--glow,16,185,129),.3)}
+      html body .hdr-icon{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;cursor:pointer;background:#131d33;border:1px solid #243049;color:#cbd5e1}
+      html[data-theme="light"] body .hdr-icon{background:#f8fafc;border-color:#e2e8f0;color:#334155}
+      html body .hdr-icon:hover{color:var(--accent);border-color:var(--accent)}
       .pf-cards{display:none}
       @media(max-width:700px){.pf-cards{display:block}.pf-table{display:none}}
       /* ---- Modern sign-in screen ---- */
@@ -164,8 +184,8 @@ html body .prom-tabs::-webkit-scrollbar{display:none}
   header .prom-phase{display:none!important}
   header select{flex:1 1 0;min-width:0;max-width:none!important}
   header span.tracking-wider{white-space:nowrap!important;max-width:100%;overflow:hidden;text-overflow:ellipsis}
-  header .prom-newbtn{font-size:0!important;padding:6px 12px!important}
-  header .prom-newbtn::before{content:'+';font-size:18px;line-height:1;font-weight:900}
+  header .prom-newbtn span{display:none}
+  header .prom-newbtn{padding:0 11px!important}
   header.sticky>div:nth-child(2){padding:0!important;margin:0!important;border:0!important;position:static!important}
   header .prom-tabs{position:fixed!important;left:0;right:0;bottom:0;z-index:60;background:#0b1020;border-top:1px solid #1e293b;padding:6px 8px calc(6px + env(safe-area-inset-bottom));gap:4px!important;box-shadow:0 -8px 24px rgba(0,0,0,.35);scroll-snap-type:x proximity}
   header .prom-tabs>*{flex:0 0 auto;scroll-snap-align:start;font-size:12px!important;padding:9px 12px!important;border-radius:12px!important;white-space:nowrap}
@@ -7374,37 +7394,24 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         const highCount = auditFindings.filter((f) => f.severity === 'HIGH').length;
 
         return `
-          <header class="bg-slate-950/95 border-b border-slate-800 px-3 sm:px-5 py-2.5 sticky top-0 z-30 backdrop-blur-md">
+          <header class="prom-hdr px-3 sm:px-5 py-2.5 sticky top-0 z-30">
             <div class="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-2.5">
-                <div class="flex items-center gap-2 prom-hdr-logo">
-                  ${prometheusLogoMark(40)}
-                  <div>
-                    <div class="flex items-center gap-1.5">
-                      <span class="text-sm font-black tracking-wider text-white">PROMETHEUS</span>
-                      <span class="prom-phase px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-[9px] font-mono-num font-bold text-emerald-300">
-                        PHASE 1 • MODULE 1
-                      </span>
-                      ${
-                        state.security.currentRole === 'QS'
-                          ? `<span class="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-[9px] font-mono-num font-black text-cyan-300 uppercase tracking-wider">👷 QS SESSION${getRoleUserName() ? ' · ' + escapeHTML(getRoleUserName()) : ''}</span>`
-                          : state.security.currentRole === 'ENGINEER'
-                            ? `<span class="px-1.5 py-0.5 rounded bg-teal-500/20 border border-teal-400/50 text-[9px] font-mono-num font-black text-teal-300 uppercase tracking-wider">📐 ENGINEER SESSION${getRoleUserName() ? ' · ' + escapeHTML(getRoleUserName()) : ''}</span>`
-                            : state.security.currentRole === 'PROCUREMENT'
-                              ? `<span class="px-1.5 py-0.5 rounded bg-indigo-500/20 border border-indigo-400/50 text-[9px] font-mono-num font-black text-indigo-300 uppercase tracking-wider">🧾 PROCUREMENT SESSION${getRoleUserName() ? ' · ' + escapeHTML(getRoleUserName()) : ''}</span>`
-                              : state.security.currentRole === 'PM' && getRoleUserName()
-                                ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-[9px] font-mono-num font-black text-emerald-300 uppercase tracking-wider">🏗 PM SESSION${getRoleUserName() ? ' · ' + escapeHTML(getRoleUserName()) : ''}</span>`
-                                : ''
-                      }
-                    </div>
+                <div class="flex items-center gap-2.5 prom-hdr-logo">
+                  <button type="button" data-module1-tab="home" class="hdr-logo" title="Portfolio">${prometheusLogoMark(36)}</button>
+                  <div class="flex flex-col leading-none">
+                    <span class="hdr-word">Prometheus</span>
+                    <span class="hdr-tag">Project Control</span>
                   </div>
+                  ${(() => { const r = state.security.currentRole || 'PM'; const n = getRoleUserName(); if (!n && r === 'PM') return ''; const lbl = { PM: 'Project Manager', QS: 'Quantity Surveyor', ENGINEER: 'Site Engineer', PROCUREMENT: 'Procurement' }[r] || r; const ini = String(n || lbl).split(/\s+/).map((w) => w[0] || '').join('').slice(0, 2).toUpperCase();
+                    return `<span class="hdr-user prom-phase" title="${escapeHTML(lbl)}"><span class="hdr-av">${escapeHTML(ini)}</span><span class="flex flex-col leading-tight"><span class="hdr-un">${escapeHTML(n || lbl)}</span><span class="hdr-ur">${escapeHTML(lbl)}</span></span></span>`; })()}
                 </div>
 
                 ${!onPortfolio && !(window.promDesktop || window.innerWidth >= 1024) && !['QS', 'ENGINEER', 'PROCUREMENT'].includes(state.security.currentRole) ? `<button type="button" id="openSiteModeBtn" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer whitespace-nowrap">📱 Site</button>` : ''}
-                ${onPortfolio ? `<select id="portfolioOpenSelect" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white outline-none focus:border-emerald-400 max-w-[260px] sm:max-w-xs cursor-pointer">
+                ${onPortfolio ? `<select id="portfolioOpenSelect" class="hdr-select max-w-[260px] sm:max-w-xs">
                   <option value="">Open a project…</option>
                   ${state.projects.map((p) => `<option value="${p.id}">${escapeHTML(p.contractRef)} — ${escapeHTML(p.name)}</option>`).join('')}
-                </select>` : `<select id="projectSwitchSelect" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white outline-none focus:border-emerald-400 max-w-[260px] sm:max-w-xs cursor-pointer">
+                </select>` : `<select id="projectSwitchSelect" class="hdr-select max-w-[260px] sm:max-w-xs">
                   ${state.projects
                     .map(
                       (p) => `
@@ -7418,16 +7425,13 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
 
                 ${
                   state.security.currentRole === 'PM' || !state.security.currentRole
-                    ? `<button type="button" id="openNewProjectBtn" class="prom-newbtn px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-emerald-300 cursor-pointer">
-                        + New Project
-                      </button>`
+                    ? `<button type="button" id="openNewProjectBtn" class="prom-newbtn hdr-new"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span>New project</span></button>`
                     : ''
                 }
               </div>
 
               <div class="flex flex-wrap items-center gap-2">
-                <button type="button" id="openSettingsPanelBtn" title="Settings" class="relative px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-sm cursor-pointer">
-                  ⚙️
+                <button type="button" id="openSettingsPanelBtn" title="Settings" aria-label="Settings" class="relative hdr-icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
                   ${
                     unlocked
                       ? `<span class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-slate-950" title="Admin unlocked"></span>`
@@ -8242,8 +8246,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           <div class="flex flex-col gap-4">
             <div class="flex flex-wrap items-end justify-between gap-3">
               <div>
-                <div class="text-[10px] font-bold uppercase tracking-widest text-emerald-400">Portfolio Home</div>
-                <h2 class="text-xl font-black text-white">All running projects at a glance</h2>
+                <h2 class="text-2xl font-black text-white tracking-tight">Portfolio</h2>
                 <div class="text-xs text-slate-400">${projects.length} project${projects.length === 1 ? '' : 's'} • tap a project to open it</div>
               </div>
               <div class="flex flex-wrap items-center gap-2">
@@ -8252,8 +8255,8 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
                     ? chip('✅ Nothing needs attention', ok)
                     : `${totalCritical ? chip(`🔴 ${totalCritical} critical`, bad) : ''}${totalAttention ? chip(`🟠 ${totalAttention} need attention`, warn) : ''}`
                 }
-                <button type="button" data-module1-tab="payment_tracker" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-emerald-400/60 text-emerald-300 text-xs font-black uppercase cursor-pointer">💳 Payment Tracker</button>
-                <button type="button" id="portfolioNewProjectBtn" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase cursor-pointer">+ New Project</button>
+                <button type="button" data-module1-tab="payment_tracker" class="hdr-select" style="display:inline-flex;align-items:center;gap:6px;font-weight:700">💳 Payment Tracker</button>
+
               </div>
             </div>
 
@@ -8322,7 +8325,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
               const progCell = (r) => !r.sc ? `<span class="text-[11px] text-slate-500">no schedule</span>` : pill({ ON_TRACK: 'On track', COMPLETE: 'Complete', SLIPPING: 'Slipping', BEHIND: 'Behind', NOT_STARTED: 'Not started' }[r.sc.status] || r.sc.status, r.sc.status === 'BEHIND' ? 'bad' : r.sc.status === 'SLIPPING' ? 'warn' : r.sc.status === 'NOT_STARTED' ? 'mute' : 'ok');
               const bar = (pct, color, lbl) => `<div class="pf-barrow"><span class="pf-blab">${lbl}</span><div class="pf-track"><div class="pf-fill" style="width:${Math.max(1, Math.min(100, pct))}%;background:${color}"></div></div><span class="pf-bval">${pct.toFixed(0)}%</span></div>`;
               const C = { phys: '#059669', rec: '#7c3aed', recBad: '#e11d48', time: '#0284c7', timeBad: '#ea580c' };
-              return `<div class="prom-card p-4"><div class="flex flex-wrap items-center justify-between gap-2 mb-3"><h3 class="text-sm font-black uppercase tracking-wider text-white">All projects · worst first</h3>
+              return `<div class="prom-card p-4"><div class="flex flex-wrap items-center justify-between gap-2 mb-3"><h3 class="text-sm font-black uppercase tracking-wider text-white">Projects</h3>
                 <div class="flex flex-wrap items-center gap-3 text-[11px] font-bold text-slate-300"><span class="flex items-center gap-1"><i class="pf-key" style="background:${C.phys}"></i>Physical</span><span class="flex items-center gap-1"><i class="pf-key" style="background:${C.rec}"></i>Recorded</span><span class="flex items-center gap-1"><i class="pf-key" style="background:${C.time}"></i>Time used</span>${promExplain('Physical = verified work done. Recorded = value signed off against the contract. Time used = share of the contract period gone. A bar turns red/orange when recorded value runs more than 10 points ahead of physical progress, or time used runs more than 15 points ahead of work done. Tap a project to open it.', 'How to read this')}</div></div>
                 <div class="flex flex-col">${rowsH.map((r) => { const dot = r.crit ? '#e11d48' : r.att ? '#f59e0b' : r.flags.length ? '#eab308' : '#10b981';
                   const tl = r.h.datesSet ? bar(r.h.timePct, r.timeBehind ? C.timeBad : C.time, 'Time') : `<div class="pf-barrow"><span class="pf-blab">Time</span><span class="text-[11px] font-bold" style="color:${r.h.endOnly ? (r.h.daysToEnd < 0 ? '#e11d48' : '#0284c7') : '#94a3b8'}">${r.h.endOnly ? (r.h.daysToEnd < 0 ? Math.abs(r.h.daysToEnd) + ' days past end date' : r.h.daysToEnd + ' days left') : 'dates not set'}</span></div>`;
@@ -17265,7 +17268,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '10-Dec-l';
+      const APP_BUILD = '10-Dec-m';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
