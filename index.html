@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="10-Dec-i">
+<meta name="prom-build" content="10-Dec-j">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -13015,6 +13015,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
         const certs = computeModule5Portfolio([project], state.m5AgingThresholdDays).allCertificates.filter((c) => c.payoutStage !== 'PAID');
         const inp = 'w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-white text-sm';
         const today = new Date().toISOString().slice(0, 10);
+        const pf = (state.payModal && typeof state.payModal === 'object') ? state.payModal : {};
         return `
           <div class="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 overflow-y-auto">
             <div class="prom-card max-w-lg w-full p-5 flex flex-col gap-3 my-auto">
@@ -13023,14 +13024,14 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                 <button type="button" id="payModalClose" class="text-slate-300 hover:text-white text-lg font-bold cursor-pointer">✕</button>
               </div>
               <form id="payModalForm" class="flex flex-col gap-3">
-                <label class="text-[11px] font-bold uppercase text-slate-300">Amount paid (J$)<input name="amt" type="number" step="0.01" min="0.01" required class="${inp} font-mono-num" /></label>
+                <label class="text-[11px] font-bold uppercase text-slate-300">Amount paid (J$)<input name="amt" type="number" step="0.01" min="0.01" required value="${pf.amt || ''}" class="${inp} font-mono-num" /></label>
                 <div class="grid grid-cols-2 gap-2">
-                  <label class="text-[11px] font-bold uppercase text-slate-300">Date paid<input name="date" type="date" required value="${today}" class="${inp}" /></label>
-                  <label class="text-[11px] font-bold uppercase text-slate-300">Voucher / reference<input name="ref" type="text" placeholder="e.g. PV-5102" class="${inp}" /></label>
+                  <label class="text-[11px] font-bold uppercase text-slate-300">Date paid<input name="date" type="date" required value="${escapeHTML(pf.date || today)}" class="${inp}" /></label>
+                  <label class="text-[11px] font-bold uppercase text-slate-300">Voucher / reference<input name="ref" type="text" value="${escapeHTML(pf.ref || '')}" placeholder="e.g. PV-5102" class="${inp}" /></label>
                 </div>
                 <label class="text-[11px] font-bold uppercase text-slate-300">This payment is for
                   <select name="target" id="payTarget" class="${inp}">
-                    ${certs.map((c) => `<option value="${escapeHTML(c.id)}">${escapeHTML(c.ipcNumber)} · owed ${formatJMD(c.stillOwed)}</option>`).join('')}
+                    ${certs.map((c) => `<option value="${escapeHTML(c.id)}"${pf.cert === c.id ? ' selected' : ''}>${escapeHTML(c.ipcNumber)} · owed ${formatJMD(c.stillOwed)}</option>`).join('')}
                     <option value="__NEW__" ${certs.length ? '' : 'selected'}>No IPC on file — payment made before I took over (adds it to claim history)</option>
                   </select>
                 </label>
@@ -13443,7 +13444,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
         const rows = certs.map((c) => {
           const isPaid = c.payoutStage === 'PAID';
           const hist = (Array.isArray(c.payments) && c.payments.length ? c.payments : (isPaid ? [{ date: c.datePaid, amount: Number(c.netPayableTotal) || 0, voucher: c.paymentVoucherRef, legacy: true }] : []));
-          const histHtml = hist.map((x, i) => `<div class="flex items-center gap-2 text-[11px] text-slate-300"><span class="font-mono-num">${escapeHTML(x.date || '—')}</span><span class="font-mono-num font-bold text-emerald-300">${formatJMD(x.amount)}</span><span class="text-slate-400">${escapeHTML(x.voucher || '')}</span><button type="button" data-m2pay-del="${escapeHTML(c.id)}|${i}" class="text-rose-300 cursor-pointer" title="Remove this payment" aria-label="Remove payment">✕</button></div>`).join('');
+          const histHtml = hist.map((x, i) => `<div class="flex items-center gap-2 text-[11px] text-slate-300"><span class="font-mono-num">${escapeHTML(x.date || '—')}</span><span class="font-mono-num font-bold text-emerald-300">${formatJMD(x.amount)}</span><span class="text-slate-400">${escapeHTML(x.voucher || '')}</span><button type="button" data-m2pay-redo="${escapeHTML(c.id)}|${i}" class="px-2 py-0.5 rounded-md text-[10px] font-black cursor-pointer" style="background:#dbeafe;color:#1e40af" title="Delete this payment and enter it again">✎ Redo</button><button type="button" data-m2pay-del="${escapeHTML(c.id)}|${i}" class="px-2 py-0.5 rounded-md text-[10px] font-black cursor-pointer" style="background:#ffe4e6;color:#9f1239" title="Delete this payment completely" aria-label="Delete payment">🗑 Delete</button></div>`).join('');
           const form = isPaid ? '' : `<form data-m2pay-form="${escapeHTML(c.id)}" class="grid grid-cols-2 md:grid-cols-5 gap-2 items-end mt-2">
               <label class="text-[10px] font-bold uppercase text-slate-400">Amount paid (J$)<input name="amt" type="number" step="0.01" min="0.01" required value="${Math.round(c.stillOwed * 100) / 100}" class="${inp}"/></label>
               <label class="text-[10px] font-bold uppercase text-slate-400">Date paid<input name="date" type="date" required value="${today}" class="${inp}"/></label>
@@ -13457,6 +13458,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
             </div>
             <div class="grid grid-cols-3 gap-2 text-xs"><div><div class="text-[10px] uppercase text-slate-400">Net payable</div><div class="font-mono-num font-bold text-white">${formatJMD(c.netPayableTotal)}</div></div><div><div class="text-[10px] uppercase text-slate-400">Paid so far</div><div class="font-mono-num font-bold text-emerald-300">${formatJMD(c.paidSoFar)}</div></div><div><div class="text-[10px] uppercase text-slate-400">Still owed</div><div class="font-mono-num font-bold ${c.stillOwed > 0.5 && !isPaid ? 'text-amber-300' : 'text-slate-300'}">${formatJMD(isPaid ? 0 : c.stillOwed)}</div></div></div>
             ${histHtml ? `<div class="mt-1 flex flex-col gap-0.5"><div class="text-[10px] uppercase text-slate-500">Payments received</div>${histHtml}</div>` : ''}
+            ${c.manual ? `<div class="mt-1"><button type="button" data-m2hist-del="${escapeHTML(c.id)}" class="px-2.5 py-1 rounded-md text-[10px] font-black cursor-pointer" style="background:#ffe4e6;color:#9f1239" title="Removes this IPC entry, its payments and its Payment Tracker row">🗑 Delete this IPC and its payments</button></div>` : ''}
             ${form}
           </div>`;
         }).join('');
@@ -13494,7 +13496,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
         if (!found || !rec) return;
         if (!Array.isArray(rec.payments) || !rec.payments.length) rec.payments = rec.payoutStage === 'PAID' ? [{ date: rec.datePaid || '', amount: Number(found.netPayableTotal) || 0, voucher: rec.paymentVoucherRef || '' }] : [];
         const gone = rec.payments.splice(idx, 1)[0];
-        const total = m5PaidSoFar(rec); const due = Number(found.netPayableTotal) || 0;
+        const total = Math.round(rec.payments.reduce((t, x) => t + (Number(x.amount) || 0), 0) * 100) / 100; const due = Number(found.netPayableTotal) || 0;
         if (total < due - 0.5) { if (rec.payoutStage === 'PAID') rec.payoutStage = 'CERTIFIED_LOCKED'; rec.datePaid = ''; rec.paymentVoucherRef = ''; }
         appendImmutableAuditEntry(project, { projectSection: `Claims & IPC • ${found.ipcNumber}`, fieldChanged: 'Payment Removed', oldValue: gone ? `${formatJMD(gone.amount)} on ${gone.date || '—'}` : '', newValue: `Paid to date ${formatJMD(total)} of ${formatJMD(due)}`, reasonNote: 'A recorded payment was removed (correction).' });
         persistState();
@@ -17191,7 +17193,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '10-Dec-i';
+      const APP_BUILD = '10-Dec-j';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -20614,6 +20616,14 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           e.preventDefault(); const project = getCurrentProject(); if (!project) return;
           const amt = Math.round((Number(f.elements.amt.value) || 0) * 100) / 100; if (!(amt > 0)) { notify('Enter the amount that was paid.'); return; }
           if (m2RecordPayment(project, f.getAttribute('data-m2pay-form'), amt, f.elements.date.value, f.elements.ref.value.trim())) renderApp();
+        }));
+        document.querySelectorAll('[data-m2pay-redo]').forEach((b) => b.addEventListener('click', async () => {
+          const [cid, i] = b.getAttribute('data-m2pay-redo').split('|'); const project = getCurrentProject(); if (!project) return;
+          const rec = m2FindCertRecord(project, cid); const pays = rec && Array.isArray(rec.payments) && rec.payments.length ? rec.payments : null;
+          const x = pays ? pays[Number(i)] : (rec ? { date: rec.datePaid || '', amount: Number(rec.netPayableTotal) || 0, voucher: rec.paymentVoucherRef || '' } : null); if (!x) return;
+          if (!(await promConfirm('Delete this payment (' + formatJMD(x.amount) + ' on ' + (x.date || '—') + ') and enter it again?'))) return;
+          const keep = { cert: cid, amt: x.amount, date: x.date, ref: x.voucher || '' };
+          m2RemovePayment(project, cid, Number(i)); state.payModal = keep; renderApp();
         }));
         document.querySelectorAll('[data-m2pay-del]').forEach((b) => b.addEventListener('click', async () => {
           const [cid, i] = b.getAttribute('data-m2pay-del').split('|'); const project = getCurrentProject(); if (!project) return;
