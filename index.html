@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="10-Dec-d">
+<meta name="prom-build" content="10-Dec-e">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -10511,7 +10511,33 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
         if (/linkway/i.test(t)) out.add('linkway');
         return out;
       }
-      function schSuggestSection(taskName, sectionNames) {
+      // Cross-reference the task wording against the actual BQ item descriptions (not just section titles)
+      function schItemMatch(taskName, cands, project) {
+        const secs = ((project && project.computed && project.computed.sections) || []).filter((x) => cands.includes(x.sectionName));
+        const body = String(taskName || '').includes('>') ? String(taskName).split('>').slice(1).join(' ') : String(taskName || '');
+        const tt = Array.from(new Set(schTokens(body))); if (!tt.length) return null;
+        const bigr = []; const raw = body.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(Boolean);
+        for (let k = 0; k < raw.length - 1; k++) bigr.push(raw[k] + ' ' + raw[k + 1]);
+        const scored = [];
+        secs.forEach((sec) => {
+          let top = 0;
+          (sec.items || []).forEach((it) => {
+            if (it.isOmitted) return; const d = String(it.description || '') + ' ' + String(it.structureHeading || ''); if (!d.trim()) return;
+            const dt = schTokens(d); let sc = 0;
+            tt.forEach((w) => { if (dt.some((x) => x === w || (w.length > 3 && (x.startsWith(w) || w.startsWith(x))))) sc += 1; });
+            if (sc) { const dl = d.toLowerCase().replace(/[^a-z0-9 ]+/g, ' '); bigr.forEach((b) => { if (dl.includes(b) && !/^(supply and|and install|install and|and fix)$/.test(b)) sc += 1; }); }
+            if (sc > top) top = sc;
+          });
+          if (top) scored.push({ name: sec.sectionName, score: top });
+        });
+        if (!scored.length) return null;
+        scored.sort((a, b) => b.score - a.score);
+        const need = Math.min(2, tt.length);
+        if (scored[0].score < need) return null;
+        if (scored[1] && scored[1].score === scored[0].score && scored.length > 1) return null; // genuinely ambiguous: leave for the user
+        return scored[0].name;
+      }
+      function schSuggestSection(taskName, sectionNames, project) {
         const tt = schTokens(taskName); if (!tt.length && !sectionNames.length) return '';
         const prefix = String(taskName || '').split('>')[0];
         const td = schDesignators(prefix.includes('>') || String(taskName).includes('>') ? prefix : taskName);
@@ -10526,6 +10552,10 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
           let sc = 0; tt.forEach((w) => { if (st.some((x) => x === w || x.startsWith(w) || w.startsWith(x))) sc += 1; });
           if (sc > bestScore) { bestScore = sc; best = sn; }
         });
+        if (bestScore >= 2) return best;
+        // Not sure from the section titles: look inside the BQ items of the candidate sections
+        const viaItems = project ? schItemMatch(taskName, cands, project) : null;
+        if (viaItems) return viaItems;
         if (bestScore > 0) return best;
         if (narrowed) return cands.find((sn) => /\bbill\b/i.test(sn)) || (cands.length === 1 ? cands[0] : '');
         return '';
@@ -11673,7 +11703,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
               if (!best.tasks.length) { notify(`⚠️ ${best.error || 'No tasks with a name, start and finish date were found in this file.'}`); return; }
               const proj = getCurrentProject();
               const names = ((proj.computed && proj.computed.sections) || []).filter((s) => s.physicalAmount > 0).map((s) => s.sectionName);
-              best.tasks.forEach((t) => { t.section = schSuggestSection(t.name, names); t.group = t.section ? schSuggestGroup(t.name, schGroupsFor(proj, t.section)) : ''; });
+              best.tasks.forEach((t) => { t.section = schSuggestSection(t.name, names, proj); t.group = t.section ? schSuggestGroup(t.name, schGroupsFor(proj, t.section)) : ''; });
               state.schImport = { fileName: file.name, tasks: best.tasks, droppedSummaries: best.droppedSummaries || 0, as: proj.schedule ? 'REVISED' : 'BOTH' };
               state.activeTab = 'module8_schedule';
               renderApp();
@@ -11698,12 +11728,12 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
         document.getElementById('schImportAs')?.addEventListener('change', (e) => { if (state.schImport) state.schImport.as = e.target.value; });
         on('schRelinkBtn', 'click', () => {
           if (!state.schImport) return; const names = ((project.computed && project.computed.sections) || []).filter((x) => x.physicalAmount > 0).map((x) => x.sectionName); let n = 0;
-          state.schImport.tasks.forEach((t) => { if (t.section) return; const sec = schSuggestSection(t.name, names); if (sec) { t.section = sec; t.group = schSuggestGroup(t.name, schGroupsFor(project, sec)); n++; } });
+          state.schImport.tasks.forEach((t) => { if (t.section) return; const sec = schSuggestSection(t.name, names, project); if (sec) { t.section = sec; t.group = schSuggestGroup(t.name, schGroupsFor(project, sec)); n++; } });
           notify(n ? '🔗 Linked ' + n + ' task(s)' : 'No more tasks could be linked automatically'); renderApp();
         });
         on('schRelinkAppliedBtn', 'click', () => {
           if (!project.schedule || !project.schedule.tasks) return; const names = ((project.computed && project.computed.sections) || []).filter((x) => x.physicalAmount > 0).map((x) => x.sectionName); let n = 0;
-          project.schedule.tasks.forEach((t) => { if (t.section) return; const sec = schSuggestSection(t.name, names); if (sec) { t.section = sec; t.group = schSuggestGroup(t.name, schGroupsFor(project, sec)); n++; } });
+          project.schedule.tasks.forEach((t) => { if (t.section) return; const sec = schSuggestSection(t.name, names, project); if (sec) { t.section = sec; t.group = schSuggestGroup(t.name, schGroupsFor(project, sec)); n++; } });
           persistState(); notify(n ? '🔗 Linked ' + n + ' task(s) — check the section column' : 'No tasks could be linked automatically'); renderApp();
         });
         on('schBulkBtn', 'click', () => {
@@ -17159,7 +17189,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '10-Dec-d';
+      const APP_BUILD = '10-Dec-e';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
