@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="15-Dec-d">
+<meta name="prom-build" content="15-Dec-e">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -8017,11 +8017,18 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       // and the payments actually recorded.
       function ptAutoClaims(p) {
         const out = []; let prevCum = 0;
-        const certs = [...(p.certifiedCertificates || [])].sort((a, b) => String(a.valuationDate || '').localeCompare(String(b.valuationDate || '')));
-        const stat = (paid, due, fallback) => (paid > 0 ? (due && paid < due - 0.5 ? 'Part paid' : 'Paid') : fallback);
-        certs.forEach((c) => {
+        // Rows follow the order claims are stored in (the tracker keeps its rows by that position);
+        // the amount each claim adds is worked out in date order.
+        const certs = p.certifiedCertificates || [];
+        const added = new Map();
+        [...certs].sort((a, b) => String(a.valuationDate || '').localeCompare(String(b.valuationDate || ''))).forEach((c) => {
           const claimed = c.claimedPeriod != null ? Number(c.claimedPeriod) || 0 : (c.claimedCum != null ? Math.max(0, ptR((Number(c.claimedCum) || 0) - prevCum)) : null);
           if (claimed != null) prevCum += claimed;
+          added.set(c, claimed);
+        });
+        const stat = (paid, due, fallback) => (paid > 0 ? (due && paid < due - 0.5 ? 'Part paid' : 'Paid') : fallback);
+        certs.forEach((c) => {
+          const claimed = added.get(c);
           const due = Number(c.netPayableTotal) > 0 ? ptR(Number(c.netPayableTotal)) : null;
           const paid = ptR(m5PaidSoFar(c));
           out.push({ date: String(c.valuationDate || c.approvedAt || '').slice(0, 10), claimed, certified: due, extra: 0, paid, status: stat(paid, due, 'Recorded') });
@@ -8058,7 +8065,7 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             const twin = t.claims.find((x) => x.ai == null && x.date && x.date === a.date && ((ptNum(x.certified) != null && a.certified != null && Math.abs(ptNum(x.certified) - a.certified) < 1) || (ptNum(x.claimed) != null && a.claimed != null && Math.abs(ptNum(x.claimed) - a.claimed) < 1)));
             if (twin) { twin.ai = i; twin.locked = true; } else t.claims.push({ ai: i, date: a.date, claimed: a.claimed, certified: a.certified, extra: a.extra || 0, status: a.status, locked: false });
           }
-          else if (!r.locked) { r.date = a.date; if (a.claimed != null) r.claimed = a.claimed; r.certified = a.certified; r.extra = a.extra || 0; r.status = a.status; r.dateFix = ''; }
+          else if (!r.locked) { r.date = a.date; r.claimed = a.claimed; r.certified = a.certified; r.extra = a.extra || 0; r.status = a.status; r.dateFix = ''; }
         });
         t.claims.forEach((r) => { if (r.ai != null && auto[r.ai]) r.autoPaid = auto[r.ai].paid; });
         for (let i = t.claims.length - 1; i >= 0; i--) if (t.claims[i].ai != null && t.claims[i].ai >= auto.length && !t.claims[i].locked) t.claims.splice(i, 1);
@@ -17631,7 +17638,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '15-Dec-d';
+      const APP_BUILD = '15-Dec-e';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
