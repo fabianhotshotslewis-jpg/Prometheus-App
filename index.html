@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="14-Dec-m">
+<meta name="prom-build" content="14-Dec-n">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -17529,7 +17529,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '14-Dec-m';
+      const APP_BUILD = '14-Dec-n';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -21444,7 +21444,8 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
               const certs0 = project.certifiedCertificates || [];
               const hist = certs0.find((c) => c.ipcNumber === cn);
               const ac = project.activeClaim;
-              const noFile = hist ? (!hist.sourceFileName && !(hist.linesSnapshot || []).length) : (ac.claimNumber === cn && !ac.sourceFileName);
+              // "No claim behind it" = no claim lines were ever read for it (a typed file name on a hand entry does not count)
+              const noFile = hist ? (hist.manual || !(hist.linesSnapshot || []).some((l) => (Number(l.claimedQty) || 0) > 0 || (Number(l.claimedAmt) || 0) > 0)) : (ac.claimNumber === cn && !(ac.lines || []).some((l) => (Number(l.totalClaimedQty) || 0) > 0));
               const isLatest = !hist || !certs0.some((c) => c !== hist && String(c.valuationDate || '') > String(hist.valuationDate || ''));
               if (noFile && isLatest) {
                 if (!(await promConfirm(cn + ' is on record but has no claim file behind it (it was entered by hand or from a payment).\n\nRead "' + file.name + '" as the claim for ' + cn + '? Any payments recorded on ' + cn + ' are kept.'))) { e.target.value = ''; return; }
