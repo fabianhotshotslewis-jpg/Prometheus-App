@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="14-Dec-s">
+<meta name="prom-build" content="14-Dec-t">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -2604,6 +2604,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             }
             delete ac.replacedRecord; delete ac.savedPrevQty;
           }
+          if (ac && ac.coverSheet && !ac.sourceFileName && !(ac.lines || []).some((l) => (Number(l.totalClaimedQty) || 0) > 0)) { delete ac.coverSheet; delete ac.fileClaimTotal; }
         } catch (e) { /* keep going */ }
         const c = project.computed || { physicalPoolTotal: 0 };
 
@@ -13675,7 +13676,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
         claim.claimNumber = `IPC-${String(n).padStart(3, '0')}`;
         claim.periodLabel = `Valuation Period #${n}`;
         claim.valuationDate = new Date().toISOString().slice(0, 10);
-        claim.status = 'DRAFT_FOR_REVIEW'; claim.approvedAt = null; claim.approvedReason = ''; claim.sourceFileName = ''; delete claim.replacedRecord; delete claim.savedPrevQty; delete claim.contractorClaimNo; delete claim.qsCert; delete claim.fileClaimTotal;
+        claim.status = 'DRAFT_FOR_REVIEW'; claim.approvedAt = null; claim.approvedReason = ''; claim.sourceFileName = ''; delete claim.replacedRecord; delete claim.savedPrevQty; delete claim.contractorClaimNo; delete claim.qsCert; delete claim.fileClaimTotal; delete claim.coverSheet;
         claim.shownLineIds = []; delete claim.qsReview; delete claim.payoutStage; delete claim.datePaid; delete claim.paymentVoucherRef; delete claim.approvedDisbursementDate; delete claim.payments; delete claim.submittedDate;
         appendImmutableAuditEntry(project, { projectSection: `Claims & IPC • ${rec.ipcNumber}`, fieldChanged: 'IPC Closed into Claim History', oldValue: `${rec.ipcNumber} approved & locked`, newValue: `Saved to history (net payable ${formatJMD(rec.netPayableTotal)}); ${claim.claimNumber} opened`, reasonNote: 'Approved IPC saved to the record trail and the next claim started.' });
         persistState();
@@ -14643,7 +14644,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
               const cv0 = claim.coverSheet; if (!cv0 || !(Number(cv0.prevClaimed) > 0)) return '';
               const onRecord = (project.certifiedCertificates || []).reduce((m, c) => Math.max(m, Number(c.grossCertified) || 0), 0);
               if (onRecord >= Number(cv0.prevClaimed) * 0.5) return '';
-              return `<div class="rounded-xl p-3 flex flex-wrap items-center justify-between gap-2" style="background:#dc2626;color:#fff"><div class="text-sm font-black">⚠️ Claim ${cv0.claimNo - 1} (${formatJMD(cv0.prevClaimed)}) is not in your Claim History, so the net payable below still includes it. ${promExplain('This claim only asks for ' + formatJMD(cv0.amountDue) + ' because ' + formatJMD(cv0.prevClaimed) + ' was claimed on the earlier claim. PROMETHEUS only knows what is saved in Claim History, so it works the net payable out from the start of the job. Add the earlier claim (and the payment you made on it) and the net payable drops to the right figure.', 'Why?')}</div><button type="button" id="m2GoAddEarlier" class="px-3 py-1.5 rounded-lg font-black text-xs uppercase cursor-pointer" style="background:#fff;color:#991b1b">Add Claim ${cv0.claimNo - 1} to history</button></div>`;
+              return `<div class="rounded-xl p-3 flex flex-wrap items-center justify-between gap-2" style="background:#dc2626;color:#fff"><div class="text-sm font-black">⚠️ Claim ${cv0.claimNo - 1} (${formatJMD(cv0.prevClaimed)}) is not in your Claim History, so the claims &amp; payments ledger is missing it. ${promExplain('The contractor says ' + formatJMD(cv0.prevClaimed) + ' was claimed before this claim. Add that earlier claim (and what was paid on it) so the ledger shows everything claimed and paid.', 'Why?')}</div><button type="button" id="m2GoAddEarlier" class="px-3 py-1.5 rounded-lg font-black text-xs uppercase cursor-pointer" style="background:#fff;color:#991b1b">Add Claim ${cv0.claimNo - 1} to history</button></div>`;
             })()}
             ${(() => {
               const cv = claim.coverSheet; if (!cv) return '';
@@ -14681,7 +14682,6 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                 <div class="border-t border-slate-700/60 pt-1">${ln('<b>Total claimed to date (works + variations + materials)</b>', claimedToDate, 'text-amber-300 font-black')}</div>
                 ${ln('Less retention on works', cv.retentionWorks)}${ln('Less retention on materials', cv.retentionMaterials)}${ln('Add mobilization payment', cv.mobPayment)}${ln('Less mobilization repayment', cv.mobRepayment)}${ln('Less previously certified', cv.previouslyCertified)}${ln("Less 2% contractor's levy", cv.levy)}
                 <div class="border-t border-slate-700/60 pt-1">${ln('<b>Amount the contractor says is due</b>', cv.amountDue, 'text-emerald-300 font-black')}</div>
-                ${diff != null ? `<div class="text-[11px] ${Math.abs(diff) < 1 ? 'text-emerald-300' : 'text-rose-300'}">PROMETHEUS net payable below is ${formatJMD(ipc.netPayableToContractor)} — ${Math.abs(diff) < 1 ? 'same as the contractor.' : (diff > 0 ? 'MORE' : 'LESS') + ' than the contractor by ' + formatJMD(Math.abs(diff)) + ' (PM-verified progress, variations not yet approved, and the prior-certified base all affect this).'}</div>` : ''}
                 <div class="text-[10px] text-slate-400">The "Contractor Claimed (Cum.)" card below only adds up the BQ bill lines. Variations and materials on site are shown here from the cover sheet and are not in that card.</div>
                 </div></details>
               </div>`;
@@ -17598,7 +17598,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '14-Dec-s';
+      const APP_BUILD = '14-Dec-t';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -21387,7 +21387,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           const project = getCurrentProject(); if (!project || !project.activeClaim) return; const cl = project.activeClaim;
           if (!(await promConfirm('Discard ' + cl.claimNumber + ' (the current claim) and clear all its uploaded quantities?\n\nSaved history claims are not touched.'))) return;
           (cl.lines || []).forEach((l) => { l.totalClaimedQty = 0; l.presentQty = 0; l.claimedPct = 0; l.claimedRate = l.contractRate; });
-          cl.status = 'DRAFT_FOR_REVIEW'; cl.sourceFileName = ''; cl.payments = []; cl.payoutStage = ''; cl.approvedAt = ''; cl.approvedReason = ''; delete cl.contractorClaimNo;
+          cl.status = 'DRAFT_FOR_REVIEW'; cl.sourceFileName = ''; cl.payments = []; cl.payoutStage = ''; cl.approvedAt = ''; cl.approvedReason = ''; delete cl.contractorClaimNo; delete cl.coverSheet; delete cl.fileClaimTotal; delete cl.qsCert;
           if (cl.replacedRecord) { ensureModule5ProjectData(project); if (Array.isArray(cl.savedPrevQty)) (cl.lines || []).forEach((l, i) => { if (cl.savedPrevQty[i] != null) l.prevCertifiedQty = cl.savedPrevQty[i]; }); delete cl.savedPrevQty; if (!project.certifiedCertificates.some((c) => c.ipcNumber === cl.replacedRecord.ipcNumber)) { project.certifiedCertificates.push(cl.replacedRecord); m2SortCerts(project); } delete cl.replacedRecord; const n = m2NextIpcNumber(project); cl.claimNumber = 'IPC-' + String(n).padStart(3, '0'); cl.periodLabel = 'Valuation Period #' + n; }
           appendImmutableAuditEntry(project, { projectSection: `Claims & IPC • ${cl.claimNumber}`, fieldChanged: 'Current Claim Discarded', oldValue: cl.claimNumber, newValue: '—', reasonNote: 'Current claim discarded by user.' });
           persistState(); renderApp();
