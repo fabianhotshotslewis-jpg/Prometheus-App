@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="14-Dec-u">
+<meta name="prom-build" content="14-Dec-v">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -17603,7 +17603,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '14-Dec-u';
+      const APP_BUILD = '14-Dec-v';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
@@ -21881,9 +21881,9 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
           const claim = project.activeClaim;
 
           openAdminPinGate({
-            title: `Approve & Lock ${claim.claimNumber} (${formatJMD(ipc.netPayableToContractor)})`,
-            description: `Certifies Gross Valuation ${formatJMD(ipc.grossCertifiedToDate)}, deducts Retention & Mobilization Repayment (${formatJMD(ipc.currentMobRepayment)}), stamps audit trail, and unlocks PDF export & email dispatch.`,
-            defaultReason: `Approved and locked ${claim.claimNumber} (${formatJMD(ipc.netPayableToContractor)} net payable).`,
+            title: `Approve & Lock ${claim.claimNumber}`,
+            description: `Approves ${claim.claimNumber} with your signed-off value of ${formatJMD(ipc.totalPmCertifiedCum)}${claim.qsCert && claim.qsCert.amountDue != null ? ' and the QS certificate amount due of ' + formatJMD(claim.qsCert.amountDue) : ''}, and records it in the audit trail.`,
+            defaultReason: `Approved and locked ${claim.claimNumber}.`,
             onAuthorized: async (reasonNote) => {
               claim.status = 'ADMIN_APPROVED_LOCKED';
               claim.approvedAt = new Date().toISOString();
@@ -21893,7 +21893,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
                 projectSection: `Module 2 • ${claim.claimNumber}`,
                 fieldChanged: 'Interim Payment Certificate Approved & Locked',
                 oldValue: 'DRAFT_FOR_REVIEW',
-                newValue: `ADMIN_APPROVED_LOCKED (Net Payable: ${formatJMD(ipc.netPayableToContractor)})`,
+                newValue: `ADMIN_APPROVED_LOCKED${claim.qsCert && claim.qsCert.amountDue != null ? ' (QS amount due: ' + formatJMD(claim.qsCert.amountDue) + ')' : ''}`,
                 reasonNote
               });
               lockAdminMode(true);
