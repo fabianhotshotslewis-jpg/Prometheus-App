@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="14-Dec-t">
+<meta name="prom-build" content="14-Dec-u">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -13738,8 +13738,13 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
         const claim = project.activeClaim;
         if (claim && claim.sourceFileName && !certs.some((c) => c.ipcNumber === claim.claimNumber)) {
           let ipc = null; try { ipc = computeModule2Certificate(project); } catch (e) { ipc = null; }
-          const pres = ipc ? Number(ipc.totalContractorClaimedPres) || 0 : 0; const cum = ipc ? Number(ipc.totalContractorClaimedCum) || 0 : 0;
-          const amt = pres > 0 ? pres : Math.max(0, cum - prevCum);
+          const pres = ipc ? Number(ipc.totalContractorClaimedPres) || 0 : 0;
+          // Claim files are to-date: use the contractor's own to-date total when the file states one, and add only
+          // what is new since the claims already on record
+          const cs = claim.coverSheet || {};
+          const stated = Number(cs.claimedToDate) > 0 ? Number(cs.claimedToDate) : (Number(claim.fileClaimTotal) > 0 ? Number(claim.fileClaimTotal) : 0);
+          const cum = stated > 0 ? stated : (ipc ? Number(ipc.totalContractorClaimedCum) || 0 : 0);
+          const amt = prevCum > 0 || stated > 0 ? Math.max(0, cum - prevCum) : (pres > 0 ? pres : cum);
           if (amt > 0) ev.push({ date: String(claim.valuationDate || '').slice(0, 10), kind: 'claim', label: claim.claimNumber + promClaimTag(claim) + ' claim (uploaded, under review)', amt, current: true });
           (claim.payments || []).forEach((x) => ev.push({ date: String(x.date || '').slice(0, 10), kind: 'pay', label: 'Payment on ' + claim.claimNumber + (x.voucher ? ' (' + x.voucher + ')' : ''), amt: Number(x.amount) || 0 }));
         }
@@ -17598,7 +17603,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '14-Dec-t';
+      const APP_BUILD = '14-Dec-u';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
