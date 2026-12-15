@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="14-Dec-w">
+<meta name="prom-build" content="14-Dec-x">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -3081,6 +3081,8 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         const unmatched = [];
         let ptr = 0;
         recs.forEach((rc) => {
+          // 0% claimed: nothing to record, and it must not use up a BQ line that a real claim row needs
+          if (!(rc.pct > 0)) return;
           const cands = [];
           lines.forEach((l, idx) => {
             if (used.has(idx)) return;
@@ -3248,7 +3250,7 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
         try {
           claim.fileClaimTotal = null;
           const amts = (t) => (String(t).replace(/\$/g, ' ').match(/\d[\d,]*\.\d{2}\b/g) || []).map((x) => parseFloat(x.replace(/,/g, '')));
-          rows.forEach((r) => { const t = (r.cells || []).join(' ').replace(/\s+/g, ' ').trim(); if (/^(grand\s+)?total\s*=?\s*[|$\d]|^total\s*=/i.test(t) && !/sheet|carried|collection|sub-?total/i.test(t)) { const a = amts(t); if (a.length >= 2 && a[a.length - 1] < a[0]) claim.fileClaimTotal = a[a.length - 1]; } });
+          rows.forEach((r) => { const t = (r.cells || []).join(' ').replace(/\s+/g, ' ').trim(); if ((/^(grand\s+)?total\s*=?\s*[|$\d]|^total\s*=/i.test(t) || /^general\s+summary\b.*\btotal\b/i.test(t)) && !/sheet|carried|collection|sub-?total/i.test(t)) { const a = amts(t); if (a.length >= 2 && a[a.length - 1] < a[0]) claim.fileClaimTotal = a[a.length - 1]; } });
         } catch (e) { /* optional */ }
         claim.ingestionMode = mode;
         claim.sourceFileName = file.name;
@@ -3511,7 +3513,8 @@ html body header nav button{font-size:12px;padding-left:.6rem;padding-right:.6re
             matchedCount = Math.max(0, matchedCount - 1);
           }
         });
-        const claimedRowEstimate = rows.filter((r) => r.cells.some((c) => /^\d+(\.\d+)?%$/.test(c))).length;
+        // rows that actually claim something (a 0% row claims nothing, so it is not expected to match)
+        const claimedRowEstimate = rows.filter((r) => r.cells.some((c) => /^\d+(\.\d+)?%$/.test(c) && parseFloat(c) > 0)).length;
         const suspectWrongProject =
           !rows.some((r) => r.cm) && claimedRowEstimate >= 8 && matchedCount < Math.max(3, Math.floor(claimedRowEstimate * 0.4));
 
@@ -14712,7 +14715,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
                 <div class="text-base font-mono-num font-black text-white mt-1">${formatJMD(ipc.totalContractorClaimedCum)}</div>
                 <div class="text-[11px] text-amber-200 mt-0.5 font-bold">${(() => { const n = (claim.coverSheet && claim.coverSheet.claimNo) || parseInt(String(claim.claimNumber || '').replace(/\D/g, ''), 10) || 1; return 'Cumulative of ' + (n > 1 ? 'Claims 1 to ' + n + ' (' + n + ' claims)' : 'Claim 1 (1 claim)'); })()}</div>
                 <div class="text-[11px] text-slate-400">${escapeHTML(claim.claimNumber)}${escapeHTML(promClaimTag(claim))}</div>
-                ${claim.fileClaimTotal > 0 ? (() => { const d = Math.round((ipc.totalContractorClaimedCum - claim.fileClaimTotal) * 100) / 100; const ok = Math.abs(d) <= Math.max(100, claim.fileClaimTotal * 0.001); return `<div class="text-[11px] font-black mt-1 px-2 py-1 rounded" style="background:${ok ? '#059669' : '#dc2626'};color:#fff">${ok ? '✓' : '⚠'} Claim file total ${formatJMD(claim.fileClaimTotal)}${ok ? (d ? ' (rounding ' + formatJMD(Math.abs(d)) + ')' : '') : ' — ' + formatJMD(Math.abs(d)) + ' not read'}</div>`; })() : ''}
+                ${claim.fileClaimTotal > 0 ? (() => { const d = Math.round((ipc.totalContractorClaimedCum - claim.fileClaimTotal) * 100) / 100; const ok = Math.abs(d) <= Math.max(100, claim.fileClaimTotal * 0.001); return `<div class="text-[11px] font-black mt-1 px-2 py-1 rounded" style="background:${ok ? '#059669' : '#dc2626'};color:#fff">${ok ? '✓' : '⚠'} Claim file total ${formatJMD(claim.fileClaimTotal)}${ok ? (d ? ' (rounding ' + formatJMD(Math.abs(d)) + ')' : '') : ' — the lines add up to ' + formatJMD(Math.abs(d)) + (d > 0 ? ' MORE' : ' LESS') + '. Check the section totals against the contractor\'s summary: either lines were missed or the contractor\'s own sum is off.'}</div>`; })() : ''}
               </div>
 
               <div class="prom-card p-3.5 border-l-4 border-l-emerald-400">
@@ -17615,7 +17618,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '14-Dec-w';
+      const APP_BUILD = '14-Dec-x';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
