@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="14-Dec-v">
+<meta name="prom-build" content="14-Dec-w">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -8009,19 +8009,31 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
       const PT_MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
       const ptMonLabel = (k) => PT_MN[Number(k.slice(5, 7)) - 1] + ' ' + k.slice(2, 4);
       function ptShare(c) { const net = Number(c.netPayableTotal) || 0; const paid = (Array.isArray(c.payments) && c.payments.length) ? c.payments.reduce((a, x) => a + (Number(x.amount) || 0), 0) : 0; return net > 0 ? Math.min(1, paid / net) : 0; }
+      // Claims and payments for the tracker come from the same records as the Claims & payments ledger:
+      // what the contractor claimed (each claim adds only what is new), the amount due on the payment certificate,
+      // and the payments actually recorded.
       function ptAutoClaims(p) {
-        const out = []; let prev = 0;
-        (p.certifiedCertificates || []).forEach((c) => { const cum = Number(c.grossCertified) || 0; const ce = ptR(cum - prev); const share = ptShare(c); out.push({ date: String(c.valuationDate || c.approvedAt || '').slice(0, 10), claimed: c.claimedPeriod != null ? Number(c.claimedPeriod) : null, certified: (c.claimedPeriod != null && ce > Number(c.claimedPeriod) + 0.5) ? Number(c.claimedPeriod) : ce, extra: (c.claimedPeriod != null && ce > Number(c.claimedPeriod) + 0.5) ? ptR(ce - Number(c.claimedPeriod)) : 0, status: c.payoutStage === 'PAID' ? 'Paid' : (share > 0 ? 'Part paid' : 'Certified'), paid: c.payoutStage === 'PAID' ? ce : (share > 0 ? ptR(ce * share) : null) }); prev = cum; });
+        const out = []; let prevCum = 0;
+        const certs = [...(p.certifiedCertificates || [])].sort((a, b) => String(a.valuationDate || '').localeCompare(String(b.valuationDate || '')));
+        const stat = (paid, due, fallback) => (paid > 0 ? (due && paid < due - 0.5 ? 'Part paid' : 'Paid') : fallback);
+        certs.forEach((c) => {
+          const claimed = c.claimedPeriod != null ? Number(c.claimedPeriod) || 0 : (c.claimedCum != null ? Math.max(0, ptR((Number(c.claimedCum) || 0) - prevCum)) : null);
+          if (claimed != null) prevCum += claimed;
+          const due = Number(c.netPayableTotal) > 0 ? ptR(Number(c.netPayableTotal)) : null;
+          const paid = ptR(m5PaidSoFar(c));
+          out.push({ date: String(c.valuationDate || c.approvedAt || '').slice(0, 10), claimed, certified: due, extra: 0, paid, status: stat(paid, due, 'Recorded') });
+        });
         const a = p.activeClaim;
-        if (a && a.claimNumber && !(p.certifiedCertificates || []).some((c) => c.ipcNumber === a.claimNumber)) {
+        if (a && a.claimNumber && a.sourceFileName && !certs.some((c) => c.ipcNumber === a.claimNumber)) {
           try {
-            const m2 = computeModule2Certificate(p); const locked = a.status === 'ADMIN_APPROVED_LOCKED';
-            const claimedThis = Math.max(0, ptR((Number(m2.totalContractorClaimedCum) || 0) - prev));
-            out.push({ date: String(a.valuationDate || '').slice(0, 10), claimed: claimedThis || null, certified: locked ? ((claimedThis > 0 && ptR((Number(m2.grossCertifiedToDate) || 0) - prev) > claimedThis + 0.5) ? claimedThis : ptR((Number(m2.grossCertifiedToDate) || 0) - prev)) : null, extra: (locked && claimedThis > 0 && ptR((Number(m2.grossCertifiedToDate) || 0) - prev) > claimedThis + 0.5) ? ptR((Number(m2.grossCertifiedToDate) || 0) - prev - claimedThis) : 0, status: locked ? (a.payoutStage === 'PAID' ? 'Paid' : (ptShare({ netPayableTotal: m2.netPayableToContractor, payments: a.payments }) > 0 ? 'Part paid' : 'Certified')) : (claimedThis ? 'Reviewing' : 'Received'), paid: locked ? (a.payoutStage === 'PAID' ? ptR((Number(m2.grossCertifiedToDate) || 0) - prev) : (ptShare({ netPayableTotal: m2.netPayableToContractor, payments: a.payments }) > 0 ? ptR(((Number(m2.grossCertifiedToDate) || 0) - prev) * ptShare({ netPayableTotal: m2.netPayableToContractor, payments: a.payments })) : null)) : null });
+            const L = promClaimLedger(p); const row = L.rows.filter((r) => r.kind === 'claim' && r.current).pop();
+            const claimed = row ? ptR(row.amt) : null;
+            const due = a.qsCert && a.qsCert.amountDue != null ? ptR(Number(a.qsCert.amountDue)) : null;
+            const paid = ptR((a.payments || []).reduce((t, x) => t + (Number(x.amount) || 0), 0));
+            out.push({ date: String(a.valuationDate || '').slice(0, 10), claimed, certified: due, extra: 0, paid, status: stat(paid, due, due != null ? 'Certified' : 'Received') });
           } catch (e) { /* no active claim data */ }
         }
-        // A locked claim is only RECORDED. It counts as certified payout once a payment has been entered against it.
-        return out.map((x) => (x.status === 'Certified' ? Object.assign({}, x, { certified: null, extra: 0, paid: null, status: 'Recorded' }) : x));
+        return out;
       }
       function ptAuto(p) {
         let bq = null; let vo = null; let voDate = ''; let voN = 0; let voList = '';
@@ -17603,7 +17615,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '14-Dec-v';
+      const APP_BUILD = '14-Dec-w';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
