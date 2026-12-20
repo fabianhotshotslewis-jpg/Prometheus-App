@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
   <head>
-<meta name="prom-build" content="20-Dec-c">
+<meta name="prom-build" content="20-Dec-d">
     <meta name="robots" content="noindex, nofollow" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -10992,16 +10992,19 @@ const PROMETHEUS_LOGO_DATA_URI = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQA
             let p = r[cols.pct]; if (typeof p === 'string') p = parseFloat(p.replace('%', ''));
             if (typeof p === 'number' && isFinite(p)) pct = p <= 1 && String(r[cols.pct]).indexOf('%') < 0 ? Math.round(p * 1000) / 10 : Math.round(p * 10) / 10;
           }
-          const lvl = cols.level >= 0 ? parseInt(r[cols.level], 10) : NaN;
+          let lvl = cols.level >= 0 ? parseInt(r[cols.level], 10) : NaN;
+          if (!isFinite(lvl) && cols.wbs >= 0 && /^\d+(\.\d+)*$/.test(String(r[cols.wbs] ?? '').trim())) lvl = String(r[cols.wbs]).trim().split('.').length;
           raw.push({ name, start: s <= f ? s : f, finish: s <= f ? f : s, contractorPct: pct, level: isFinite(lvl) ? lvl : null });
         }
+        // Headings above each task (building / trade), from the outline level or WBS number
+        const stk = {}; raw.forEach((t) => { if (t.level === null) return; stk[t.level] = t.name; Object.keys(stk).forEach((k) => { if (+k > t.level) delete stk[k]; }); t.heads = Object.keys(stk).map(Number).filter((k) => k < t.level).sort((a, b) => a - b).map((k) => stk[k]); });
         // Summary rows (a parent task that only rolls up its children) would double-count the work.
         const tasks = raw.filter((t, i) => {
           if (t.level === null) return true;
           const next = raw[i + 1];
           return !(next && next.level !== null && next.level > t.level);
         });
-        return { tasks: schUntickWholeSpan(tasks.map((t, i) => ({ id: `sch-${Date.now().toString(36)}-${i}`, name: t.name, start: t.start, finish: t.finish, contractorPct: t.contractorPct, section: '', include: true }))), droppedSummaries: raw.length - tasks.length };
+        return { tasks: schUntickWholeSpan(tasks.map((t, i) => ({ id: `sch-${Date.now().toString(36)}-${i}`, name: t.name, heads: t.heads || [], start: t.start, finish: t.finish, contractorPct: t.contractorPct, section: '', include: true }))), droppedSummaries: raw.length - tasks.length };
       }
 
       // MS Project XML (MSPDI) — File > Save As > XML. Keeps the hierarchy: leaf tasks only, named with their parents.
@@ -12050,7 +12053,7 @@ Reply with JSON only: {"items":[{"description":"...","unit":"m²","qty":""}]}`;
             ${schSCurveSvg(m)}
             <div class="text-[10px] text-slate-500">The verified line builds up day by day from when this schedule was loaded. Projection = remaining work at ${m.recentRate > 0 ? 'the pace of the last weeks' : 'the average pace so far'}.</div></div>
           <div class="prom-card p-3"><div class="flex flex-wrap items-center justify-between gap-2 mb-2"><div class="text-xs font-black uppercase tracking-wider text-sky-300">Programme by BQ section — behind, on schedule or ahead</div><button type="button" id="schToggleTasks" class="px-2 py-1 rounded border border-slate-600 text-[10px] font-bold text-slate-200 hover:bg-slate-800 cursor-pointer">${state.schShowTasks ? 'Hide task detail' : 'Show task detail'}</button></div>${schGanttHtml(m, canEdit, !!state.schShowTasks)}</div>
-          ${m.unlinked.length ? `<div class="prom-card p-3 text-[11px]" style="background:#fef3c7;color:#78350f;border:1px solid #f59e0b"><b>⚠ ${m.unlinked.length} task${m.unlinked.length === 1 ? '' : 's'} not linked to a BQ section</b> — left out of the progress figures. <details class="text-[11px] mt-1" ${state.schLinkOpen ? 'open' : ''} data-sch-link-box><summary class="cursor-pointer select-none font-black inline-block px-2 py-0.5 rounded-full" style="background:#78350f;color:#fff">🔗 Link these tasks</summary>
+          ${m.unlinked.length ? `<div class="prom-card p-3 text-[11px]" style="background:#fef3c7;color:#78350f;border:1px solid #f59e0b"><b>⚠ ${m.unlinked.length} task${m.unlinked.length === 1 ? '' : 's'} not linked to a BQ section</b> — left out of the progress figures.${m.unlinked.some((t) => !Array.isArray(t.heads)) ? ' <span style="display:inline-block;margin-top:4px;padding:2px 8px;border-radius:999px;background:#b45309;color:#fff;font-weight:800">Import the programme file again so tasks link by the building they sit under</span>' : ''} <details class="text-[11px] mt-1" ${state.schLinkOpen ? 'open' : ''} data-sch-link-box><summary class="cursor-pointer select-none font-black inline-block px-2 py-0.5 rounded-full" style="background:#78350f;color:#fff">🔗 Link these tasks</summary>
             <div class="mt-2" style="max-height:320px;overflow:auto"><table class="w-full text-[11px]"><tbody>${m.unlinked.map((t) => `<tr style="border-top:1px solid #fcd34d"><td class="py-1 pr-2" style="color:#451a03">${escapeHTML(t.name)}<div class="text-[10px]" style="color:#92400e">${escapeHTML(String(t.start || ''))} → ${escapeHTML(String(t.finish || ''))}</div></td><td class="py-1"><select data-sch-link="${escapeHTML(t.id || '')}" class="w-full rounded px-1 py-1 text-[11px]" style="background:#fff;color:#111;border:1px solid #d97706;max-width:320px"><option value="">— choose the BQ section —</option>${physSecs.map((sn) => `<option value="${escapeHTML(sn)}">${escapeHTML(sn)}</option>`).join('')}<option value="__nobq">Not BQ work (mobilisation, milestone, inspection…): leave out</option></select></td></tr>`).join('')}</tbody></table></div>
             ${promExplain('A task is unlinked when its name does not point clearly to one BQ section — for example general items such as mobilisation, site clearance, inspections or handover, or a name that fits several blocks. Pick the section the work belongs to, or mark it as not BQ work. Its share of the section value then counts in the progress figures.', 'Why are these unlinked?')}</details><div class="mt-2"><button type="button" id="schRelinkAppliedBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer" style="background:#059669;color:#fff">🔗 Auto-link by block &amp; name</button></div></div>` : ''}
           ${(SCH_SHOW_CONTRACTOR_VS_VERIFIED && m.tasks.some((t) => t.contractorPct !== null && t.contractorPct !== undefined)) ? `<div class="prom-card p-3"><div class="text-xs font-black uppercase tracking-wider text-sky-300 mb-1">What the contractor reports vs what you verified</div><div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr class="text-[10px] uppercase tracking-wider text-slate-400 border-b border-slate-800"><th class="py-1 px-2 text-left">Task</th><th class="py-1 px-2 text-right">Contractor %</th><th class="py-1 px-2 text-right">Verified %</th><th class="py-1 px-2 text-right">Difference</th></tr></thead><tbody class="divide-y divide-slate-800/70">${m.secRows.flatMap((s) => s.tasks).filter((t) => t.contractorPct !== null && t.contractorPct !== undefined).map((t) => { const d = t.contractorPct - t.actualPct; return `<tr><td class="py-1 px-2 text-slate-200">${escapeHTML(t.name)}</td><td class="py-1 px-2 text-right font-mono-num">${t.contractorPct}%</td><td class="py-1 px-2 text-right font-mono-num">${t.actualPct.toFixed(0)}%</td><td class="py-1 px-2 text-right font-mono-num font-black ${d > 10 ? 'text-rose-400' : 'text-slate-300'}">${d > 0 ? '+' : ''}${d.toFixed(0)} pts${d > 10 ? ' ⚠ over-reported?' : ''}</td></tr>`; }).join('')}</tbody></table></div></div>` : ''}
@@ -17688,7 +17691,7 @@ DATA: ${JSON.stringify(data)}`, { cache: false, maxTokens: 900 });
       // =========================================================================
 
       // ===== THEME LAYER: module-coded accent colours + light/dark toggle =====
-      const APP_BUILD = '20-Dec-c';
+      const APP_BUILD = '20-Dec-d';
       const THEME_KEY = 'prometheus_theme';
       const MODULE_BY_TAB = { module2_claims: 'm2', module3_variations: 'm3', module3_additional: 'm3', module4_field_ops: 'm4', module5_executive: 'm5', module6_qs_eng: 'm6', module7_procurement: 'm7' };
       const THEMES = [
