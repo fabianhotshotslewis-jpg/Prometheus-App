@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, Menu, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, shell, Menu, ipcMain, dialog, safeStorage } = require('electron');
 const path = require('path');
 const backup = require('./backup');
 const updater = require('./updater');
@@ -89,7 +89,8 @@ function hookClose() {
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 async function runUpdateCheck() {
   if (!win || win.isDestroyed()) return;
-  const res = await updater.checkForUpdate((u) => net.fetch(u), app.getPath('userData'), path.join(__dirname, 'app'), current.hash);
+  const res = await updater.checkForUpdate((u, o) => net.fetch(u, o), app.getPath('userData'), path.join(__dirname, 'app'), current.hash, safeStorage);
+  lastCheck = { ...res, at: new Date().toISOString() };
   if (!res.updated || res.hash === updatePrompted || !win || win.isDestroyed()) return;
   updatePrompted = res.hash;
   const r = await dialog.showMessageBox(win, {
@@ -102,8 +103,26 @@ async function runUpdateCheck() {
     win.loadFile(current.file);
   }
 }
+let lastCheck = null;
+const fetchFn = (u, o) => net.fetch(u, o);
+// Check only (the page shows its own "new version" banner); Update now then loads it
+ipcMain.handle('app:checkUpdate', async () => {
+  const res = await updater.checkForUpdate(fetchFn, app.getPath('userData'), path.join(__dirname, 'app'), current.hash, safeStorage);
+  lastCheck = { ...res, at: new Date().toISOString() };
+  const next = updater.pickPage(app.getPath('userData'), path.join(__dirname, 'app'));
+  return { ...res, pending: next.hash !== current.hash };
+});
+// The read-only GitHub key for a private repository
+ipcMain.handle('update:keyInfo', () => ({ hasKey: !!updater.readKey(app.getPath('userData'), safeStorage), encrypted: !!(safeStorage && safeStorage.isEncryptionAvailable && safeStorage.isEncryptionAvailable()), lastCheck, repo: updater.REPO }));
+ipcMain.handle('update:testKey', (e, token) => updater.testKey(fetchFn, token));
+ipcMain.handle('update:saveKey', async (e, token) => {
+  const t = String(token || '').trim();
+  if (t) { const ok = await updater.testKey(fetchFn, t); if (!ok.ok) return { ok: false, status: ok.status, error: ok.error }; }
+  updater.saveKey(app.getPath('userData'), t, safeStorage);
+  return { ok: true, cleared: !t };
+});
 ipcMain.handle('app:updateNow', async () => {
-  const res = await updater.checkForUpdate((u) => net.fetch(u), app.getPath('userData'), path.join(__dirname, 'app'), current.hash);
+  const res = await updater.checkForUpdate(fetchFn, app.getPath('userData'), path.join(__dirname, 'app'), current.hash, safeStorage);
   if (win && !win.isDestroyed()) { current = updater.pickPage(app.getPath('userData'), path.join(__dirname, 'app')); win.loadFile(current.file); }
   return res;
 });

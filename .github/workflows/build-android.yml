@@ -18,25 +18,44 @@ jobs:
         run: |
           mkdir -p wrap/www && cd wrap
           cp ../icons/icon-512.png ./icon.png
+          # PROMETHEUS is stored inside the app (no web page needed); updates are saved on the phone
+          cp ../index.html www/app.html
+          cp -r ../icons www/icons
+          cp ../manifest.webmanifest www/ 2>/dev/null || true
           cat > www/index.html <<'H'
-          <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="background:#020617;color:#e2e8f0;font-family:sans-serif;text-align:center;padding-top:30vh"><h2>PROMETHEUS</h2><p>Opening… needs a signal the first time.</p></body></html>
+          <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="background:#020617;color:#e2e8f0;font-family:sans-serif;text-align:center;padding-top:30vh"><h2>PROMETHEUS</h2><p>Opening…</p>
+          <script>
+          // Open the newest copy: one downloaded onto this phone (if made for this install), else the copy inside the app.
+          (async function () {
+            var BUNDLE = '__BUNDLE__';
+            try { localStorage.setItem('prom_bundle_id', BUNDLE); } catch (e) {}
+            try {
+              var meta = JSON.parse(localStorage.getItem('prom_dl_meta') || 'null');
+              var FS = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.Filesystem;
+              if (meta && meta.bundle === BUNDLE && FS) {
+                var st = await FS.stat({ path: 'prometheus/index.html', directory: 'DATA' });
+                if (st && st.size > 500000) { location.replace(Capacitor.convertFileSrc(st.uri)); return; }
+              }
+              if (meta && meta.bundle !== BUNDLE) { localStorage.removeItem('prom_dl_meta'); localStorage.removeItem('prom_seen_sha'); }
+            } catch (e) {}
+            location.replace('app.html');
+          })();
+          </script></body></html>
           H
+          sed -i "s/__BUNDLE__/${{ github.run_number }}-${{ github.sha }}/" www/index.html
           npm init -y >/dev/null
-          npm i @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npm i @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/filesystem@6
           cat > capacitor.config.json <<'J'
           {
             "appId": "com.prometheus.pm",
             "appName": "PROMETHEUS",
             "webDir": "www",
-            "server": {
-              "url": "https://fabianhotshotslewis-jpg.github.io/Prometheus-App/",
-              "androidScheme": "https",
-              "allowNavigation": ["*.supabase.co", "fabianhotshotslewis-jpg.github.io"]
-            },
+            "server": { "androidScheme": "https" },
             "android": { "allowMixedContent": false }
           }
           J
           npx cap add android
+          npx cap sync android
           # camera for site photos, location for the PM Diary
           sed -i 's#<application#<uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-feature android:name="android.hardware.location.gps" android:required="false" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <application#' android/app/src/main/AndroidManifest.xml
           # launcher icon from the PROMETHEUS icon
